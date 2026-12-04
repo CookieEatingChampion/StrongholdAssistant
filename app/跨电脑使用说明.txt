@@ -1,0 +1,16 @@
+StrongholdAssistant（Windows 64 位）
+
+1. 把整个“StrongholdAssistant-Windows.zip”复制到目标电脑。
+2. 右键压缩包选择“全部解压”，不要在压缩软件预览窗口里直接运行。
+3. 打开解压后的“StrongholdAssistant”文件夹，双击其中的“StrongholdAssistant.exe”。
+4. “_internal”文件夹必须始终与 exe 在同一个文件夹内；不要只复制 exe。
+
+正常目录：
+  StrongholdAssistant/
+    StrongholdAssistant.exe
+    _internal/python314.dll
+    _internal/（其他运行库与数据）
+    recommendations.sqlite
+
+如果仍提示 Failed to load Python DLL，请检查上述目录是否完整，
+并提供 Windows 版本、报错截图和杀毒软件的隔离记录。

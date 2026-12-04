@@ -1,0 +1,5 @@
+Pillow>=10
+yt-dlp>=2026.1
+imageio-ffmpeg>=0.6
+faster-whisper>=1.2
+av<19  # faster-whisper 1.2.1 uses metadata_errors removed in PyAV 19

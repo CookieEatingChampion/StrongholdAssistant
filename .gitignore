@@ -1,0 +1,10 @@
+.env
+app/debug/video_tmp/
+app/debug/video_sample/
+app/debug/ollama-pull.log
+.tools/
+__pycache__/
+*.pyc
+app/data/recommendations.sqlite-journal
+app/data/recommendations.sqlite-wal
+app/data/recommendations.sqlite-shm

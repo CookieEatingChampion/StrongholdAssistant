@@ -1,0 +1,10 @@
+.venv/
+dist/
+build/
+__pycache__/
+*.pyc
+_src.png
+_exe.png
+debug/log/*.log
+debug/pic/*.png
+debug/analysis_records.json
