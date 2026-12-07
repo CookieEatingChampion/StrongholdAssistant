@@ -1,0 +1,110 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:suki="https://github.com/kikipoulet/SukiUI"
+             xmlns:local="using:StrongholdAssistant.Desktop"
+             x:Class="StrongholdAssistant.Desktop.OpeningView" x:DataType="local:OpeningView">
+  <UserControl.Resources>
+    <DataTemplate x:Key="Choice" x:DataType="local:OpeningChoice">
+      <CheckBox Content="{Binding Name}" IsChecked="{Binding Checked, Mode=TwoWay}"
+                Margin="0,0,6,0" FontSize="12" />
+    </DataTemplate>
+    <DataTemplate x:Key="Avatar" x:DataType="local:OperatorCard">
+      <StackPanel Width="48" Margin="0,0,3,3">
+        <Image Source="{Binding Portrait}" Width="35" Height="35" ToolTip.Tip="{Binding Details}" />
+        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="9" HorizontalAlignment="Center" />
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
+  <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="12">
+    <WrapPanel>
+      <Button Content="快捷截图" Click="Capture" IsEnabled="{Binding !Busy}" Margin="0,0,6,0" />
+      <Button Content="导入截图" Click="ChooseFile" IsEnabled="{Binding !Busy}" Margin="0,0,6,0" />
+      <Button Content="重新识别" Click="RetryRecognition" IsEnabled="{Binding CanRecognize}" Margin="0,0,6,0" />
+      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" />
+    </WrapPanel>
+    <Grid Grid.Row="1" ColumnDefinitions="3*,5*" ColumnSpacing="8">
+      <suki:GlassCard IsOpaque="True" Padding="10" VerticalAlignment="Top">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
+          <TextBlock Text="游戏截图" FontWeight="SemiBold" />
+          <Border Grid.Row="1" x:Name="ScreenshotPreview" Background="{DynamicResource AssistantTile}"
+                  CornerRadius="8" Height="200" MaxWidth="520" SizeChanged="ResizeScreenshotPreview"
+                  DragDrop.AllowDrop="True" DragDrop.DragOver="DragOver" DragDrop.Drop="DropImage">
+            <Image Source="{Binding Preview}" Stretch="Uniform" Margin="5" />
+          </Border>
+          <TextBlock Grid.Row="2" Text="可将截图文件拖入预览区域" FontSize="11" />
+          <Expander Grid.Row="3" Header="OCR 原文">
+            <TextBox Text="{Binding OcrLines, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
+                     TextWrapping="Wrap" MaxHeight="110" />
+          </Expander>
+        </Grid>
+      </suki:GlassCard>
+      <suki:GlassCard Grid.Column="1" IsOpaque="True" Padding="10">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="5">
+            <TextBlock Text="本局禁用" FontWeight="SemiBold" />
+            <TextBlock Text="主盟约" FontSize="11" />
+            <ItemsControl ItemsSource="{Binding MainChoices}" ItemTemplate="{StaticResource Choice}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <TextBlock Text="副盟约" FontSize="11" />
+            <ItemsControl ItemsSource="{Binding SubChoices}" ItemTemplate="{StaticResource Choice}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <WrapPanel>
+              <ComboBox ItemsSource="{Binding Maps}" SelectedItem="{Binding SelectedMap, Mode=TwoWay}"
+                        Width="125" Margin="0,0,5,4" />
+              <ComboBox ItemsSource="{Binding Bosses}" SelectedItem="{Binding SelectedBoss, Mode=TwoWay}"
+                        Width="155" Margin="0,0,5,4" />
+              <Button Content="应用到棋盘" Click="ApplySelection" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
+              <Button Content="清空禁用" Click="ClearBans" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
+            </WrapPanel>
+            <TextBlock Text="特训敌人" FontSize="11" />
+            <ItemsControl ItemsSource="{Binding Training}" ItemTemplate="{StaticResource Choice}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,5,0,0">
+              <TextBlock Text="禁用盟约下仍可用" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <CheckBox Content="显示所属盟约" IsChecked="{Binding ShowOperatorBonds, Mode=TwoWay}" />
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding Available}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:AvailableGroup">
+                  <Grid ColumnDefinitions="92,*" Margin="0,0,4,4">
+                    <TextBlock Text="{Binding Name}" FontSize="11" />
+                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Operators}">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:AvailableOperator">
+                          <StackPanel Width="53" Margin="0,0,3,3">
+                            <Image Source="{Binding Operator.Portrait}" Width="36" Height="36"
+                                   ToolTip.Tip="{Binding Operator.Details}" />
+                            <TextBlock Text="{Binding Operator.BondLabel}" TextWrapping="Wrap" FontSize="11"
+                                       IsVisible="{Binding ShowBonds}" />
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="被禁用的偏好干员" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding PreferredBans}" ItemTemplate="{StaticResource Avatar}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <WrapPanel Margin="0,5,0,0">
+              <ComboBox ItemsSource="{Binding History}" SelectedItem="{Binding SelectedRecord, Mode=TwoWay}"
+                        Width="230" Margin="0,0,5,4">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="local:OpeningRecord"><TextBlock Text="{Binding Label}" /></DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Button Content="回填历史" Click="RestoreHistory" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
+              <Button Content="保存本局" Click="SaveHistory" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
+            </WrapPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </suki:GlassCard>
+    </Grid>
+  </Grid>
+</UserControl>

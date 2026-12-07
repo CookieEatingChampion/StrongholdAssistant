@@ -1,4 +1,5 @@
 .env
+/config/
 app/debug/video_tmp/
 app/debug/video_sample/
 app/debug/ollama-pull.log

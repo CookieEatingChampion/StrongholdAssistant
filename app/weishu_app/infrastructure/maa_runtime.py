@@ -5,7 +5,16 @@ import importlib.util
 import os
 import sys
 
+from collections.abc import Callable
+
 from PySide6.QtGui import QImage
+
+
+CaptureReader = Callable[[bool, bool], QImage]
+
+
+class GameNotForeground(RuntimeError):
+    """The controller is available, but the game is not in the foreground."""
 
 
 def prepare_maa() -> None:

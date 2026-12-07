@@ -10,12 +10,45 @@ from uuid import uuid4
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+from maa.toolkit import Toolkit
 
 from weishu_app.infrastructure import adb_capture, capture_devices, restart
 from weishu_app.infrastructure.capture_devices import CaptureDevice
+from weishu_app.infrastructure.maa_runtime import GameNotForeground
 from weishu_app.infrastructure.paths import APP_DIR
 from weishu_app.infrastructure.workbench_settings import WorkbenchSettings
 from weishu_app.presentation import main_window
+
+
+def test_shared_screenshots() -> None:
+    session = capture_devices.CaptureSession()
+    frame = object()
+    ldplayer_reader = Mock(side_effect=[frame, GameNotForeground("game temporarily hidden"),
+                                       RuntimeError("connection lost")])
+    renewed_reader = Mock(return_value=frame)
+    pc_reader = Mock(return_value=frame)
+    with patch.object(capture_devices, "CAPTURE_SESSION", session), patch.object(
+        adb_capture, "connect_ldplayer", side_effect=[(frame, ldplayer_reader), (frame, renewed_reader)]
+    ) as ldplayer, patch.object(capture_devices, "_connect_pc", return_value=(frame, pc_reader)) as pc:
+        assert capture_devices.capture_arknights(CaptureDevice.LDPLAYER, require_game=False) is frame
+        ldplayer.assert_called_once_with(require_game=False, continuous=True)
+        assert session.capture(CaptureDevice.LDPLAYER, log_reuse=True) is frame
+        ldplayer_reader.assert_called_once_with(True, False)
+        try:
+            session.capture(CaptureDevice.LDPLAYER)
+        except GameNotForeground:
+            pass
+        else:
+            raise AssertionError("a background game must still be detected as such")
+        assert ldplayer.call_count == 1
+        assert session.capture(CaptureDevice.LDPLAYER) is frame
+        assert ldplayer.call_count == 2
+        assert session.capture(CaptureDevice.PC) is frame
+        assert capture_devices.capture_arknights(CaptureDevice.PC, wait_for_foreground=True) is frame
+        pc.assert_called_once_with(wait_for_foreground=False)
+        pc_reader.assert_called_once_with(True, True)
+        session.close("test finished")
+        assert session._reader is None
 
 
 def main() -> None:
@@ -23,14 +56,33 @@ def main() -> None:
         "0,雷电模拟器,0,0,0,0,0\n2,名字,带逗号,30,40,1,123,456"
     ) == ["127.0.0.1:5559"]
     assert adb_capture._is_mumu_address("127.0.0.1:16416")
+    assert adb_capture._is_mumu_address("localhost:16385")
+    assert adb_capture._is_mumu_address("127.0.0.1:16417")
     assert not adb_capture._is_mumu_address("127.0.0.1:5555")
+    adb = Path("adb.exe")
+    with patch.object(adb_capture, "_installed_tool", return_value=adb), patch.object(
+        Toolkit, "find_adb_devices"
+    ) as discover, patch.object(adb_capture, "_local_port_open") as listening, patch.object(
+        adb_capture, "_connect_adb"
+    ) as connect:
+        discover.return_value = [SimpleNamespace(address="localhost:16385", config={"extras": {}})]
+        listening.return_value = False
+        adb_capture.capture_mumu()
+        assert connect.call_args.args[1] == [("localhost:16385", {"extras": {}})]
+        listening.assert_called_once_with(16384)
+
+        discover.return_value = [SimpleNamespace(address="127.0.0.1:16384", config={})]
+        listening.side_effect = lambda port: port == 16385
+        adb_capture.connect_mumu(continuous=True)
+        assert connect.call_args.args[1] == [("127.0.0.1:16384", {}), ("127.0.0.1:16385", {})]
+
+        discover.side_effect = RuntimeError("toolkit discovery failed")
+        adb_capture.connect_mumu()
+        assert connect.call_args.args[1] == [("127.0.0.1:16385", {})]
     native = SimpleNamespace(hwnd=7, class_name="UnityWndClass", window_name="明日方舟")
     emulator = SimpleNamespace(hwnd=8, class_name="Qt6QWindowIcon", window_name="明日方舟")
     assert capture_devices._pc_windows([emulator, native]) == [native]
-    with patch.object(adb_capture, "capture_ldplayer") as capture:
-        assert capture_devices.capture_arknights(CaptureDevice.LDPLAYER) is capture.return_value
-    with patch.object(capture_devices, "capture_pc") as capture:
-        assert capture_devices.capture_arknights(CaptureDevice.PC) is capture.return_value
+    test_shared_screenshots()
 
     app = QApplication([])
     with patch.object(restart, "FROZEN", True), patch.object(restart, "QProcess") as process_type:

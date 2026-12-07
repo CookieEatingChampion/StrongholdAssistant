@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QWidget
 
 from ..domain.text import normalize
 from ..infrastructure import capture_devices
-from ..infrastructure.shop_cards import ShopCard, detect_shop_cards, identify_shop_operators
+from ..infrastructure.shop_cards import ShopCard, ShopSlotTracker, detect_shop_cards, identify_shop_operators
 from .widgets.game_window import GameWindow, locate_frame
 
 
@@ -35,8 +35,10 @@ class CardCanvas(QWidget):
 
 
 class ShopHighlight(QObject):
+    _observed = Signal(int, object)
     _finished = Signal(int, object, str)
     status_changed = Signal(str)
+    stalled = Signal()
 
     def __init__(self, parent: QWidget, device: Callable[[], capture_devices.CaptureDevice],
                  target_ids: Callable[[], frozenset[str]], operator_names: dict[str, str]) -> None:
@@ -48,8 +50,11 @@ class ShopHighlight(QObject):
         self.running = False
         self._generation = 0
         self._working = False
+        self._captured_generation = -1
+        self._slots = ShopSlotTracker()
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
+        self._observed.connect(self._show_observation, Qt.QueuedConnection)
         self._finished.connect(self._show_result, Qt.QueuedConnection)
         self._native = GameWindow()
         self._target = None
@@ -63,20 +68,23 @@ class ShopHighlight(QObject):
         self.overlay.setAttribute(Qt.WA_TranslucentBackground)
         self.overlay.setAttribute(Qt.WA_ShowWithoutActivating)
 
-        self._refresh = QTimer(self, interval=1300)
+        self._refresh = QTimer(self, interval=350)
         self._refresh.timeout.connect(self._capture)
         self._follow = QTimer(self, interval=150)
         self._follow.timeout.connect(self._follow_window)
+        self._timeout = QTimer(self, interval=24000, singleShot=True)
+        self._timeout.timeout.connect(self.stalled.emit)
 
     def set_running(self, enabled: bool) -> None:
         self.running = enabled
+        self._slots = ShopSlotTracker()
         self._generation += 1
         self._target = None
         self._result = None
         self.overlay.hide()
         if enabled:
             self._set_status("正在读取游戏商店…")
-            self._refresh.start()
+            self._refresh.start(350)
             self._follow.start()
             self._capture()
         else:
@@ -102,40 +110,59 @@ class ShopHighlight(QObject):
             self._set_status("请先在阵容中放置干员，或设置偏好干员")
             return
         request, device = self._generation, self.device()
-        emit = self._finished.emit
+        slots = self._slots
+        first = self._captured_generation != request
+        self._captured_generation = request
         self._working = True
+        self._timeout.start()
 
         def read() -> None:
             try:
-                frame = capture_devices.capture_arknights(device)
+                frame = capture_devices.CAPTURE_SESSION.capture(device, log_reuse=first)
                 if frame.isNull():
                     raise RuntimeError("设备返回空画面")
                 cards = detect_shop_cards(frame)
-                recognized = identify_shop_operators(frame, cards, self.catalog)
+                changed = slots.observe(frame, cards)
             except Exception as exc:
-                emit(request, None, str(exc))
-            else:
-                emit(request, (device, frame, len(cards), recognized), "")
+                self._finished.emit(request, None, str(exc))
+                return
+
+            error = ""
+            if changed:
+                self._observed.emit(request, (device, frame, len(cards), slots.recognized, True))
+                try:
+                    matches = identify_shop_operators(frame, changed, self.catalog)
+                except Exception as exc:
+                    matches = []
+                    error = f"商店文字识别失败：{exc}"
+                slots.complete(changed, matches)
+            self._finished.emit(request, (device, frame, len(cards), slots.recognized, slots.waiting), error)
 
         self._pool.start(read)
 
     @Slot(int, object, str)
     def _show_result(self, request: int, result: tuple | None, error: str) -> None:
         self._working = False
+        self._timeout.stop()
         if request != self._generation or not self.running:
             return
         if result is None:
+            self._refresh.setInterval(1500)
             self._result = None
             self._target = None
             self.overlay.hide()
             self._set_status(f"高亮截图失败：{error}")
             return
-        device, _, card_count, _ = result
-        if device != self.device():
-            self._result = None
-            self._target = None
-            self.overlay.hide()
+        self._refresh.setInterval(350)
+        self._show_observation(request, result)
+        if error:
+            self._set_status(error)
+
+    @Slot(int, object)
+    def _show_observation(self, request: int, result: tuple) -> None:
+        if request != self._generation or not self.running or result[0] != self.device():
             return
+        _, _, card_count, _, _ = result
         if not card_count:
             self._result = None
             self._target = None
@@ -143,7 +170,6 @@ class ShopHighlight(QObject):
             self._set_status("未识别到商店卡片，请展开游戏商店")
             return
         self._result = result
-        self._last_attempt = (None, 0.0)
         self._follow_window()
 
     def _attach(self, hwnd: int, frame) -> tuple | None:
@@ -168,7 +194,7 @@ class ShopHighlight(QObject):
     def _follow_window(self) -> None:
         if self._result is None:
             return
-        device, frame, _, recognized = self._result
+        device, frame, _, recognized, waiting = self._result
         targets = self.target_ids()
         if not targets:
             self.overlay.hide()
@@ -177,7 +203,8 @@ class ShopHighlight(QObject):
         cards = [card for card, operator_id in recognized if operator_id in targets]
         if not cards:
             self.overlay.hide()
-            self._set_status(f"未匹配到目标干员 · 已识别 {len(recognized)} 张干员卡")
+            self._set_status("商店卡槽已变化 · 正在确认" if waiting else
+                             f"未匹配到目标干员 · 已识别 {len(recognized)} 张干员卡")
             return
         self.overlay.cards = cards
         card_count = f"目标干员 {len(cards)} 张"

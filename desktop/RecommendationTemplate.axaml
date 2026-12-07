@@ -1,0 +1,20 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:suki="https://github.com/kikipoulet/SukiUI"
+             x:Class="StrongholdAssistant.Desktop.RecommendationTemplate">
+  <suki:GlassCard Margin="12" Padding="16" IsOpaque="True" VerticalAlignment="Top">
+    <StackPanel Spacing="9">
+      <TextBlock Text="阵容推荐" FontSize="18" FontWeight="SemiBold" />
+      <TextBlock Text="阵容模板" FontSize="13" />
+      <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="7">
+        <TextBlock Text="适用条件" />
+        <TextBlock Grid.Row="1" Text="主要叠加盟约" />
+        <TextBlock Grid.Row="2" Text="核心叠层干员" />
+        <TextBlock Grid.Row="3" Text="终端干员" />
+        <TextBlock Grid.Row="4" Text="装备与备注" />
+        <TextBlock Grid.Row="5" Text="作者与来源" />
+        <TextBlock Grid.Column="1" Text="待接入推荐数据" />
+      </Grid>
+    </StackPanel>
+  </suki:GlassCard>
+</UserControl>

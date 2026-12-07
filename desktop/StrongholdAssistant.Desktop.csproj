@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <!-- This repository uses SHA-256 commit IDs. -->
+    <EnableSourceLink>false</EnableSourceLink>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <ApplicationIcon>../app/assets/chibi-portrait-icon.ico</ApplicationIcon>
+    <AssemblyName>StrongholdAssistant.Desktop</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.0.5" />
+    <PackageReference Include="SukiUI" Version="7.0.1" />
+    <AvaloniaResource Include="../app/assets/chibi-portrait-icon.png" Link="Assets/AppIcon.png" />
+    <AvaloniaResource Include="../app/assets/chibi-portrait-icon.ico" Link="Assets/AppIcon.ico" />
+  </ItemGroup>
+</Project>

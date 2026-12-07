@@ -6,13 +6,13 @@ from pathlib import Path
 from PySide6.QtCore import QSettings
 
 from .capture_devices import CaptureDevice
-from .preferences import preferences_path
+from .paths import config_file
 
 
 class WorkbenchSettings:
     def __init__(self, path: Path | None = None) -> None:
         if path is None:
-            path = preferences_path().with_name("settings.ini")
+            path = config_file("settings.ini")
         self._settings = QSettings(str(path), QSettings.IniFormat)
         value = self._settings.value("capture/device", CaptureDevice.MUMU.value, type=str)
         try:

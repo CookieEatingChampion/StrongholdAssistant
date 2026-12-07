@@ -1,0 +1,138 @@
+"""JSON entry point for the Avalonia workbench and its packaged worker."""
+from __future__ import annotations
+
+import json
+import logging
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+
+from weishu_app.domain.ban_rules import NON_BANNABLE_SUB, analyze
+from weishu_app.domain.models import Placement
+from weishu_app.domain.stacking import turn_stack_upper_bound
+from weishu_app.infrastructure.game_catalog import Game
+from weishu_app.infrastructure.preferences import load_preferred_ids, preferences_path, save_preferred_ids
+
+
+def catalog(game: Game) -> dict:
+    maps = []
+    for stage_id, title in game.stage_order:
+        field = game.fields.get((stage_id, 1))
+        if field is None:
+            continue
+        tiles = []
+        for r, row in enumerate(field.view):
+            for c, ch in enumerate(row):
+                info = field.legend.get(ch, {})
+                tiles.append({
+                    "row": field.row0 + r, "col": field.col0 + c,
+                    "name": info.get("名称", "空地"), "color": info.get("颜色", "#333333"),
+                    "high": info.get("高度") == "高台", "deployable": info.get("可部署") == "是",
+                    "marker": {"R": "红", "B": "蓝"}.get(ch, ""),
+                })
+        maps.append({"id": stage_id, "name": title, "columns": field.vcols,
+                     "tiles": tiles, "reference": game.field_shot(field)})
+    return {
+        "operators": [
+            {"id": op.charId, "name": op.name, "tier": op.tier, "bonds": op.bonds,
+             "main": op.main, "sub": op.sub, "melee": op.is_melee, "profession": op.profession,
+             "trait": op.trait_base, "avatar": op.avatar, "range": op.range_cells}
+            for op in game.ops_by_tier(None)
+        ],
+        "bonds": [{"name": b.name, "kind": b.kind, "need": b.need,
+                   "bannable": b.kind == "主盟约" or b.name not in NON_BANNABLE_SUB}
+                  for b in game.bonds],
+        "maps": maps,
+        "equipment": [{"name": e.name, "tier": e.tier, "effect": e.effect, "icon": e.icon, "grant": e.grant}
+                      for e in game.equips],
+        "preferred": sorted(load_preferred_ids(preferences_path())),
+        "bosses": [{"id": b["id"], "name": b["name"]} for b in game.analysis["bosses"]],
+        "training": [{"name": g["name"], "enemies": g["enemies"]} for g in game.analysis["training_groups"]],
+    }
+
+
+def describe(detail: dict) -> str:
+    formula = str(detail["base"])
+    if detail["flat"] or detail["multiplier"] != 1:
+        formula = f"⌊({detail['base']} + {detail['flat']}) × {detail['multiplier']:g}⌋"
+    if detail["extra"]:
+        formula += f" + {detail['trigger_count']} × {detail['extra_per_trigger']}（阿米娅）"
+    return (f"{detail['source']} → {detail['bond']}：{formula} = {detail['amount']}"
+            f"（{detail['phase']}）")
+
+
+def evaluate(game: Game, request: dict) -> dict:
+    board, bench = {}, []
+    for data in request["units"]:
+        p = Placement(charId=data["charId"], row=data["row"], col=data["col"],
+                      bench=data["bench"], slot=data["slot"], elite=data["elite"],
+                      dir=data["direction"], equips=data["equips"], sale_price=data["salePrice"])
+        if p.bench:
+            bench.append(p)
+        else:
+            board[p.row, p.col] = p
+    stack = turn_stack_upper_bound(game, board, bench) if request["full"] else {}
+    return {"counts": game.bond_counts(board, bench), "totals": stack.get("totals", {}),
+            "details": [describe(d) for d in stack.get("details", [])]}
+
+
+def handle(game: Game, request: dict):
+    match request["action"]:
+        case "catalog":
+            return catalog(game)
+        case "evaluate":
+            return evaluate(game, request)
+        case "count_bonds":
+            slots = request["slots"]
+            if len(slots) != 10 or any(char_id is not None and char_id not in game.operators
+                                       for char_id in slots):
+                raise ValueError("棋盘需要 10 个有效干员槽位")
+            placements = {}
+            for index, char_id in enumerate(slots):
+                if char_id is not None:
+                    row, col = divmod(index, 5)
+                    placements[row, col] = Placement(charId=char_id, row=row, col=col)
+            return game.bond_counts(placements)
+        case "preference":
+            path = preferences_path()
+            selected = set(load_preferred_ids(path))
+            char_id = request["charId"]
+            if char_id not in game.operators:
+                raise ValueError("干员不在当前赛季")
+            if request["preferred"]:
+                selected.add(char_id)
+            else:
+                selected.discard(char_id)
+            save_preferred_ids(path, frozenset(selected))
+            return sorted(selected)
+        case _:
+            from runtime_services import handle_runtime
+            return handle_runtime(game, request)
+
+
+def main() -> None:
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
+    log = logging.getLogger("stronghold.capture")
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("[Stronghold] %(message)s"))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    log.propagate = False
+
+    if "--capture-service" in sys.argv or "--highlight" in sys.argv:
+        from overlay_worker import main as run_overlay
+        run_overlay(Game())
+        return
+    request = json.loads(sys.stdin.buffer.read())
+    try:
+        result = handle(Game(), request)
+        sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False).encode("utf-8"))
+    finally:
+        if request["action"] == "capture":
+            from weishu_app.infrastructure.capture_devices import CAPTURE_SESSION
+            CAPTURE_SESSION.close("单次命令已结束")
+
+
+if __name__ == "__main__":
+    main()

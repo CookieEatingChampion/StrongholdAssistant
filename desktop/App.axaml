@@ -1,0 +1,32 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:suki="https://github.com/kikipoulet/SukiUI"
+             x:Class="StrongholdAssistant.Desktop.App"
+             RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <FontFamily x:Key="DefaultFontFamily">Microsoft YaHei UI, Microsoft YaHei, Segoe UI</FontFamily>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="AssistantInk">#202D43</SolidColorBrush>
+          <SolidColorBrush x:Key="AssistantMuted">#576779</SolidColorBrush>
+          <SolidColorBrush x:Key="AssistantTile">#EEF3FB</SolidColorBrush>
+          <SolidColorBrush x:Key="AssistantBorder">#DDE5F0</SolidColorBrush>
+          <SolidColorBrush x:Key="AssistantActive">#E5EEFF</SolidColorBrush>
+          <SolidColorBrush x:Key="AssistantAccent">#2859B6</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="AssistantInk">#EAF1FC</SolidColorBrush>
+          <SolidColorBrush x:Key="AssistantMuted">#A7B8CF</SolidColorBrush>
+          <SolidColorBrush x:Key="AssistantTile">#212E44</SolidColorBrush>
+          <SolidColorBrush x:Key="AssistantBorder">#344660</SolidColorBrush>
+          <SolidColorBrush x:Key="AssistantActive">#263D6B</SolidColorBrush>
+          <SolidColorBrush x:Key="AssistantAccent">#9CBBFF</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.Styles>
+    <suki:SukiTheme ThemeColor="Blue" Locale="zh-CN" />
+  </Application.Styles>
+</Application>

@@ -2,17 +2,14 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from uuid import uuid4
 
+from .paths import config_file
+
 
 def preferences_path() -> Path:
-    if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "WeishuSimulator" / "preferences.json"
+    return config_file("preferences.json")
 
 
 def load_preferred_ids(path: Path) -> frozenset[str]:

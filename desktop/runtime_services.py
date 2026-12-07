@@ -1,0 +1,105 @@
+"""Screenshot, opening analysis and settings for the desktop worker."""
+from __future__ import annotations
+
+from dataclasses import asdict
+from pathlib import Path
+
+from PySide6.QtCore import QSettings
+from PySide6.QtGui import QImage
+
+from weishu_app.application.opening_analysis import build_record, match_boss_panel
+from weishu_app.domain.ban_rules import NON_BANNABLE_SUB, analyze
+from weishu_app.infrastructure.analysis_records import load_records, save_record
+from weishu_app.infrastructure.capture_devices import CaptureDevice, capture_arknights
+from weishu_app.infrastructure.opening_ocr import recognize_opening
+from weishu_app.infrastructure.paths import config_file
+from weishu_app.infrastructure.preferences import load_preferred_ids, preferences_path
+from weishu_app.infrastructure.workbench_settings import WorkbenchSettings
+
+
+def screenshot(request: dict) -> QImage:
+    shot = capture_arknights(CaptureDevice(request["device"]), require_game=False,
+                             wait_for_foreground=True)
+    if shot.isNull():
+        raise RuntimeError("设备返回空画面")
+    return shot
+
+
+def recognize(game, image: QImage) -> dict:
+    refs = tuple((f.stage_id, path) for f in game.fields.values() if (path := game.field_shot(f)))
+    detection = recognize_opening(image, map_references=refs)
+    boss, training = match_boss_panel(detection.boss_lines, game.analysis["bosses"],
+                                      game.analysis["training_groups"])
+    metadata = asdict(detection)
+    lines = metadata["lines"] + metadata["boss_lines"]
+    return {"ok": detection.bans["ok"], "reason": detection.bans["reason"],
+            "main": detection.bans["main"], "sub": detection.bans["sub"],
+            "stage": detection.stage_id, "bossId": boss["id"] if boss else None,
+            "training": list(training), "lines": [row["text"] for row in lines]}
+
+
+def analyze_bans(game, request: dict) -> dict:
+    main = set(request["main"])
+    sub = set(request["sub"]) - NON_BANNABLE_SUB
+    selected = main | sub
+    details = analyze(game, selected)
+    preferred = load_preferred_ids(preferences_path())
+    groups = [
+        {"name": b, "ids": [op.charId for op in details["by_bond"].get(b, [])]}
+        for b in sorted(sub)
+    ]
+    if main:
+        ids = {op.charId for b in main for op in details["by_bond"].get(b, [])}
+        groups.append({"name": "主盟约", "ids": [op.charId for op in details["usable"]
+                                                    if op.charId in ids]})
+    return {"groups": groups, "banned": [op.charId for op in details["banned"]],
+            "preferredBanned": [op.charId for op in details["banned"] if op.charId in preferred]}
+
+
+def record(game, request: dict) -> None:
+    main, sub = request["main"], request["sub"]
+    boss = next((item for item in game.analysis["bosses"] if item["id"] == request["bossId"]), None)
+    groups = request["training"]
+    enemies = {item["name"]: item["enemies"] for item in game.analysis["training_groups"]
+               if item["name"] in groups}
+    data = build_record(request.get("file") or "", main, sub, analyze(game, set(main + sub)),
+                        boss, groups, enemies)
+    data["stage"] = request.get("stage")
+    save_record(data)
+
+
+def handle_runtime(game, request: dict):
+    match request["action"]:
+        case "recognize":
+            image = QImage(request["file"])
+            if image.isNull():
+                raise ValueError("无法读取图片")
+            return recognize(game, image)
+        case "capture":
+            image = screenshot(request)
+            if not image.save(str(Path(request["output"])), "PNG"):
+                raise RuntimeError("无法保存捕获的画面")
+            return {"width": image.width(), "height": image.height()}
+        case "analyze":
+            return analyze_bans(game, request)
+        case "history":
+            return load_records()
+        case "record":
+            record(game, request)
+            return True
+        case "settings":
+            settings = WorkbenchSettings()
+            if "device" in request:
+                settings.save(device=CaptureDevice(request["device"]), minimize_to_tray=request["tray"])
+            preferences = QSettings(str(config_file("settings.ini")), QSettings.IniFormat)
+            for name in ("font", "highlightScope"):
+                if name in request:
+                    preferences.setValue(f"desktop/{name}", request[name])
+            preferences.sync()
+            if preferences.status() != QSettings.NoError:
+                raise OSError("无法读取或保存桌面设置")
+            return {"device": settings.capture_device.value, "tray": settings.minimize_to_tray,
+                    "font": preferences.value("desktop/font", "", type=str),
+                    "highlightScope": preferences.value("desktop/highlightScope", "both", type=str)}
+        case _:
+            raise ValueError("未知的工作台请求")

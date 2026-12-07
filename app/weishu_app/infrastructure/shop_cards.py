@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QImage
@@ -9,6 +10,10 @@ from PySide6.QtGui import QImage
 from ..domain.text import normalize
 from .ban_image import _load_rgb
 from .ocr import RegionOcr
+
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
 
 
 # 在商店的实际截图中复现过的 OCR 写法。
@@ -40,13 +45,24 @@ def _card_kind(badge) -> str | None:
     return "equipment" if similarity >= .58 else "operator"
 
 
+def _shop_frame(image: QImage) -> QImage:
+    return image if image.height() == 720 else image.scaledToHeight(720, Qt.SmoothTransformation)
+
+
+def _name_roi(card: ShopCard, frame: QImage) -> tuple[int, int, int, int]:
+    left = round(card.box.x() * frame.width())
+    top = round(card.box.y() * frame.height())
+    return left + 36, top + 153, 114, 28
+
+
 def detect_shop_cards(image: QImage) -> list[ShopCard]:
     import numpy as np
 
     if image.isNull() or image.width() < image.height():
         return []
-    frame = image if image.height() == 720 else image.scaledToHeight(720, Qt.SmoothTransformation)
-    colors = _load_rgb(frame)
+    frame = _shop_frame(image)
+    band_top = 500
+    colors = _load_rgb(frame.copy(0, band_top, frame.width(), frame.height() - band_top))
     red, green, blue = colors.transpose(2, 0, 1)
     # 金额不足会整体压暗卡牌，紫蓝色的相对色差仍在。
     purple = (blue >= 55) & (blue > 1.44 * green + 4) & (blue > 1.30 * red + 8)
@@ -60,7 +76,7 @@ def detect_shop_cards(image: QImage) -> list[ShopCard]:
     label_background = (minimum > 84) & neutral
     width = frame.width()
     candidates = []
-    for y in range(656, 671):
+    for y in range(656 - band_top, 671 - band_top):
         # 灰卡保留阶级配色，五阶和六阶的职业徽标底色为橙红或玫红。
         badge_columns = badge_color[y + 3:y + 22].mean(axis=0)
         left_edges = (badge_columns > .65) & (np.r_[0, badge_columns[:-1]] < .46)
@@ -119,7 +135,7 @@ def detect_shop_cards(image: QImage) -> list[ShopCard]:
         return []
     # 卡牌共用一排，统一上沿，避免名称字形或职业图标导致某一张独自下移。
     top = int(round(np.median([top for _, top, _ in found])))
-    return [ShopCard(kind, QRectF(left / width, top / 720, 156 / width, 203 / 720))
+    return [ShopCard(kind, QRectF(left / width, (top + band_top) / 720, 156 / width, 203 / 720))
             for left, _, kind in sorted(found)]
 
 
@@ -141,13 +157,12 @@ def identify_shop_operators(image: QImage, cards: list[ShopCard],
     operators = [card for card in cards if card.kind == "operator"]
     if not operators:
         return []
-    frame = image if image.height() == 720 else image.scaledToHeight(720, Qt.SmoothTransformation)
+    frame = _shop_frame(image)
     reader = RegionOcr(frame)
     recognized = []
     for card in operators:
-        left, top = round(card.box.x() * frame.width()), round(card.box.y() * frame.height())
         # 跳过职业徽标和立绘，只读取卡片底部的名称。
-        roi = (left + 36, top + 153, 114, 28)
+        roi = _name_roi(card, frame)
         operator_id = _match_name(reader.read(roi, only_rec=True), catalog)
         if operator_id is None:
             operator_id = _match_name(reader.read(roi), catalog)
@@ -156,3 +171,93 @@ def identify_shop_operators(image: QImage, cards: list[ShopCard],
         if operator_id is not None:
             recognized.append((card, operator_id))
     return recognized
+
+
+def _name_signature(frame: QImage, card: ShopCard) -> NDArray:
+    import numpy as np
+
+    x, y, w, h = _name_roi(card, frame)
+    gray = _load_rgb(frame.copy(x, y, w - 12, h))[:, :, 1]
+    # 每行用相对亮度提取文字，减轻资金不足和冻结渐变对比较的影响。
+    ink = np.maximum(np.percentile(gray, 72, axis=1, keepdims=True) - gray, 0)
+    return ink >= max(9, np.percentile(ink, 95) * .40)
+
+
+def _same_name(first: NDArray, second: NDArray) -> bool:
+    import numpy as np
+
+    if np.array_equal(first, second):
+        return True
+    total = np.count_nonzero(first) + np.count_nonzero(second)
+    if total < 28:
+        return True
+
+    # 卡框定位有少量抖动，允许名称栏水平或垂直偏移几个像素。
+    height, width = first.shape
+    inner = first[2:-2, 2:-2]
+    for y in range(5):
+        for x in range(5):
+            overlap = np.count_nonzero(inner & second[y:y + height - 4, x:x + width - 4])
+            if 2 * overlap >= .73 * total:
+                return True
+    return False
+
+
+@dataclass
+class _TrackedSlot:
+    x: int
+    card: ShopCard
+    name: NDArray
+    stable: bool = False
+    attempts: int = 0
+    operator_id: str | None = None
+
+    @property
+    def pending(self) -> bool:
+        return self.operator_id is None and self.attempts < 2
+
+
+class ShopSlotTracker:
+    """Keep recognized names until the same shop slot shows a different label."""
+
+    def __init__(self) -> None:
+        self._width = 0
+        self._slots: list[_TrackedSlot] = []
+
+    def observe(self, image: QImage, cards: list[ShopCard]) -> list[ShopCard]:
+        operators = [card for card in cards if card.kind == "operator"]
+        if not operators:
+            self._slots.clear()
+            return []
+        frame = _shop_frame(image)
+        width = frame.width()
+        previous = self._slots if width == self._width else []
+        self._slots = []
+        self._width = width
+        for card in operators:
+            x = round(card.box.x() * width)
+            signature = _name_signature(frame, card)
+            slot = next((entry for entry in previous if abs(entry.x - x) <= 8), None)
+            if slot is None or not _same_name(slot.name, signature):
+                slot = _TrackedSlot(x, card, signature)
+            else:
+                slot.card = card
+                slot.stable = True
+            self._slots.append(slot)
+        return [slot.card for slot in self._slots if slot.stable and slot.pending]
+
+    def complete(self, cards: list[ShopCard], recognized: list[tuple[ShopCard, str]]) -> None:
+        attempted = {id(card) for card in cards}
+        matches = {id(card): operator_id for card, operator_id in recognized}
+        for slot in self._slots:
+            if id(slot.card) in attempted:
+                slot.attempts += 1
+                slot.operator_id = matches.get(id(slot.card))
+
+    @property
+    def waiting(self) -> bool:
+        return any(slot.pending for slot in self._slots)
+
+    @property
+    def recognized(self) -> list[tuple[ShopCard, str]]:
+        return [(slot.card, slot.operator_id) for slot in self._slots if slot.operator_id is not None]

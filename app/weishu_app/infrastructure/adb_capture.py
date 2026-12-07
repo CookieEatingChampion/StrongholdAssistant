@@ -1,18 +1,23 @@
 """用各模拟器自己的 ADB 连接明日方舟，再交给 Maa 截图。"""
 from __future__ import annotations
 
+import logging
 import os
 import re
+import socket
 import subprocess
 from pathlib import Path
+from time import monotonic
 
 from PySide6.QtGui import QImage
 
-from .maa_runtime import capture_image, prepare_maa
+from .maa_runtime import CaptureReader, GameNotForeground, capture_image, prepare_maa
 
 
 _ARKNIGHTS_ACTIVITY = re.compile(r"\b[\w.]+\.arknights(?:\.[\w.]+)?/", re.IGNORECASE)
 _LOOPBACK = re.compile(r"(?:127\.0\.0\.1|localhost):(\d+)", re.IGNORECASE)
+_MUMU_DEFAULT_PORTS = (16384, 16385)
+_LOG = logging.getLogger("stronghold.capture")
 
 
 def _tool_in(location: str, tools: tuple[str, ...]) -> Path | None:
@@ -77,6 +82,10 @@ def _arknights_in_foreground(activities: str) -> bool:
 
 
 def capture_mumu(*, require_game: bool = True) -> QImage:
+    return connect_mumu(require_game=require_game)[0]
+
+
+def connect_mumu(*, require_game: bool = True, continuous: bool = False) -> tuple[QImage, CaptureReader]:
     prepare_maa()
     from maa.toolkit import Toolkit
 
@@ -86,12 +95,27 @@ def capture_mumu(*, require_game: bool = True) -> QImage:
     )
     if adb is None:
         raise RuntimeError("未找到 MuMu 自带的 ADB，请检查 MuMu 是否已安装")
-    # 指定 ADB 避免 Maa 全设备搜索卡住。只接受 MuMu 的本机端口，
-    # 因为同一个 ADB 服务可能还列出雷电的 emulator-5554。
-    devices = Toolkit.find_adb_devices(adb)
+    # 指定 ADB，避免把雷电等其他设备当成 MuMu。
+    try:
+        devices = Toolkit.find_adb_devices(adb)
+    except (OSError, RuntimeError) as error:
+        _LOG.info("MuMu ADB 设备列表读取失败，将检查常用端口 · %s", error)
+        devices = []
     targets = [(device.address, device.config) for device in devices
                if _is_mumu_address(device.address) or "mumu" in (device.config.get("extras") or {})]
-    return _capture_adb(adb, targets, "MuMu", require_game=require_game)
+    known_ports = {int(match[1]) for address, _ in targets if (match := _LOOPBACK.fullmatch(address))}
+    for port in _MUMU_DEFAULT_PORTS:
+        if port not in known_ports and _local_port_open(port):
+            targets.append((f"127.0.0.1:{port}", {}))
+    return _connect_adb(adb, targets, "MuMu", require_game=require_game, continuous=continuous)
+
+
+def _local_port_open(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=.18):
+            return True
+    except OSError:
+        return False
 
 
 def _is_mumu_address(address: str) -> bool:
@@ -99,7 +123,7 @@ def _is_mumu_address(address: str) -> bool:
     if not match:
         return False
     port = int(match[1])
-    return port == 7555 or (16384 <= port <= 65535 and (port - 16384) % 32 == 0)
+    return port == 7555 or (16384 <= port <= 65535 and (port - 16384) % 32 in (0, 1))
 
 
 def _ldplayer_addresses(instances: str) -> list[str]:
@@ -116,6 +140,10 @@ def _ldplayer_addresses(instances: str) -> list[str]:
 
 
 def capture_ldplayer(*, require_game: bool = True) -> QImage:
+    return connect_ldplayer(require_game=require_game)[0]
+
+
+def connect_ldplayer(*, require_game: bool = True, continuous: bool = False) -> tuple[QImage, CaptureReader]:
     install_keys = (r"Software\leidian\LDPlayer9", r"Software\XuanZhi\LDPlayer14")
     console = _installed_tool(("ldplayer", "leidian", "雷电"), ("ldconsole.exe", "dnconsole.exe"), install_keys)
     if console is None or not (console.parent / "adb.exe").is_file():
@@ -127,40 +155,57 @@ def capture_ldplayer(*, require_game: bool = True) -> QImage:
     except (OSError, subprocess.SubprocessError) as exc:
         raise RuntimeError("无法读取雷电模拟器的运行实例") from exc
     addresses = _ldplayer_addresses(result.stdout.decode("utf-8", errors="replace"))
-    return _capture_adb(console.parent / "adb.exe", [(address, {}) for address in addresses],
-                        "雷电模拟器", require_game=require_game)
+    return _connect_adb(console.parent / "adb.exe", [(address, {}) for address in addresses],
+                        "雷电模拟器", require_game=require_game, continuous=continuous)
 
 
-def _capture_adb(adb_path: Path, targets: list[tuple[str, dict]], name: str, *,
-                 require_game: bool) -> QImage:
+def _connect_adb(adb_path: Path, targets: list[tuple[str, dict]], name: str, *,
+                 require_game: bool, continuous: bool) -> tuple[QImage, CaptureReader]:
     if not targets:
         raise RuntimeError(f"未找到{name}的运行实例，请启动模拟器并开启 ADB 本地连接")
     prepare_maa()
     from maa.controller import AdbController
     from maa.define import MaaAdbInputMethodEnum, MaaAdbScreencapMethodEnum
 
-    errors = []
-    for address, config in targets:
-        try:
-            adb = AdbController(
-                adb_path, address,
-                screencap_methods=MaaAdbScreencapMethodEnum.Encode,
-                input_methods=MaaAdbInputMethodEnum.AdbShell,
-                config=config,
-            )
-            if not adb.set_screenshot_use_raw_size(True):
-                raise RuntimeError("无法启用原始分辨率截图")
-            if not adb.post_connection().wait().succeeded:
-                raise RuntimeError("ADB 连接失败，请检查模拟器的 ADB 本地连接设置")
+    methods = MaaAdbScreencapMethodEnum
+    screencap = methods.Encode
+    if continuous:
+        screencap |= methods.RawWithGzip | methods.EmulatorExtras
 
-            if require_game:
+    def open_device(address: str, config: dict) -> tuple[QImage, CaptureReader]:
+        _LOG.info("正在连接 %s ADB · %s", name, address)
+        adb = AdbController(
+            adb_path, address,
+            screencap_methods=screencap,
+            input_methods=MaaAdbInputMethodEnum.AdbShell,
+            config=config,
+        )
+        if not adb.set_screenshot_use_raw_size(True):
+            raise RuntimeError("无法启用原始分辨率截图")
+        if not adb.post_connection().wait().succeeded:
+            raise RuntimeError("ADB 连接失败，请检查模拟器的 ADB 本地连接设置")
+
+        last_verified = None
+
+        def read(check_game: bool, _wait_for_foreground: bool) -> QImage:
+            nonlocal last_verified
+            if check_game and (last_verified is None or monotonic() - last_verified >= 3):
                 foreground = adb.post_shell("dumpsys activity activities", timeout=3000).wait()
                 if not foreground.succeeded:
                     raise RuntimeError("无法确认模拟器内当前打开的应用")
                 if not _arknights_in_foreground(foreground.get()):
-                    raise RuntimeError("当前安卓画面不是明日方舟，请在模拟器内进入游戏")
-
+                    raise GameNotForeground("当前安卓画面不是明日方舟，请在模拟器内进入游戏")
+                last_verified = monotonic()
             return capture_image(adb)
+
+        return read(require_game, False), read
+
+    errors = []
+    for address, config in targets:
+        try:
+            frame, reader = open_device(address, config)
+            _LOG.info("%s ADB 已连接 %s · %d × %d", name, address, frame.width(), frame.height())
+            return frame, reader
         except (OSError, RuntimeError) as exc:
             errors.append(f"{address}：{exc}")
     raise RuntimeError("；".join(errors))

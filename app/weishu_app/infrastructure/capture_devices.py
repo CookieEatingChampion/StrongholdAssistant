@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import sys
 from ctypes import wintypes
 from enum import StrEnum
@@ -11,7 +12,7 @@ from time import monotonic, sleep
 from PySide6.QtGui import QImage
 
 from . import adb_capture
-from .maa_runtime import capture_image, prepare_maa
+from .maa_runtime import CaptureReader, GameNotForeground, capture_image, prepare_maa
 
 
 class CaptureDevice(StrEnum):
@@ -28,6 +29,7 @@ DEVICE_LABELS = {
 
 _PC_TITLES = {"明日方舟", "明日方舟 pc", "arknights", "アークナイツ", "명일방주"}
 _CAPTURE_LOCK = Lock()
+_LOG = logging.getLogger("stronghold.capture")
 
 
 def _pc_windows(windows):
@@ -51,6 +53,10 @@ def _wait_for_pc_window(handles: set[int], timeout: float) -> int | None:
 
 
 def capture_pc(*, wait_for_foreground: bool = False) -> QImage:
+    return capture_arknights(CaptureDevice.PC, wait_for_foreground=wait_for_foreground)
+
+
+def _connect_pc(*, wait_for_foreground: bool = False) -> tuple[QImage, CaptureReader]:
     if sys.platform != "win32":
         raise RuntimeError("明日方舟 PC 端截图需要 Windows")
     prepare_maa()
@@ -62,7 +68,12 @@ def capture_pc(*, wait_for_foreground: bool = False) -> QImage:
     if not windows:
         raise RuntimeError("未找到明日方舟 PC 游戏窗口，请先启动 Windows 客户端并进入游戏")
 
-    def grab(hwnd: int, method: MaaWin32ScreencapMethodEnum) -> QImage:
+    is_window = ctypes.WinDLL("user32").IsWindow
+    is_window.argtypes = (wintypes.HWND,)
+    is_window.restype = wintypes.BOOL
+
+    def grab(hwnd: int, method: MaaWin32ScreencapMethodEnum, *,
+             foreground_only: bool = False) -> tuple[QImage, CaptureReader]:
         controller = Win32Controller(
             hwnd, screencap_method=method,
             mouse_method=MaaWin32InputMethodEnum.Null,
@@ -72,7 +83,19 @@ def capture_pc(*, wait_for_foreground: bool = False) -> QImage:
             raise RuntimeError("无法启用原始分辨率截图")
         if not controller.post_connection().wait().succeeded:
             raise RuntimeError("MAA 无法连接 PC 游戏窗口")
-        return capture_image(controller, reject_black=True)
+        def read(_check_game: bool, wait: bool) -> QImage:
+            if not is_window(hwnd):
+                raise RuntimeError("原 PC 游戏窗口已关闭")
+            if foreground_only and _wait_for_pc_window({hwnd}, 6 if wait else 0) is None:
+                raise GameNotForeground("请将 PC 游戏窗口切到前台")
+            image = capture_image(controller, reject_black=True)
+            if foreground_only and _wait_for_pc_window({hwnd}, 0) is None:
+                raise GameNotForeground("截图过程中 PC 游戏窗口失去焦点")
+            return image
+
+        frame = read(False, False)
+        _LOG.info("PC 游戏窗口已连接 · %s · %d × %d", method.name, frame.width(), frame.height())
+        return frame, read
 
     errors = []
     for window in windows:
@@ -87,25 +110,67 @@ def capture_pc(*, wait_for_foreground: bool = False) -> QImage:
         raise RuntimeError("后台截图不可用，请在点击截图后切到 PC 游戏窗口并保持画面可见")
     for method in (MaaWin32ScreencapMethodEnum.DXGI_DesktopDup_Window,
                    MaaWin32ScreencapMethodEnum.ScreenDC):
-        if _wait_for_pc_window({hwnd}, 0) is None:
-            raise RuntimeError("截图过程中 PC 游戏窗口失去焦点")
         try:
-            image = grab(hwnd, method)
+            return grab(hwnd, method, foreground_only=True)
+        except GameNotForeground:
+            raise
         except (OSError, RuntimeError) as exc:
             errors.append(str(exc))
-            continue
-        if _wait_for_pc_window({hwnd}, 0) is None:
-            raise RuntimeError("截图过程中 PC 游戏窗口失去焦点")
-        return image
     reason = "；".join(dict.fromkeys(errors))
     raise RuntimeError(f"PC 游戏窗口截图失败（{reason}）")
 
 
+class CaptureSession:
+    """Own the current Maa controller and serialize access across screenshot callers."""
+
+    def __init__(self) -> None:
+        self._device: CaptureDevice | None = None
+        self._reader: CaptureReader | None = None
+
+    def capture(self, device: CaptureDevice, *, require_game: bool = True,
+                wait_for_foreground: bool = False, log_reuse: bool = False) -> QImage:
+        with _CAPTURE_LOCK:
+            if self._reader is not None and self._device != device:
+                self._release("截图设备已切换")
+            if self._reader is not None:
+                try:
+                    frame = self._reader(require_game, wait_for_foreground)
+                except GameNotForeground:
+                    raise
+                except (OSError, RuntimeError) as error:
+                    self._release(f"连接失效，将重新连接 · {error}")
+                else:
+                    if log_reuse:
+                        _LOG.info("已复用 %s 截图连接", DEVICE_LABELS[device])
+                    return frame
+
+            self._device = device
+            _LOG.info("正在查找 %s 截图设备", DEVICE_LABELS[device])
+            if device == CaptureDevice.MUMU:
+                frame, self._reader = adb_capture.connect_mumu(require_game=require_game, continuous=True)
+            elif device == CaptureDevice.LDPLAYER:
+                frame, self._reader = adb_capture.connect_ldplayer(require_game=require_game, continuous=True)
+            else:
+                frame, self._reader = _connect_pc(wait_for_foreground=wait_for_foreground)
+            return frame
+
+    def _release(self, reason: str) -> None:
+        if self._reader is None:
+            return
+        device = self._device
+        self._reader = None
+        self._device = None
+        _LOG.info("已释放 %s 截图控制器 · %s", DEVICE_LABELS[device], reason)
+
+    def close(self, reason: str) -> None:
+        with _CAPTURE_LOCK:
+            self._release(reason)
+
+
+CAPTURE_SESSION = CaptureSession()
+
+
 def capture_arknights(device: CaptureDevice, *, require_game: bool = True,
                       wait_for_foreground: bool = False) -> QImage:
-    with _CAPTURE_LOCK:
-        if device == CaptureDevice.MUMU:
-            return adb_capture.capture_mumu(require_game=require_game)
-        if device == CaptureDevice.LDPLAYER:
-            return adb_capture.capture_ldplayer(require_game=require_game)
-        return capture_pc(wait_for_foreground=wait_for_foreground)
+    return CAPTURE_SESSION.capture(device, require_game=require_game,
+                                   wait_for_foreground=wait_for_foreground, log_reuse=True)

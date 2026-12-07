@@ -2,7 +2,7 @@
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 
-from weishu_app.infrastructure.shop_cards import _match_name, detect_shop_cards
+from weishu_app.infrastructure.shop_cards import ShopSlotTracker, _match_name, detect_shop_cards
 from weishu_app.presentation.widgets.game_window import locate_frame
 
 
@@ -49,7 +49,59 @@ def sample_shop(*, frozen: bool = False) -> QImage:
     return frame
 
 
+def test_slot_tracking() -> None:
+    def paint_names(names: dict[int, int], *, frozen: bool = False) -> QImage:
+        frame = sample_shop(frozen=frozen)
+        painter = QPainter(frame)
+        for left, shape in names.items():
+            pattern = (
+                [(0, 0, 13, 3), (4, 5, 3, 13), (8, 10, 9, 3)] if shape == 0 else
+                [(0, 1, 3, 15), (7, 4, 12, 3), (10, 9, 3, 9)] if shape == 1 else
+                [(0, 0, 16, 3), (0, 14, 16, 3), (12, 4, 3, 10)]
+            )
+            for x, y, w, h in pattern:
+                painter.fillRect(left + 41 + x, 666 + y, w, h, "#42687b" if frozen else "#353537")
+        painter.end()
+        return frame
+
+    def left(card):
+        return round(card.box.x() * 1280)
+
+    tracker = ShopSlotTracker()
+    first = paint_names({612: 0, 774: 1, 936: 2})
+    cards = detect_shop_cards(first)
+    assert tracker.observe(first, cards) == [] and tracker.waiting
+    changed = tracker.observe(first, cards)
+    assert [left(card) for card in changed] == [612, 774, 936]
+    tracker.complete(changed, [(card, str(left(card))) for card in changed])
+    assert tracker.observe(first, cards) == [] and not tracker.waiting
+
+    frozen = paint_names({612: 0, 774: 1, 936: 2}, frozen=True)
+    assert tracker.observe(frozen, detect_shop_cards(frozen)) == []
+    assert [operator for _, operator in tracker.recognized] == ["612", "774", "936"]
+
+    purchased = [card for card in cards if left(card) != 774]
+    assert tracker.observe(first, purchased) == []
+    assert [operator for _, operator in tracker.recognized] == ["612", "936"]
+
+    refreshed = paint_names({612: 1, 774: 2, 936: 2})
+    cards = detect_shop_cards(refreshed)
+    assert tracker.observe(refreshed, cards) == []
+    assert [operator for _, operator in tracker.recognized] == ["936"]
+    changed = tracker.observe(refreshed, cards)
+    assert [left(card) for card in changed] == [612, 774]
+    tracker.complete(changed, [(changed[0], "new")])
+    retry = tracker.observe(refreshed, cards)
+    assert [left(card) for card in retry] == [774]
+    tracker.complete(retry, [])
+    assert tracker.observe(refreshed, cards) == [] and not tracker.waiting
+
+    assert tracker.observe(refreshed, []) == [] and not tracker.recognized
+    assert tracker.observe(refreshed, cards) == [] and tracker.waiting
+
+
 def main() -> None:
+    test_slot_tracking()
     catalog = {"杰克": "jack", "青枳": "qing", "炎": "other"}
     assert _match_name([{"text": "傑克", "score": .9}], catalog) == "jack"
     assert _match_name([{"text": "青积", "score": .92}], catalog) == "qing"

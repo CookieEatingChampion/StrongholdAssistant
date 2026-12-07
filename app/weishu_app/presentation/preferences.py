@@ -50,7 +50,7 @@ class PreferenceDialog(QDialog):
         super().__init__(parent)
         self.preferences = preferences
         self.selected = set(preferences.preferred_ids)
-        self.operators = sorted(game.operators.values(), key=lambda op: (-op.tier, op.name))
+        self.operators = game.ops_by_tier(None)
         self.available_ids = {op.charId for op in self.operators}
         self.setObjectName("PreferencesDialog")
         self.setWindowTitle("管理偏好干员")

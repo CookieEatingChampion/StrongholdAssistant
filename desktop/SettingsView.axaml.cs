@@ -1,0 +1,207 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using SukiUI.Controls;
+
+namespace StrongholdAssistant.Desktop;
+
+public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
+{
+    private NamedChoice _selected;
+    private NamedChoice _selectedFont;
+    private NamedChoice _selectedHighlightScope;
+    private bool _trayEnabled = true;
+    private bool _busy;
+    private string _status = "";
+
+    public SettingsView()
+    {
+        _selected = Devices[0];
+        _selectedFont = Fonts[0];
+        _selectedHighlightScope = HighlightScopes[2];
+        InitializeComponent();
+        DataContext = this;
+    }
+
+    public new event PropertyChangedEventHandler? PropertyChanged;
+    public IReadOnlyList<NamedChoice> Devices { get; } =
+        [new("mumu", "MuMu ADB"), new("ldplayer", "雷电 ADB"), new("pc", "明日方舟 PC")];
+    public IReadOnlyList<NamedChoice> Fonts { get; } =
+    [
+        new("Microsoft YaHei UI", "微软雅黑 UI"), new("Microsoft YaHei", "微软雅黑"),
+        new("SimSun", "宋体"), new("SimHei", "黑体"), new("DengXian", "等线")
+    ];
+
+    public IReadOnlyList<NamedChoice> HighlightScopes { get; } =
+    [
+        new("lineup", "仅高亮阵容中干员"), new("preferred", "仅高亮偏好干员"),
+        new("both", "高亮阵容和偏好干员")
+    ];
+
+    public NamedChoice SelectedHighlightScope
+    {
+        get => _selectedHighlightScope;
+        set
+        {
+            if (value == null || value == _selectedHighlightScope)
+                return;
+            _selectedHighlightScope = value;
+            Changed(nameof(SelectedHighlightScope));
+            HighlightSettingsChanged?.Invoke();
+        }
+    }
+
+    public NamedChoice SelectedFont
+    {
+        get => _selectedFont;
+        set
+        {
+            if (value == null || value == _selectedFont)
+                return;
+            _selectedFont = value;
+            if (Application.Current is { } application)
+                application.Resources["DefaultFontFamily"] =
+                    new FontFamily($"{value.Id}, Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
+            Changed(nameof(SelectedFont));
+        }
+    }
+
+    public NamedChoice Selected
+    {
+        get => _selected;
+        set
+        {
+            if (value != null && _selected != value)
+            {
+                _selected = value;
+                Changed(nameof(Selected));
+                HighlightSettingsChanged?.Invoke();
+            }
+        }
+    }
+    public bool TrayEnabled
+    {
+        get => _trayEnabled;
+        set { _trayEnabled = value; Changed(nameof(TrayEnabled)); }
+    }
+    public string Status
+    {
+        get => _status;
+        private set
+        {
+            if (_status == value)
+                return;
+            _status = value;
+            Changed(nameof(Status));
+        }
+    }
+    public bool Busy
+    {
+        get => _busy;
+        private set { _busy = value; Changed(nameof(Busy)); }
+    }
+
+    public event Action? HighlightSettingsChanged;
+
+    public async Task LoadSettingsAsync()
+    {
+        try
+        {
+            var data = await GameBridge.RunAsync<CaptureSettings>(new { action = "settings" });
+            Selected = Devices.FirstOrDefault(item => item.Id == data.Device) ?? Devices[0];
+            TrayEnabled = data.Tray;
+            SelectedFont = Fonts.FirstOrDefault(item => item.Id == data.Font) ?? Fonts[0];
+            SelectedHighlightScope = HighlightScopes.FirstOrDefault(item => item.Id == data.HighlightScope) ?? HighlightScopes[2];
+        }
+        catch (Exception error) { Status = error.Message; }
+    }
+
+    private void Changed(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+
+    private async void SaveSettings(object? sender, RoutedEventArgs e)
+    {
+        Busy = true;
+        try
+        {
+            await GameBridge.RunAsync<CaptureSettings>(new
+            {
+                action = "settings", device = Selected.Id, tray = TrayEnabled, font = SelectedFont.Id,
+                highlightScope = SelectedHighlightScope.Id
+            });
+            Status = "设置已保存";
+        }
+        catch (Exception error) { Status = error.Message; }
+        finally { Busy = false; }
+    }
+
+    private async void TestCapture(object? sender, RoutedEventArgs e)
+    {
+        if (Busy)
+            return;
+        var path = TempScreenshot();
+        Busy = true;
+        try
+        {
+            await CaptureAsync(path);
+            using var image = new Bitmap(path);
+            if (TopLevel.GetTopLevel(this) is Window owner)
+            {
+                var preview = new SukiWindow
+                {
+                    Title = "截图测试", Width = 620, Height = 374,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Content = new Image { Source = image, Stretch = Stretch.Uniform, Margin = new Thickness(8) }
+                };
+                await preview.ShowDialog(owner);
+            }
+        }
+        catch (Exception error) { Status = $"截图失败 · {error.Message}"; }
+        finally
+        {
+            Busy = false;
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    internal CaptureWorker? CaptureService { get; set; }
+
+    internal async Task<CaptureSize> CaptureAsync(string output)
+    {
+        var device = Selected;
+        Status = device.Id == "pc" ? "正在截图 · 如需前台，请切回游戏窗口" : $"正在截图 · {device.Name}";
+        try
+        {
+            var service = CaptureService ?? throw new InvalidOperationException("截图服务尚未就绪");
+            var result = await service.CaptureAsync(device.Id, output);
+            Status = $"截图成功 · {result.Width} × {result.Height}";
+            return result;
+        }
+        catch (Exception error)
+        {
+            Status = $"截图失败 · {error.Message}";
+            throw;
+        }
+    }
+
+    internal static string TempScreenshot() =>
+        Path.Combine(Path.GetTempPath(), $"Stronghold-{Guid.NewGuid():N}.png");
+
+    private void Restart(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var executable = Environment.ProcessPath ?? throw new InvalidOperationException("找不到启动路径");
+            var info = new ProcessStartInfo(executable) { WorkingDirectory = AppContext.BaseDirectory };
+            if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                info.ArgumentList.Add(typeof(App).Assembly.Location);
+            if (Process.Start(info) == null)
+                throw new InvalidOperationException("启动失败");
+            (TopLevel.GetTopLevel(this) as Window)?.Close();
+        }
+        catch (Exception error) { Status = $"重启失败 · {error.Message}"; }
+    }
+}

@@ -3,14 +3,16 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
-from .paths import APP_DIR, FROZEN, INSTALL_DIR
+from .paths import APP_DIR, FROZEN, INSTALL_DIR, config_file
 
 
 def records_file() -> str:
-    base = INSTALL_DIR if FROZEN else os.path.join(APP_DIR, "debug")
-    os.makedirs(base, exist_ok=True)
-    return os.path.join(base, "analysis_records.json")
+    old_base = Path(INSTALL_DIR) if FROZEN else Path(APP_DIR) / "debug"
+    path = config_file("analysis_records.json", legacy=old_base / "analysis_records.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return str(path)
 
 
 def load_records() -> list[dict]:

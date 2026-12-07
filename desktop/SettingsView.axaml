@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:suki="https://github.com/kikipoulet/SukiUI"
+             xmlns:local="using:StrongholdAssistant.Desktop"
+             x:Class="StrongholdAssistant.Desktop.SettingsView" x:DataType="local:SettingsView">
+  <suki:GlassCard Margin="12" Padding="14" IsOpaque="True" VerticalAlignment="Top">
+    <StackPanel Spacing="12">
+      <TextBlock Text="快捷截图设备" FontSize="17" FontWeight="SemiBold" />
+      <WrapPanel>
+        <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                  MinWidth="150" Margin="0,0,6,5" />
+        <Button Content="截图测试" Click="TestCapture" IsEnabled="{Binding !Busy}" Margin="0,0,6,5" />
+        <TextBlock Text="{Binding Status}" Margin="0,5" TextWrapping="Wrap" />
+      </WrapPanel>
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Text="界面字体" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <ComboBox ItemsSource="{Binding Fonts}" SelectedItem="{Binding SelectedFont, Mode=TwoWay}"
+                  AutomationProperties.Name="界面字体" MinWidth="150" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Text="高亮范围" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <ComboBox ItemsSource="{Binding HighlightScopes}" SelectedItem="{Binding SelectedHighlightScope, Mode=TwoWay}"
+                  AutomationProperties.Name="高亮范围" MinWidth="190" />
+      </StackPanel>
+      <CheckBox Content="最小化到托盘" IsChecked="{Binding TrayEnabled, Mode=TwoWay}" />
+      <WrapPanel>
+        <Button Content="保存设置" Click="SaveSettings" IsEnabled="{Binding !Busy}" Margin="0,0,6,0" />
+        <Button Content="重启工作台" Click="Restart" IsEnabled="{Binding !Busy}" />
+      </WrapPanel>
+    </StackPanel>
+  </suki:GlassCard>
+</UserControl>

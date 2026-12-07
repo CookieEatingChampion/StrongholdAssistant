@@ -1,0 +1,404 @@
+<suki:SukiWindow xmlns="https://github.com/avaloniaui"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:suki="https://github.com/kikipoulet/SukiUI"
+                 xmlns:local="using:StrongholdAssistant.Desktop"
+                 x:Class="StrongholdAssistant.Desktop.MainWindow"
+                 x:DataType="local:SimulatorViewModel"
+                 Title="StrongholdAssistant"
+                 Icon="avares://StrongholdAssistant.Desktop/Assets/AppIcon.ico"
+                 UseLayoutRounding="True" TextOptions.BaselinePixelAlignment="Aligned"
+                 TextOptions.TextRenderingMode="Antialias" TransparencyLevelHint="None"
+                 FontFamily="{DynamicResource DefaultFontFamily}" FontSize="13"
+                 Width="1358" Height="738" MinWidth="1152" MinHeight="655"
+                 WindowStartupLocation="CenterScreen" BackgroundStyle="Flat"
+                 BackgroundAnimationEnabled="False" LogoDoubleTapClosesWindow="False">
+  <suki:SukiWindow.LogoContent>
+    <Image x:Name="WindowTitleLogo" Source="avares://StrongholdAssistant.Desktop/Assets/AppIcon.png"
+           Width="24" Height="24" RenderOptions.BitmapInterpolationMode="HighQuality" />
+  </suki:SukiWindow.LogoContent>
+  <Window.Resources>
+    <ControlTheme x:Key="TileButton" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource AssistantTile}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AssistantBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="TileFrame"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}">
+            <ContentPresenter x:Name="PART_ContentPresenter"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#TileFrame">
+        <Setter Property="BorderBrush" Value="{DynamicResource AssistantAccent}" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ Border#TileFrame">
+        <Setter Property="BorderBrush" Value="{DynamicResource AssistantAccent}" />
+      </Style>
+      <Style Selector="^.selected /template/ Border#TileFrame">
+        <Setter Property="BorderBrush" Value="{DynamicResource AssistantAccent}" />
+        <Setter Property="Background" Value="{DynamicResource AssistantActive}" />
+      </Style>
+      <Style Selector="^.drop-ready /template/ Border#TileFrame">
+        <Setter Property="BorderBrush" Value="{DynamicResource AssistantAccent}" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="Background" Value="{DynamicResource AssistantActive}" />
+      </Style>
+    </ControlTheme>
+
+    <DataTemplate x:Key="BondChip" x:DataType="local:BondProgress">
+      <Border Classes="bond" Classes.active="{Binding Active}" CornerRadius="6" Padding="5,3"
+              Margin="0,0,1,3" Background="Transparent" DoubleTapped="FilterBond">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
+          <TextBlock Text="{Binding Name}" FontSize="14" />
+          <TextBlock Grid.Column="1" Text="{Binding CountLabel}" FontSize="14" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="EquippedIcon" x:DataType="local:EquipmentCard">
+      <Border Background="{DynamicResource AssistantTile}" BorderBrush="{DynamicResource AssistantBorder}"
+              BorderThickness="1" CornerRadius="4" MaxWidth="19" Height="19" Padding="1">
+        <Grid>
+          <Image Source="{Binding Icon}" Stretch="Uniform" />
+          <TextBlock Text="◆" FontSize="11" IsVisible="{Binding MissingIcon}"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="BoardTile" x:DataType="local:BoardSlot">
+      <Button Theme="{StaticResource TileButton}" Classes="slot" Classes.elite="{Binding Elite}"
+              Classes.terrain="{Binding HasTerrain}" Classes.occupied="{Binding Occupied}"
+              Classes.targeted="{Binding Targeted}"
+              AutomationProperties.Name="{Binding Description}" ToolTip.Tip="{Binding Description}"
+              Background="{Binding TileColor, TargetNullValue={DynamicResource AssistantTile}}"
+              Click="ClickSlot" PointerReleased="ReleaseSlotPointer" KeyDown="OnSlotKeyDown"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="2">
+        <Grid>
+          <TextBlock Text="{Binding Marker}" Classes="rank" FontWeight="Bold" HorizontalAlignment="Center"
+                     VerticalAlignment="Center" />
+          <TextBlock IsVisible="{Binding ShowPlus}" Text="＋" Classes="muted" FontSize="14"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+          <Grid IsVisible="{Binding Occupied}" RowDefinitions="*,Auto">
+            <Image Source="{Binding Operator.Portrait}" Stretch="Uniform" Margin="1" />
+            <Grid ColumnDefinitions="*,*" Margin="1,0,1,1" VerticalAlignment="Bottom" IsHitTestVisible="False">
+              <ContentControl Content="{Binding LeftEquipment}" ContentTemplate="{StaticResource EquippedIcon}"
+                              IsVisible="{Binding HasLeftEquipment}" HorizontalAlignment="Left" />
+              <ContentControl Grid.Column="1" Content="{Binding RightEquipment}" ContentTemplate="{StaticResource EquippedIcon}"
+                              IsVisible="{Binding HasRightEquipment}" HorizontalAlignment="Right" />
+            </Grid>
+            <TextBlock Text="{Binding Facing}" IsVisible="{Binding HasTerrain}"
+                       HorizontalAlignment="Right" VerticalAlignment="Top" Margin="2,0"
+                       Classes="rank" FontWeight="Bold" FontSize="10" />
+            <Border Grid.Row="1" IsVisible="{Binding ShowName}" Background="{DynamicResource AssistantTile}" Padding="2,1">
+              <TextBlock Text="{Binding Operator.Name}" TextTrimming="CharacterEllipsis"
+                         FontSize="11" HorizontalAlignment="Center" />
+            </Border>
+          </Grid>
+        </Grid>
+      </Button>
+    </DataTemplate>
+  </Window.Resources>
+
+  <Window.Styles>
+    <Style Selector="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource DefaultFontFamily}" />
+      <Setter Property="Foreground" Value="{DynamicResource AssistantInk}" />
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource AssistantMuted}" />
+    </Style>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.bond">
+      <Setter Property="Background" Value="{DynamicResource AssistantTile}" />
+    </Style>
+    <Style Selector="Border.bond.active">
+      <Setter Property="Background" Value="{DynamicResource AssistantActive}" />
+    </Style>
+    <Style Selector="Border.bond.active TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AssistantAccent}" />
+    </Style>
+    <Style Selector="TextBlock.rank">
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="ItemsControl.bench Button.slot">
+      <Setter Property="Height" Value="42" />
+    </Style>
+    <Style Selector="Button.banned"><Setter Property="Opacity" Value="0.43" /></Style>
+    <Style Selector="Button.favorite.marked TextBlock"><Setter Property="Foreground" Value="#A96C08" /></Style>
+    <Style Selector="Button.favorite:not(.marked) TextBlock"><Setter Property="Foreground" Value="{DynamicResource AssistantMuted}" /></Style>
+    <Style Selector="Button.targeted /template/ Border#TileFrame">
+      <Setter Property="BorderBrush" Value="#428AA4" /><Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Button.elite /template/ Border#TileFrame">
+      <Setter Property="BorderBrush" Value="#DBA924" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </Window.Styles>
+  <Grid ColumnDefinitions="*,Auto">
+  <TabControl x:Name="WorkspaceTabs" SelectionChanged="LeaveBoardTab">
+    <TabItem Header="阵容模拟">
+  <Grid RowDefinitions="Auto,Auto,7*,4*" RowSpacing="8" Margin="12,9,12,11">
+    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+      <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+        <TextBlock Text="阵容模拟" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Button Content="{Binding ModeButton}" Click="ToggleMode" />
+        <ComboBox IsVisible="{Binding IsFullMap}" ItemsSource="{Binding Boards}" SelectedItem="{Binding Board, Mode=TwoWay}" MinWidth="120"
+                  AutomationProperties.Name="简易模式或完整地图" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                  HorizontalAlignment="Right" IsVisible="{Binding IsSimple}" IsEnabled="{Binding !Loading}">
+        <Button x:Name="SaveLineupButton" Content="保存阵容" Click="SaveLineup" IsEnabled="{Binding HasLineup}" />
+        <ComboBox x:Name="LineupSelector" ItemsSource="{Binding SavedLineups}" SelectedItem="{Binding SelectedLineup, Mode=TwoWay}"
+                  PlaceholderText="选择已保存阵容" AutomationProperties.Name="已保存阵容" Width="152">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="local:SavedLineup">
+              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <Button x:Name="ApplyLineupButton" Content="一键配置" Click="ApplySavedLineup" IsEnabled="{Binding HasSelectedLineup}"
+                ToolTip.Tip="用所选阵容替换当前简易棋盘和备战区" />
+      </StackPanel>
+      <ToggleButton Grid.Column="2" x:Name="HighlightButton" Content="高亮干员" IsCheckedChanged="ToggleHighlight" />
+      <Button Grid.Column="3" IsVisible="{Binding HasMapImage}" Content="地图预览" Click="ViewMap" />
+      <Button Grid.Column="4" Content="清空棋盘" Click="ClearBoard" IsEnabled="{Binding HasLineup}" />
+    </Grid>
+
+    <StackPanel Grid.Row="1" Spacing="4">
+      <TextBlock Text="{Binding Notice}" IsVisible="{Binding HasNotice}" Classes="muted" TextWrapping="Wrap" />
+      <Border IsVisible="{Binding HasError}" Background="{DynamicResource AssistantTile}"
+              CornerRadius="8" Padding="9,5">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <TextBlock Text="{Binding Error}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button Grid.Column="1" IsVisible="{Binding CanRetryCatalog}" Content="重试" Click="RetryCatalog" />
+        </Grid>
+      </Border>
+    </StackPanel>
+
+    <Grid Grid.Row="2" ColumnDefinitions="1.15*,3.55*,1.38*" ColumnSpacing="8">
+      <suki:GlassCard IsOpaque="True" Padding="9">
+        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="5">
+          <TextBlock Classes="section" Text="盟约" FontSize="18" />
+          <TextBlock Grid.Row="1" Text="{Binding ActiveCount}" Classes="muted" FontSize="13" />
+          <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="4">
+              <TextBlock Text="双击盟约筛选" Classes="muted" FontSize="11" />
+              <TextBlock Text="计算中…" Classes="muted" IsVisible="{Binding ShowUpdating}" FontSize="11" />
+              <TextBlock Text="暂无已上场盟约" Classes="muted" IsVisible="{Binding ShowBondPlaceholder}" FontSize="11" />
+              <TextBlock Text="主盟约" IsVisible="{Binding ShowBondGroups}" Classes="muted" FontSize="13" />
+              <ItemsControl ItemsSource="{Binding MainBonds}" ItemTemplate="{StaticResource BondChip}" />
+              <TextBlock Text="副盟约" IsVisible="{Binding ShowBondGroups}" Classes="muted" FontSize="13" />
+              <ItemsControl ItemsSource="{Binding SubBonds}" ItemTemplate="{StaticResource BondChip}" />
+              <StackPanel Spacing="3" Margin="0,4,0,0" IsVisible="{Binding IsFullMap}">
+                <TextBlock Text="本回合叠层上限" FontWeight="SemiBold" FontSize="13" />
+                <TextBlock Text="{Binding StackSummary}" TextWrapping="Wrap" FontSize="13" />
+                <Button Content="效果明细" Click="ViewStackDetails" Padding="5,2" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </suki:GlassCard>
+
+      <suki:GlassCard Grid.Column="1" IsOpaque="True" Padding="10">
+        <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="5">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <TextBlock Classes="section" Text="棋盘" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="6,0"
+                        VerticalAlignment="Center" IsEnabled="{Binding HasLineup}">
+              <Button Content="全部精锐" Click="SetAllElite" FontSize="12" Padding="5,2" />
+              <Button Content="全部取消" Click="ClearAllElite" FontSize="12" Padding="5,2"
+                      ToolTip.Tip="取消当前棋盘和备战区的精锐状态" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <TextBlock Text="{Binding BoardCount}" Classes="muted" VerticalAlignment="Center" />
+              <CheckBox Content="干员名" ToolTip.Tip="切换显示干员名称"
+                        IsChecked="{Binding ShowOperatorNames, Mode=TwoWay}" />
+              <Button Content="−" Tag="out" Click="ZoomMap" IsVisible="{Binding IsFullMap}" Padding="5,2" />
+              <Button Content="＋" Tag="in" Click="ZoomMap" IsVisible="{Binding IsFullMap}" Padding="5,2" />
+            </StackPanel>
+          </Grid>
+          <Grid Grid.Row="1" ClipToBounds="True">
+            <ScrollViewer x:Name="BoardScroll" HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto" SizeChanged="ResizeBoard">
+              <ItemsControl x:Name="BoardSurface" ItemsSource="{Binding Slots}"
+                            ItemTemplate="{StaticResource BoardTile}"
+                            Tag="{Binding Columns}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="{Binding $parent[ItemsControl].Tag, x:CompileBindings=False}" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+              </ItemsControl>
+            </ScrollViewer>
+            <local:DeploymentGuide x:Name="DirectionBoard" IsHitTestVisible="False" />
+          </Grid>
+          <StackPanel Grid.Row="2" Spacing="2">
+            <TextBlock Text="备战区" FontSize="11" Classes="muted" />
+            <ItemsControl ItemsSource="{Binding Bench}" ItemTemplate="{StaticResource BoardTile}" Classes="bench">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="10" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+          </StackPanel>
+          <Grid Grid.Row="3">
+            <TextBlock Text="{Binding PlacementHint}" IsVisible="{Binding !HasInspected}" Classes="muted"
+                       FontSize="11" Margin="0,5" />
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ChoosingFacing}">
+              <TextBlock Text="拖动选择朝向 · 松开确认" VerticalAlignment="Center" FontSize="12" />
+              <Button Content="取消" Click="CancelFacingClick" Padding="7,2" />
+            </StackPanel>
+            <WrapPanel IsVisible="{Binding CanEditInspected}">
+              <TextBlock Text="{Binding Inspected.Operator.Name}" FontWeight="SemiBold" FontSize="11" Margin="0,3,4,0" />
+              <Button Content="精锐切换" Click="ToggleElite" Padding="5,2" />
+              <TextBlock Text="{Binding Inspected.EquipmentLabel}" IsVisible="{Binding ShowEquipmentNames}" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+              <Button Content="卸下装备" Click="RemoveEquipment" Padding="5,2"
+                      IsEnabled="{Binding Inspected.HasEquipment}" />
+              <Button Content="移除" Click="RemoveInspected" Padding="5,2" />
+              <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding CanEditFullPlacement}">
+                <Button Content="调整朝向" Click="StartFacingEdit" Padding="6,2" />
+                <Button Content="售出价" Click="EditSalePrice" Padding="5,2" />
+              </StackPanel>
+            </WrapPanel>
+          </Grid>
+        </Grid>
+      </suki:GlassCard>
+
+      <suki:GlassCard Grid.Column="2" IsOpaque="True" Padding="9">
+        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="5">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="section" Text="装备" VerticalAlignment="Center" />
+            <CheckBox Grid.Column="1" Content="名称" ToolTip.Tip="切换显示装备名称"
+                      IsChecked="{Binding ShowEquipmentNames, Mode=TwoWay}" />
+          </Grid>
+          <StackPanel Grid.Row="1" Spacing="2">
+            <TextBlock Text="拖至干员或点击装备" Classes="muted" FontSize="11" />
+            <TextBlock Text="{Binding ShopStatus}" Classes="muted" FontSize="11" TextWrapping="Wrap" />
+          </StackPanel>
+          <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding EquipmentGroups}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:EquipmentGroup">
+                  <StackPanel Spacing="3" Margin="0,0,0,7">
+                    <TextBlock Text="{Binding Label}" Classes="muted" FontWeight="SemiBold" FontSize="12" />
+                    <ItemsControl ItemsSource="{Binding Items}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:EquipmentCard">
+                          <Button Theme="{StaticResource TileButton}" Classes="equipment" Cursor="Hand"
+                                  Width="46" MinHeight="37" Margin="0,0,3,4" Click="ApplyEquipment"
+                                  AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{Binding Details}">
+                            <StackPanel Spacing="2" Margin="2,3">
+                              <Image Source="{Binding Icon}" Width="29" Height="29" />
+                              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="11"
+                                         HorizontalAlignment="Center" IsVisible="{Binding ShowName}" />
+                            </StackPanel>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </suki:GlassCard>
+    </Grid>
+
+    <suki:GlassCard Grid.Row="3" x:Name="PoolCard" MinHeight="138" IsOpaque="True" Padding="9">
+      <Grid RowDefinitions="Auto,*" RowSpacing="5">
+        <WrapPanel>
+          <TextBlock Classes="section" Text="干员池" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBox x:Name="OperatorSearch" Text="{Binding Search, Mode=TwoWay}" Width="135" Height="34"
+                   Margin="0,0,5,0" Padding="8,3" PlaceholderText="搜索干员" AutomationProperties.Name="搜索干员名称" />
+          <ComboBox ItemsSource="{Binding TierChoices}" SelectedItem="{Binding TierFilter, Mode=TwoWay}" Margin="0,0,4,0" />
+          <ComboBox ItemsSource="{Binding MainChoices}" SelectedItem="{Binding MainFilter, Mode=TwoWay}" Margin="0,0,4,0" />
+          <ComboBox ItemsSource="{Binding SubChoices}" SelectedItem="{Binding SubFilter, Mode=TwoWay}" Margin="0,0,7,0" />
+          <CheckBox Content="仅看偏好" IsChecked="{Binding OnlyPreferred, Mode=TwoWay}" Margin="0,0,4,0" />
+          <CheckBox Content="隐藏禁用" IsChecked="{Binding HideBanned, Mode=TwoWay}" Margin="0,0,6,0" />
+          <TextBlock Text="{Binding PoolCount}" Classes="muted" VerticalAlignment="Center" />
+        </WrapPanel>
+        <Grid Grid.Row="1">
+          <TextBlock Text="正在加载干员…" IsVisible="{Binding Loading}" Classes="muted" />
+          <TextBlock Text="没有匹配的干员" IsVisible="{Binding ShowNoResults}" Classes="muted" />
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding VisibleOperators}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:OperatorCard">
+                  <Grid Width="57" Height="53" Margin="0,0,4,4">
+                    <Button Theme="{StaticResource TileButton}" Classes="operator" Classes.selected="{Binding Selected}"
+                            Classes.banned="{Binding Banned}" Click="ChooseOperator" DoubleTapped="QuickDeployOperator"
+                            AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{Binding Details}" Cursor="Hand">
+                      <Grid RowDefinitions="*,Auto">
+                        <Image Source="{Binding Portrait}" Width="36" Height="36" Stretch="Uniform" />
+                        <Border Background="{Binding RankColor}" CornerRadius="3" Padding="2,0" Margin="3"
+                                HorizontalAlignment="Left" VerticalAlignment="Top">
+                          <TextBlock Text="{Binding Rank}" Classes="rank" FontSize="10" />
+                        </Border>
+                        <TextBlock Grid.Row="1" Text="{Binding Name}" IsVisible="{Binding ShowName}"
+                                   FontSize="11" TextTrimming="CharacterEllipsis"
+                                   HorizontalAlignment="Center" Margin="3,0,3,1" />
+                      </Grid>
+                    </Button>
+                    <Button Theme="{StaticResource TileButton}" Classes="favorite" Classes.marked="{Binding Preferred}"
+                            Width="15" Height="15" Margin="0,2,2,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Click="TogglePreferred" ToolTip.Tip="切换偏好干员" AutomationProperties.Name="切换偏好干员">
+                      <TextBlock Text="★" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Button>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Grid>
+    </suki:GlassCard>
+  </Grid>
+    </TabItem>
+    <TabItem Header="开局分析"><local:OpeningView x:Name="OpeningPage" /></TabItem>
+    <TabItem Header="阵容推荐"><local:RecommendationTemplate /></TabItem>
+    <TabItem Header="设置"><local:SettingsView x:Name="SettingsPage" /></TabItem>
+  </TabControl>
+    <suki:GlassCard Grid.Column="1" x:Name="LogPanel" IsOpaque="True" Width="228"
+                    IsVisible="{Binding #LogToggle.IsChecked}" Margin="0,42,12,12" Padding="10">
+      <Grid RowDefinitions="Auto,*" RowSpacing="8">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="运行日志" Classes="section" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Content="清空" Click="ClearRuntimeLog" FontSize="12" Padding="6,3"
+                  AutomationProperties.Name="清空运行日志" />
+        </Grid>
+        <ScrollViewer Grid.Row="1" x:Name="LogScroll" HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl x:Name="LogEntries">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:RuntimeLogEntry">
+                <StackPanel Spacing="2" Margin="0,0,5,10">
+                  <TextBlock Text="{Binding Heading}" Classes="muted" FontSize="11" />
+                  <SelectableTextBlock Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </suki:GlassCard>
+    <ToggleButton Grid.ColumnSpan="2" x:Name="LogToggle" Content="运行日志" IsChecked="True"
+                  IsCheckedChanged="ToggleLogPanel" HorizontalAlignment="Right" VerticalAlignment="Top"
+                  Margin="0,2,12,0" Padding="9,3" FontSize="12" />
+  </Grid>
+</suki:SukiWindow>

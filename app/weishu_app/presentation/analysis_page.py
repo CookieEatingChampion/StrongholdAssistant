@@ -505,7 +505,7 @@ class AnalysisPage(QWidget):
         banned_ops = self.result["banned"] if self.result else []
         matches = sorted(
             (op for op in banned_ops if op.charId in preferred_ids),
-            key=lambda op: (-op.tier, op.name),
+            key=lambda op: (op.tier, op.name),
         )
         self.preferred_bans.clear()
         for op in matches:
@@ -560,7 +560,7 @@ class AnalysisPage(QWidget):
                 empty = QLabel("—")
                 empty.setStyleSheet("color:#5b6675;")
                 cells.addWidget(empty)
-            for op in sorted(ops, key=lambda o: (-o.tier, o.name)):
+            for op in sorted(ops, key=lambda op: (op.tier, op.name)):
                 card = QWidget()
                 card.setFixedWidth(112 if expanded else 52)
                 col = QVBoxLayout(card)
