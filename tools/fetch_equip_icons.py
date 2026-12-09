@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""下载 70 件装备的图标 → app/assets/equip/<装备名>.png
+"""下载 70 件装备的图标 → assets/equip/<装备名>.png
 
 PRTS 的文件名是「文件:卫戍协议 道具 <装备名>.png」。
 缺失的会回落到「文件:技能 <装备名>.png」，再缺就跳过（界面用色块兜底）。
@@ -18,7 +18,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DATA = os.path.join(ROOT, "data")
-OUT = os.path.join(ROOT, "app", "assets", "equip")
+OUT = os.path.join(ROOT, "assets", "equip")
 
 HDR = {
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

@@ -5,11 +5,9 @@ import importlib.util
 from PyInstaller.utils.hooks import collect_submodules
 
 desktop = Path(SPECPATH)
-app = desktop.parent / "app"
-datas = [(str(app / "assets"), "assets")]
-for path in (app / "data").iterdir():
-    if path.name == "maps" or path.suffix == ".json" or path.name == "recommendations.sqlite":
-        datas.append((str(path), "data" if path.is_file() else "data/maps"))
+root = desktop.parent
+agent = root / "agent"
+datas = [(str(root / "assets"), "assets")]
 
 maa_keep = {
     "MaaFramework.dll", "MaaUtils.dll", "MaaCustomControlUnit.dll", "MaaToolkit.dll",
@@ -25,7 +23,7 @@ for name in sorted(maa_keep):
 
 a = Analysis(
     [str(desktop / "game_bridge.py")],
-    pathex=[str(app), str(desktop)],
+    pathex=[str(agent), str(desktop)],
     datas=datas,
     hiddenimports=collect_submodules("maa"),
     excludes=["tkinter", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtNetwork"],

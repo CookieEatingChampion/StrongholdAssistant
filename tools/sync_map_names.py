@@ -2,15 +2,15 @@
 # -*- coding: utf-8 -*-
 """把地图名称从 index.json 同步到各个地图 JSON（以及另一份 index.json）。
 
-场景：手动改了 app/data/maps/index.json 里的「名称」，但界面读的是每张地图自己的
+场景：手动改了 assets/data/maps/index.json 里的「名称」，但界面读的是每张地图自己的
 maps/<stageId>.json 的 名称 字段，所以需要同步一次。
 
-    python tools/sync_map_names.py                 # 以 app/data 的 index.json 为准，双向同步
+    python tools/sync_map_names.py                 # 以 assets/data 的 index.json 为准，双向同步
     python tools/sync_map_names.py --from data     # 也可以指定以 data/ 那份为准
 
 做的事：
 1. 读来源 index.json 的 stageId → 名称
-2. 写回 data/maps/*.json 与 app/data/maps/*.json 的 名称 字段
+2. 写回 data/maps/*.json 与 assets/data/maps/*.json 的 名称 字段
 3. 两份 index.json 的 名称 也一起对齐
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ ROOT = os.path.dirname(HERE)
 
 DIRS = {
     "data": os.path.join(ROOT, "data", "maps"),
-    "app": os.path.join(ROOT, "app", "data", "maps"),
+    "runtime": os.path.join(ROOT, "assets", "data", "maps"),
 }
 
 
@@ -63,8 +63,8 @@ def apply(map_dir: str, names: dict[str, str]) -> list[tuple[str, str, str]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--from", dest="src", default="app", choices=list(DIRS),
-                    help="以哪一份 index.json 为准（默认 app）")
+    ap.add_argument("--from", dest="src", default="runtime", choices=list(DIRS),
+                    help="以哪一份 index.json 为准（默认 runtime）")
     a = ap.parse_args()
 
     names = load_names(DIRS[a.src])

@@ -66,7 +66,7 @@ def main() -> int:
             stat["fallback"] += 1
 
     json.dump(doc, open(ops_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    app_ops = os.path.join(ROOT, "app", "data", "operators.json")
+    app_ops = os.path.join(ROOT, "assets", "data", "operators.json")
     if os.path.exists(app_ops):
         json.dump(doc, open(app_ops, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 

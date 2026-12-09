@@ -1,9 +1,8 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""把 data/ 里的「运行时文件」同步到 app/data/ 和 app/assets/ref/。
+"""把 data/ 里的「运行时文件」同步到 assets/data/ 和 assets/ref/。
 
-app/ 是自包含的：运行和打包只依赖 app/data + app/assets，
-外层 data/ 里还有 cache / preview 这些开发产物，不会进包。
+assets/ 保存运行时资源；data/ 还包含开发缓存与预览产物。
 
 只同步「场地1」的场地图截图（应用里已固定只使用场地1）。
 
@@ -22,9 +21,9 @@ from logger import Logger
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SRC = os.path.join(ROOT, "data")
-DST = os.path.join(ROOT, "app", "data")
+DST = os.path.join(ROOT, "assets", "data")
 REF_SRC = os.path.join(SRC, "ref")
-REF_DST = os.path.join(ROOT, "app", "assets", "ref")
+REF_DST = os.path.join(ROOT, "assets", "ref")
 
 FILES = ("operators.json", "bonds.json", "equipment.json", "analysis.json")
 log = Logger("sync_app_data")

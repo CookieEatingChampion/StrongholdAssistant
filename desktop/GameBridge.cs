@@ -48,7 +48,7 @@ internal static class GameBridge
         for (var path = new DirectoryInfo(AppContext.BaseDirectory); path != null; path = path.Parent)
         {
             if (File.Exists(Path.Combine(path.FullName, "desktop", "game_bridge.py")) &&
-                File.Exists(Path.Combine(path.FullName, "app", "data", "operators.json")))
+                File.Exists(Path.Combine(path.FullName, "assets", "data", "operators.json")))
                 return path.FullName;
         }
 
@@ -65,9 +65,9 @@ internal static class GameBridge
     {
         var packed = PackagedWorker;
         var root = ApplicationRoot;
-        var python = Path.Combine(root, "app", ".venv", "Scripts", "python.exe");
+        var python = Path.Combine(root, ".venv", "Scripts", "python.exe");
         if (!File.Exists(packed) && !File.Exists(python))
-            throw new InvalidOperationException("找不到 app/.venv 下的 Python 环境。");
+            throw new InvalidOperationException("找不到 .venv 下的 Python 环境。");
 
         var start = new ProcessStartInfo(File.Exists(packed) ? packed : python)
         {

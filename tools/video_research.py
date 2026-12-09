@@ -2,10 +2,10 @@
 """视频阵容采集：公开来源 -> 字幕或关键帧 -> 结构和证据校验 -> 本地阵容库。
 
 在 weishu/ 下运行：
-    app/.venv/Scripts/python tools/video_research.py discover
-    app/.venv/Scripts/python tools/video_research.py ingest URL
-    app/.venv/Scripts/python tools/video_research.py list
-    app/.venv/Scripts/python tools/video_research.py batch --limit 5
+    .venv/Scripts/python tools/video_research.py discover
+    .venv/Scripts/python tools/video_research.py ingest URL
+    .venv/Scripts/python tools/video_research.py list
+    .venv/Scripts/python tools/video_research.py batch --limit 5
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = ROOT / "app"
+APP = ROOT / "agent"
 sys.path.insert(0, str(APP))
 from weishu_app.infrastructure.game_catalog import Game  # noqa: E402
 from weishu_app.application.lineup_roles import infer_lineup_roles  # noqa: E402
@@ -916,7 +916,7 @@ def _name_ids(names: list[str], game: Game) -> list[str]:
 
 @contextmanager
 def scratch_video():
-    work = (APP / "debug" / "video_tmp").resolve()
+    work = (ROOT / "debug" / "video_tmp").resolve()
     work.mkdir(parents=True, exist_ok=True)
     folder = work / f"weishu_video_{uuid4().hex}"
     folder.mkdir()
@@ -1188,8 +1188,8 @@ def query_lineups(bonds: list[str], limit: int = 20) -> None:
 
 def publish() -> Path:
     """把审核后的本地库同步给 dist，无需重新打包程序。"""
-    source = APP / "data" / "recommendations.sqlite"
-    dist = APP / "dist"
+    source = ROOT / "assets" / "data" / "recommendations.sqlite"
+    dist = ROOT / "dist"
     targets = [dist / name / "recommendations.sqlite" for name in ("StrongholdAssistant", "卫戍模拟器")
                if (dist / name / f"{name}.exe").is_file()]
     if not source.is_file() or not targets:

@@ -1,0 +1,38 @@
+{
+  "StrongholdCaptureTest": {
+    "action": "Screencap",
+    "focus": {
+      "Node.Action.Starting": {
+        "content": "正在截取当前设备画面…",
+        "display": ["log", "toast"]
+      },
+      "Node.Action.Succeeded": {
+        "content": "截图已保存。进入试用目录的 debug 文件夹，再打开 screencap 查看图片。",
+        "display": ["log", "dialog"]
+      },
+      "Node.Action.Failed": {
+        "content": "截图失败。请查看日志中的控制器或截图错误。",
+        "display": ["log", "dialog"]
+      }
+    }
+  },
+  "StrongholdOpening": {
+    "action": "Command",
+    "exec": "python",
+    "args": ["./agent/opening_report.py", "{IMAGE}", "./preview-output"],
+    "focus": {
+      "Node.Action.Starting": {
+        "content": "正在识别开局截图…",
+        "display": ["log", "toast"]
+      },
+      "Node.Action.Succeeded": {
+        "content": "识别流程已结束。进入 preview-output 文件夹，打开 latest-opening.html 查看报告。",
+        "display": ["log", "dialog"]
+      },
+      "Node.Action.Failed": {
+        "content": "无法启动开局识别。请检查设备连接，并用 start-preview.cmd 重新准备试用目录。",
+        "display": ["log", "dialog"]
+      }
+    }
+  }
+}

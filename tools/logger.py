@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """工具脚本共用的轻量日志。
 
-同时输出到控制台和 ``app/debug/log/<name>.log``，带时间戳与级别；
+同时输出到控制台和 ``debug/log/<name>.log``，带时间戳与级别；
 不依赖第三方库，也不会因为 Windows 控制台是 GBK 而在打印 ✓ / 中文时中断。
 
 用法::
@@ -26,7 +26,7 @@ from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-DEFAULT_LOG_DIR = os.path.join(ROOT, "app", "debug", "log")
+DEFAULT_LOG_DIR = os.path.join(ROOT, "debug", "log")
 
 
 class Logger:

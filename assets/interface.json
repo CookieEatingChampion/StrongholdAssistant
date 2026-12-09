@@ -1,0 +1,43 @@
+{
+  "interface_version": 2,
+  "name": "StrongholdAssistant",
+  "label": "StrongholdAssistant · 卫戍协议",
+  "version": "0.1.0",
+  "description": "通过 MaaFramework 截取当前画面，识别卫戍协议的禁用盟约、敌方领袖和地图。",
+  "controller": [
+    {
+      "name": "模拟器 ADB",
+      "type": "Adb",
+      "display_short_side": 720
+    },
+    {
+      "name": "明日方舟 PC",
+      "type": "Win32",
+      "display_short_side": 720,
+      "win32": {
+        "class_regex": "^UnityWndClass$",
+        "window_regex": "(?i)^(明日方舟|Arknights)( PC)?$",
+        "screencap": "Background"
+      }
+    }
+  ],
+  "resource": [
+    {
+      "name": "卫戍协议",
+      "path": ["./resource"]
+    }
+  ],
+  "task": [
+    {
+      "name": "截图测试",
+      "entry": "StrongholdCaptureTest",
+      "default_check": true,
+      "description": "连接成功后截取当前设备画面，完成时提示图片保存位置。"
+    },
+    {
+      "name": "识别开局",
+      "entry": "StrongholdOpening",
+      "description": "先在游戏里打开本局禁用盟约页，再启动任务。报告保存在 preview-output 文件夹。"
+    }
+  ]
+}

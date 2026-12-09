@@ -2,10 +2,10 @@
 $ErrorActionPreference = 'Stop'
 $desktop = $PSScriptRoot
 $root = Split-Path -Parent $desktop
-$python = Join-Path $root 'app/.venv/Scripts/python.exe'
+$python = Join-Path $root '.venv/Scripts/python.exe'
 $dotnet = Join-Path $root '.tools/dotnet/dotnet.exe'
 if (!(Test-Path -LiteralPath $dotnet -PathType Leaf)) { $dotnet = 'dotnet' }
-if (!(Test-Path -LiteralPath $python -PathType Leaf)) { throw '缺少 app/.venv 的 Python' }
+if (!(Test-Path -LiteralPath $python -PathType Leaf)) { throw '缺少 .venv 的 Python' }
 $env:DOTNET_CLI_HOME = Join-Path $root '.tools/dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $root '.tools/avalonia-nuget'
 $version = Get-Date -Format 'yyyyMMdd-HHmmss'

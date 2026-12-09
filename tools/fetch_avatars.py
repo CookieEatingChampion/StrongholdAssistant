@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""下载 143 名干员的 PRTS 头像到 app/assets/avatar/<charId>.png。
+"""下载 143 名干员的 PRTS 头像到 assets/avatar/<charId>.png。
 
 PRTS 的文件名是「文件:头像 <干员名>.png」（注意是空格，不是下划线），
 用 api.php 批量取 96px 缩略图即可，一次问 40 个。
@@ -18,7 +18,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DATA = os.path.join(ROOT, "data")
-OUT = os.path.join(ROOT, "app", "assets", "avatar")
+OUT = os.path.join(ROOT, "assets", "avatar")
 HDR = {
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),

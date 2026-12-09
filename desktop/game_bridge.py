@@ -6,7 +6,7 @@ import logging
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
 from weishu_app.domain.ban_rules import NON_BANNABLE_SUB, analyze
 from weishu_app.domain.models import Placement

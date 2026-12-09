@@ -1,6 +1,6 @@
 # StrongholdAssistant 桌面前端
 
-双击 start-desktop.cmd 从源码启动。开发版需要 .NET 10 SDK、app/.venv 和现有赛季数据。发布版请完整解压 StrongholdAssistant-Windows.zip，再打开 StrongholdAssistant.exe。压缩包内含 .NET、Python、OCR 与 MaaFramework 运行文件。
+双击 start-desktop.cmd 从源码启动。开发版需要 .NET 10 SDK、.venv 和现有赛季数据。发布版请完整解压 StrongholdAssistant-Windows.zip，再打开 StrongholdAssistant.exe。压缩包内含 .NET、Python、OCR 与 MaaFramework 运行文件。
 
 ## 使用
 
@@ -17,4 +17,4 @@
 
 ## 构建
 
-在 PowerShell 运行 desktop/build.ps1。新分发包按时间戳写到 desktop/dist 下。旧 PySide6 可从 app/main.py 运行。
+在 PowerShell 运行 desktop/build.ps1。新分发包按时间戳写到 desktop/dist 下。旧 PySide6 工作台可从 agent/legacy_desktop.py 运行。

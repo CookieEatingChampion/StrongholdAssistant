@@ -153,8 +153,8 @@ def build() -> None:
     doc.add_heading("1. 项目总览", level=1)
     para(doc, "整体分三层，互相之间只通过文件与模块接口耦合：")
     bullet(doc, "数据生产线（tools/）：从 PRTS 解包镜像拉数据，产出 data/ 下的 JSON 与图片资源。")
-    bullet(doc, "数据产物（data/、app/data/）：干员、盟约、地图矩阵、装备、头像、装备图标。")
-    bullet(doc, "界面层（app/）：PySide6 应用，只读 app/data 与 app/assets，不依赖外部目录。")
+    bullet(doc, "数据产物（data/、assets/data/）：干员、盟约、地图矩阵、装备、头像、装备图标。")
+    bullet(doc, "界面层（app/）：PySide6 应用，只读 assets/data 与 assets，不依赖外部目录。")
 
     para(doc, "目录结构：", bold=True, space_after=2)
     code(doc, """weishu/
@@ -163,7 +163,7 @@ def build() -> None:
 │  ├─ build_grids.py      关卡矩阵 → maps/*.json
 │  ├─ build_equipment.py  装备表 → equipment.json
 │  ├─ build_ranges.py     攻击范围 → operators.json
-│  ├─ sync_app_data.py    同步运行时数据到 app/data
+│  ├─ sync_app_data.py    同步运行时数据到 assets/data
 │  └─ （其余为抓头像/图标/场地图、渲染、校验脚本）
 ├─ data/                  数据产物 + 开发缓存（ref / preview / cache）
 └─ app/                   ★ 自包含应用
@@ -182,7 +182,7 @@ def build() -> None:
 
     # ---------------- 2 数据层 ----------------
     doc.add_heading("2. 数据层：tools/ 各脚本职责", level=1)
-    para(doc, "所有脚本都可以独立运行，产物落在 data/，再通过 sync_app_data.py 同步进 app/data/。")
+    para(doc, "所有脚本都可以独立运行，产物落在 data/，再通过 sync_app_data.py 同步进 assets/data/。")
     table(doc,
           ["脚本", "作用", "产物"],
           [("build_dataset.py", "拉 activity_table / character_table / skill_table / stage_table，"
@@ -192,14 +192,14 @@ def build() -> None:
            ("build_equipment.py", "把研究站的装备表转成 JSON", "equipment.json（70 件，含等级/效果/精锐/转职）"),
            ("build_ranges.py", "读 character_table 的 phases[].rangeId + range_table，算出每个干员的攻击范围",
             "operators.json 的「攻击范围」"),
-           ("fetch_avatars.py", "按「文件:头像 <干员名>.png」批量取 96px 缩略图", "app/assets/avatar/*.png（143）"),
-           ("fetch_equip_icons.py", "取「文件:卫戍协议 道具 <装备名>.png」", "app/assets/equip/*.png（70）"),
+           ("fetch_avatars.py", "按「文件:头像 <干员名>.png」批量取 96px 缩略图", "assets/avatar/*.png（143）"),
+           ("fetch_equip_icons.py", "取「文件:卫戍协议 道具 <装备名>.png」", "assets/equip/*.png（70）"),
            ("fetch_refs.py", "下载 30 张官方场地图", "data/ref/*.png"),
            ("render_maps.py", "把矩阵画成俯视图", "data/preview/*.png|svg、compare.html"),
            ("inspect_cell.py", "查任意一格的 tileKey 与属性", "终端输出"),
            ("query.py", "命令行按禁用盟约筛卡池", "终端输出"),
            ("check_reference.py", "和社区工具 bantool 的 CSV 对账", "一致性报告"),
-           ("sync_app_data.py", "把运行时用的 4 类文件复制进 app/data", "app/data/**")],
+           ("sync_app_data.py", "把运行时用的 4 类文件复制进 assets/data", "assets/data/**")],
           widths=[3.4, 8.0, 5.4])
 
     # ---------------- 3 应用层 ----------------
@@ -337,13 +337,13 @@ for _ in range(k):
     # ---------------- 7 运行与打包 ----------------
     doc.add_heading("7. 运行与打包", level=1)
     code(doc, """# 开发运行
-cd weishu\\app
+cd StrongholdAssistant
 .\\.venv\\Scripts\\python main.py
 
 # 自检（不需要显示器）
 .\\.venv\\Scripts\\python selftest.py
 
-# 打包（onedir，产物在 app\\dist\\卫戍模拟器）
+# 打包（onedir，产物在 dist\\卫戍模拟器）
 .\\build.ps1""")
     para(doc, "打包结果约 65 MB；数据只带运行时需要的 4 类 JSON 和头像/装备图标，"
               "cache / ref / preview 这些开发产物不会进包。", size=9.5, color=DIM)

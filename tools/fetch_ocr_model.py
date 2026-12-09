@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""下载 MaaFramework 的 PP-OCRv5 中文模型 -> app/assets/ocr/
+"""下载 MaaFramework 的 PP-OCRv5 中文模型 -> assets/ocr/
 
     python tools/fetch_ocr_model.py
     python tools/fetch_ocr_model.py --force
@@ -18,7 +18,7 @@ from logger import Logger
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-OUT = os.path.join(ROOT, "app", "assets", "ocr")
+OUT = os.path.join(ROOT, "assets", "ocr")
 BASE = "https://raw.githubusercontent.com/MaaXYZ/MaaCommonAssets/main/OCR/ppocr_v5/zh_cn"
 FILES = {
     "det.onnx": 4748769,
