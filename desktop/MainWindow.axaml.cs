@@ -46,6 +46,7 @@ public sealed partial class MainWindow : SukiWindow
             {
                 _openedInitialized = true;
                 _simulator.LoadSavedLineups();
+                _simulator.LoadSavedMapTemplates();
                 await Task.WhenAll(LoadWorkbenchAsync(), SettingsPage.LoadSettingsAsync());
                 SetupTray();
             }
@@ -97,6 +98,11 @@ public sealed partial class MainWindow : SukiWindow
     {
         if (sender is Button { DataContext: BoardSlot slot } && !_simulator.ChoosingFacing)
         {
+            if (_simulator.IsPlacingMapTemplate)
+            {
+                _simulator.PlaceMapTemplate(slot);
+                return;
+            }
             _simulator.PlaceSelected(slot);
             if (_simulator.ChoosingFacing)
                 DrawDirectionGuide();
@@ -180,6 +186,29 @@ public sealed partial class MainWindow : SukiWindow
         if (replaceIndex is int index && ReferenceEquals(slot.Unit, unit) && _simulator.Slots.Contains(slot))
             _simulator.Equip(equipment, slot, index);
     }
+    private async Task EditJianleiRoundsAsync()
+    {
+        var dialog = Dialog("坚雷分队 · 当前回合", 320, 158);
+        dialog.CanResize = false;
+        var rounds = new NumericUpDown { Minimum = 1, Maximum = 999, Value = _simulator.JianleiRounds };
+        var save = new Button { Content = "应用", IsDefault = true };
+        var cancel = new Button { Content = "取消", IsCancel = true };
+        save.Click += (_, _) => dialog.Close((int?)rounds.Value);
+        cancel.Click += (_, _) => dialog.Close();
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(14), Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = "输入当前回合数，作为目标干员的战斗中叠层上限加值。" },
+                rounds,
+                new WrapPanel { ItemSpacing = 8, Children = { save, cancel } }
+            }
+        };
+        if (await dialog.ShowDialog<int?>(this) is int value)
+            _simulator.SetJianleiRounds(value);
+    }
+
     private async void EditSalePrice(object? sender, RoutedEventArgs e)
     {
         if (_simulator.Inspected is not { } slot)
@@ -200,13 +229,45 @@ public sealed partial class MainWindow : SukiWindow
         await dialog.ShowDialog(this);
     }
 
-    private async void ViewMap(object? sender, RoutedEventArgs e)
+    private void PreviewMap(object? sender, PointerEventArgs e) => _simulator.LoadMapImage();
+
+    private void PreviewTemplateSlot(object? sender, PointerEventArgs e)
     {
-        _simulator.LoadMapImage();
-        var dialog = Dialog(_simulator.Board.Name, 870, 530);
-        dialog.Content = new Image { Source = _simulator.MapImage, Stretch = Stretch.Uniform, Margin = new Thickness(8) };
-        await dialog.ShowDialog(this);
+        if (sender is Button { DataContext: BoardSlot slot })
+            _simulator.PreviewMapTemplate(slot);
     }
+
+    private void LeaveTemplateBoard(object? sender, PointerEventArgs e) => _simulator.ClearMapTemplatePreview();
+
+    private async void SaveMapTemplate(object? sender, RoutedEventArgs e)
+    {
+        if (!_simulator.HasMapUnits)
+            return;
+        var dialog = Dialog("保存地图模板", 350, 162);
+        dialog.CanResize = false;
+        var name = new TextBox { PlaceholderText = "模板名称", MaxLength = 40 };
+        var save = new Button { Content = "保存", IsDefault = true, IsEnabled = false };
+        var cancel = new Button { Content = "取消", IsCancel = true };
+        name.TextChanged += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(name.Text);
+        save.Click += (_, _) => dialog.Close(name.Text?.Trim());
+        cancel.Click += (_, _) => dialog.Close();
+        dialog.Opened += (_, _) => name.Focus();
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(14), Spacing = 12,
+            Children = { name, new WrapPanel { ItemSpacing = 8, Children = { save, cancel } } }
+        };
+        if (await dialog.ShowDialog<string?>(this) is { } title)
+            _simulator.SaveMapTemplate(title);
+    }
+
+    private void StartMapTemplatePlacement(object? sender, RoutedEventArgs e)
+    {
+        ResetDrag();
+        _simulator.StartMapTemplatePlacement();
+    }
+
+    private void CancelMapTemplatePlacement(object? sender, RoutedEventArgs e) => _simulator.CancelMapTemplatePlacement();
 
     private async void ViewStackDetails(object? sender, RoutedEventArgs e)
     {

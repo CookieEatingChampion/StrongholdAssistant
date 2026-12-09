@@ -3,7 +3,7 @@ namespace StrongholdAssistant.Desktop;
 public sealed partial class SimulatorViewModel
 {
     private sealed record Deployment(BoardSlot Target, Unit? Replaced, BoardSlot? Source,
-        Unit? Moved, BoardSlot? PreviouslyInspected);
+        Unit? Moved, BoardSlot? PreviouslyInspected, bool FacingOnly = false);
 
     private Deployment? _deployment;
     private bool _showOperatorNames;
@@ -72,6 +72,8 @@ public sealed partial class SimulatorViewModel
         Inspected = target;
         PreviewRange();
         Notify(nameof(ChoosingFacing));
+        Notify(nameof(CanStartMapTemplatePlacement));
+        Notify(nameof(CanUseJianlei));
         Notify(nameof(CanEditInspected));
         return true;
     }
@@ -80,9 +82,11 @@ public sealed partial class SimulatorViewModel
     {
         if (IsSimple || target.Bench || !target.Occupied || ChoosingFacing)
             return;
-        _deployment = new Deployment(target, target.Unit, null, null, Inspected);
+        _deployment = new Deployment(target, target.Unit, null, null, Inspected, FacingOnly: true);
         Inspected = target;
         Notify(nameof(ChoosingFacing));
+        Notify(nameof(CanStartMapTemplatePlacement));
+        Notify(nameof(CanUseJianlei));
         Notify(nameof(CanEditInspected));
     }
 
@@ -109,8 +113,14 @@ public sealed partial class SimulatorViewModel
             PreviewRange();
         }
         else
+        {
+            if (!operation.FacingOnly)
+                TransferJianlei(operation.Source, operation.Target);
             BoardChanged();
+        }
         Notify(nameof(ChoosingFacing));
+        Notify(nameof(CanStartMapTemplatePlacement));
+        Notify(nameof(CanUseJianlei));
         Notify(nameof(CanEditInspected));
     }
 }

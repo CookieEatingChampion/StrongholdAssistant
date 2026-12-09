@@ -100,6 +100,13 @@ public sealed record EquipmentGroup(int Tier, EquipmentCard[] Items)
     public string Label => $"{Tier} 阶";
 }
 
+public sealed record OperatorTierGroup(int Tier, OperatorCard[] Items)
+{
+    public string Label => $"{Tier} 阶";
+}
+
+internal sealed record TemplateGhost(OperatorCard Operator, bool Elite, string Direction, bool Valid);
+
 internal sealed record Unit(OperatorCard Operator, bool Elite, string Direction, EquipmentCard[] Equips, int? SalePrice)
 {
     public Unit(OperatorCard op) : this(op, false, "right", [], null) { }
@@ -109,6 +116,8 @@ public sealed class BoardSlot : ObservableState
 {
     private Unit? _unit;
     private bool _targeted;
+    private int _jianleiBonus;
+    private TemplateGhost? _ghost;
     private bool _showName;
     public bool ShowName { get => _showName; internal set => Set(ref _showName, value); }
 
@@ -132,6 +141,41 @@ public sealed class BoardSlot : ObservableState
     public bool Deployable { get; }
     public bool High { get; }
     public bool Targeted { get => _targeted; internal set => Set(ref _targeted, value); }
+    internal int JianleiBonus
+    {
+        get => _jianleiBonus;
+        set
+        {
+            if (!Set(ref _jianleiBonus, value))
+                return;
+            Notify(nameof(JianleiBuffed));
+            Notify(nameof(JianleiLabel));
+        }
+    }
+    public bool JianleiBuffed => JianleiBonus > 0;
+    public string JianleiLabel => $"坚雷 +{JianleiBonus}";
+    internal TemplateGhost? Ghost
+    {
+        get => _ghost;
+        set
+        {
+            if (!Set(ref _ghost, value))
+                return;
+            Notify(nameof(HasGhost));
+            Notify(nameof(GhostOperator));
+            Notify(nameof(GhostElite));
+            Notify(nameof(GhostFacing));
+            Notify(nameof(GhostValid));
+        }
+    }
+    public bool HasGhost => Ghost != null;
+    public OperatorCard? GhostOperator => Ghost?.Operator;
+    public bool GhostElite => Ghost?.Elite ?? false;
+    public bool GhostValid => Ghost?.Valid ?? false;
+    public string GhostFacing => Ghost?.Direction switch
+    {
+        "up" => "↑", "down" => "↓", "left" => "←", "right" => "→", _ => ""
+    };
     public string TileName { get; }
     public IBrush? TileColor { get; }
     public string Marker { get; }
@@ -202,6 +246,15 @@ internal sealed record BoardDraft(BoardSlot[] Slots, BoardSlot[] Bench, int Colu
     public static BoardDraft CreateMap(MapData map) => new(
         map.Tiles.Select((tile, index) => new BoardSlot(index, tile.Row, tile.Col, tile: tile)).ToArray(),
         CreateBench(), map.Columns, map.Reference);
+
+    public static BoardDraft CreateUnrestricted(MapData source)
+    {
+        var gateColumns = source.Tiles.Where(tile => tile.Marker is "红" or "蓝")
+            .Select(tile => tile.Col).ToHashSet();
+        var tiles = source.Tiles.Select(tile => gateColumns.Contains(tile.Col) ? tile :
+            new TileData(tile.Row, tile.Col, "一般地块", "#7FA8D9", false, true, "")).ToArray();
+        return CreateMap(new MapData("unrestricted", "无限制站位", source.Columns, tiles, ""));
+    }
 }
 
 public sealed class BondProgress(string name, string kind, int count, int need)

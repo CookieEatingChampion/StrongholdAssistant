@@ -14,6 +14,10 @@ public sealed partial class MainWindow
     private Button? _dropButton;
     private IPointer? _facingPointer;
     private bool _draggedAwayFromCenter;
+    private IPointer? _jianleiPointer;
+    private Point _jianleiStart;
+    private Point _jianleiOrigin;
+    private bool _jianleiDragged;
 
     private void BindBoardInteraction()
     {
@@ -29,6 +33,8 @@ public sealed partial class MainWindow
                 ResetDrag();
             if (_facingPointer == e.Pointer)
                 CancelDirection();
+            if (_jianleiPointer == e.Pointer)
+                ResetJianleiDrag();
         };
     }
 
@@ -39,6 +45,29 @@ public sealed partial class MainWindow
     {
         _press = null;
         var point = e.GetCurrentPoint(this);
+        if (point.Properties.IsLeftButtonPressed &&
+            ReferenceEquals(FindButton(e.Source), JianleiButton) && _simulator.CanUseJianlei)
+        {
+            _jianleiPointer = e.Pointer;
+            _jianleiStart = point.Position;
+            _jianleiOrigin = JianleiButton.TranslatePoint(
+                new Point(JianleiButton.Bounds.Width / 2, JianleiButton.Bounds.Height / 2), JianleiGuide)
+                ?? e.GetPosition(JianleiGuide);
+            _jianleiDragged = false;
+            e.Pointer.Capture(this);
+            JianleiGuide.Update(_jianleiOrigin, e.GetPosition(JianleiGuide));
+            e.Handled = true;
+            return;
+        }
+        if (_simulator.IsPlacingMapTemplate)
+        {
+            if (point.Properties.IsRightButtonPressed)
+            {
+                _simulator.CancelMapTemplatePlacement();
+                e.Handled = true;
+            }
+            return;
+        }
         if (_simulator.ChoosingFacing)
         {
             if (point.Properties.IsRightButtonPressed)
@@ -73,6 +102,23 @@ public sealed partial class MainWindow
 
     private void MovePointer(object? sender, PointerEventArgs e)
     {
+        if (_jianleiPointer == e.Pointer)
+        {
+            var dragPoint = e.GetCurrentPoint(this);
+            if (!dragPoint.Properties.IsLeftButtonPressed)
+            {
+                ResetJianleiDrag();
+                return;
+            }
+            var delta = dragPoint.Position - _jianleiStart;
+            _jianleiDragged |= Math.Max(Math.Abs(delta.X), Math.Abs(delta.Y)) >= 6;
+            JianleiGuide.Update(_jianleiOrigin, e.GetPosition(JianleiGuide));
+            UpdateDropButton(_jianleiDragged ? JianleiDropTarget(dragPoint.Position) : null);
+            e.Handled = true;
+            return;
+        }
+        if (_simulator.IsPlacingMapTemplate)
+            return;
         if (_simulator.ChoosingFacing)
         {
             UpdateDirection(e.GetPosition(DirectionBoard), trackDrag: _facingPointer == e.Pointer);
@@ -101,6 +147,19 @@ public sealed partial class MainWindow
 
     private async void EndPointer(object? sender, PointerReleasedEventArgs e)
     {
+        if (_jianleiPointer == e.Pointer)
+        {
+            var moved = _jianleiDragged;
+            var jianleiTarget = moved ? JianleiDropTarget(e.GetPosition(this)) : null;
+            ResetJianleiDrag();
+            e.Pointer.Capture(null);
+            e.Handled = true;
+            if (jianleiTarget?.DataContext is BoardSlot jianleiSlot)
+                _simulator.AssignJianlei(jianleiSlot);
+            else if (!moved)
+                await EditJianleiRoundsAsync();
+            return;
+        }
         if (_facingPointer == e.Pointer)
         {
             var toward = UpdateDirection(e.GetPosition(DirectionBoard), trackDrag: true);
@@ -131,6 +190,28 @@ public sealed partial class MainWindow
         }
         else if (press.Item is BoardSlot source && new Rect(PoolCard.Bounds.Size).Contains(e.GetPosition(PoolCard)))
             _simulator.Remove(source);
+    }
+
+    private Button? JianleiDropTarget(Point position)
+    {
+        var button = FindButton(this.InputHitTest(position));
+        return button?.DataContext is BoardSlot slot && _simulator.CanAssignJianlei(slot)
+            ? button : null;
+    }
+
+    private void ResetJianleiDrag()
+    {
+        _jianleiPointer = null;
+        _jianleiDragged = false;
+        JianleiGuide.Update(null, null);
+        UpdateDropButton(null);
+    }
+
+    private void CancelJianleiDrag()
+    {
+        var pointer = _jianleiPointer;
+        ResetJianleiDrag();
+        pointer?.Capture(null);
     }
 
     private Button? ValidTarget(object item, Point position)
@@ -218,6 +299,12 @@ public sealed partial class MainWindow
 
     private void HandleDeploymentKey(object? sender, KeyEventArgs e)
     {
+        if (_simulator.IsPlacingMapTemplate && e.Key == Key.Escape)
+        {
+            _simulator.CancelMapTemplatePlacement();
+            e.Handled = true;
+            return;
+        }
         if (!_simulator.ChoosingFacing)
             return;
         if (e.Key == Key.Escape)
@@ -241,7 +328,11 @@ public sealed partial class MainWindow
 
     private void LeaveBoardTab(object? sender, SelectionChangedEventArgs e)
     {
-        if (e.Source == WorkspaceTabs && WorkspaceTabs.SelectedIndex != 0 && _simulator.ChoosingFacing)
+        if (e.Source != WorkspaceTabs || WorkspaceTabs.SelectedIndex == 0)
+            return;
+        if (_simulator.ChoosingFacing)
             CancelDirection();
+        _simulator.CancelMapTemplatePlacement();
+        CancelJianleiDrag();
     }
 }

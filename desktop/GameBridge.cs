@@ -17,6 +17,7 @@ internal sealed record GameCatalog(OperatorData[] Operators, BondDefinition[] Bo
 internal sealed record PlacementData(string CharId, int Row, int Col, bool Bench, int Slot,
     bool Elite, string Direction, string[] Equips, int? SalePrice);
 internal sealed record BoardEvaluation(Dictionary<string, int> Counts, Dictionary<string, int> Totals, string[] Details);
+internal sealed record SquadBuffData(int Row, int Col, int Rounds);
 
 internal static class GameBridge
 {
@@ -27,8 +28,8 @@ internal static class GameBridge
     public static Task<GameCatalog> LoadCatalogAsync() =>
         RunAsync<GameCatalog>(new { action = "catalog" });
 
-    public static Task<BoardEvaluation> EvaluateAsync(bool full, PlacementData[] units) =>
-        RunAsync<BoardEvaluation>(new { action = "evaluate", full, units });
+    public static Task<BoardEvaluation> EvaluateAsync(bool full, PlacementData[] units, SquadBuffData? squadBuff) =>
+        RunAsync<BoardEvaluation>(new { action = "evaluate", full, units, squadBuff });
 
     public static async Task<string[]> SetPreferredAsync(string charId, bool preferred)
     {

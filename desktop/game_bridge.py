@@ -58,8 +58,9 @@ def describe(detail: dict) -> str:
         formula = f"⌊({detail['base']} + {detail['flat']}) × {detail['multiplier']:g}⌋"
     if detail["extra"]:
         formula += f" + {detail['trigger_count']} × {detail['extra_per_trigger']}（阿米娅）"
+    bonus = f" · 坚雷分队上限+{detail['squad_bonus']}" if detail.get("squad_bonus") else ""
     return (f"{detail['source']} → {detail['bond']}：{formula} = {detail['amount']}"
-            f"（{detail['phase']}）")
+            f"（{detail['phase']}{bonus}）")
 
 
 def evaluate(game: Game, request: dict) -> dict:
@@ -72,7 +73,11 @@ def evaluate(game: Game, request: dict) -> dict:
             bench.append(p)
         else:
             board[p.row, p.col] = p
-    stack = turn_stack_upper_bound(game, board, bench) if request["full"] else {}
+    buff = request.get("squadBuff")
+    squad_buff = None
+    if buff and (buff["row"], buff["col"]) in board:
+        squad_buff = ((buff["row"], buff["col"]), max(0, int(buff["rounds"])))
+    stack = turn_stack_upper_bound(game, board, bench, squad_buff) if request["full"] else {}
     return {"counts": game.bond_counts(board, bench), "totals": stack.get("totals", {}),
             "details": [describe(d) for d in stack.get("details", [])]}
 

@@ -143,10 +143,11 @@ def _trait_events(game: GameData, owner: tuple[int, int], placement: Placement,
     return events
 
 
-def _modifiers(game: GameData, owner: tuple[int, int], board: dict) -> tuple[int, float, int]:
+def _modifiers(game: GameData, owner: tuple[int, int], board: dict,
+               squad_buff: tuple[tuple[int, int], int] | None = None) -> tuple[int, float, int]:
     target = board[owner]
     target_bonds = set(game.effective_bonds(target))
-    flat = 0
+    flat = squad_buff[1] if squad_buff and owner == squad_buff[0] else 0
     percent = 0.0
     extra = 0
     for source_coord, p in board.items():
@@ -193,7 +194,8 @@ def _sale_events(game: GameData, owner: tuple[int, int], placement: Placement,
 
 
 def turn_stack_upper_bound(game: GameData, placements: dict,
-                           bench: list[Placement] | None = None) -> dict:
+                           bench: list[Placement] | None = None,
+                           squad_buff: tuple[tuple[int, int], int] | None = None) -> dict:
     """可重复触发事件假设达到上限；盟约激活状态取本回合场面的静态值。"""
     board = dict(placements)
     bench = bench or []
@@ -266,7 +268,7 @@ def turn_stack_upper_bound(game: GameData, placements: dict,
     for event in events:
         combat = event["phase"] == "战斗中"
         flat, percent, extra_per_trigger = (
-            _modifiers(game, event["owner"], board)
+            _modifiers(game, event["owner"], board, squad_buff)
             if combat and event["owner"] in board else (0, 0.0, 0)
         )
         capped_combat = combat and event["cap"]
@@ -283,6 +285,8 @@ def turn_stack_upper_bound(game: GameData, placements: dict,
                         "amount": amount, "phase": event["phase"],
                         "base": event["base"], "flat": flat if capped_combat else 0,
                         "multiplier": 1 + percent if capped_combat else 1,
+                        "squad_bonus": (squad_buff[1] if capped_combat and squad_buff
+                                         and event["owner"] == squad_buff[0] else 0),
                         "trigger_count": trigger_count, "extra_per_trigger": extra_per_trigger,
                         "extra": extra})
     return {"totals": dict(sorted(totals.items())), "details": details,

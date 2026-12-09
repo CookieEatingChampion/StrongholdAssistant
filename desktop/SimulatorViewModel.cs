@@ -29,16 +29,18 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     private string _stackSummary = "";
     private string _stackDetails = "";
     private Bitmap? _mapImage;
-    private string? _lastMap;
+    private string? _lastMap = "unrestricted";
     internal GameCatalog? Catalog { get; private set; }
 
     public IReadOnlyList<BoardChoice> Boards { get; private set; } = [new("simple", "简易模式")];
+    public IReadOnlyList<BoardChoice> FullMaps => Boards.Where(choice => choice.Id != "simple").ToArray();
     public IReadOnlyList<EquipmentCard> Equipment { get; private set; } = [];
     public IReadOnlyList<string> TierChoices { get; } =
         ["全部阶数", "1 阶", "2 阶", "3 阶", "4 阶", "5 阶", "6 阶"];
     public IReadOnlyList<string> MainChoices { get; private set; } = ["全部主盟约"];
     public IReadOnlyList<string> SubChoices { get; private set; } = ["全部副盟约"];
     public IReadOnlyList<OperatorCard> VisibleOperators => _visible;
+    public IReadOnlyList<OperatorTierGroup> VisibleOperatorGroups { get; private set; } = [];
     public IReadOnlyList<BondProgress> MainBonds => _mainBonds;
     public IReadOnlyList<BondProgress> SubBonds => _subBonds;
     public IReadOnlyList<BoardSlot> Slots => _drafts[Board.Id].Slots;
@@ -88,6 +90,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             if (Set(ref _inspected, value))
             {
                 Notify(nameof(HasInspected));
+                Notify(nameof(ShowPlacementHint));
                 Notify(nameof(CanEditInspected));
                 Notify(nameof(CanEditFullPlacement));
                 PreviewRange();
@@ -105,6 +108,8 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             if (value == null || !_drafts.ContainsKey(value.Id) || value == _board)
                 return;
             FinishDeployment(false);
+            CancelMapTemplatePlacement();
+            ClearJianleiTarget();
             Set(ref _board, value);
             if (value.Id != "simple")
                 _lastMap = value.Id;
@@ -114,7 +119,8 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             Inspected = null;
             foreach (var property in new[] { nameof(Slots), nameof(Bench), nameof(Columns),
                          nameof(IsSimple), nameof(IsFullMap), nameof(HasMapImage),
-                         nameof(MapImage), nameof(PlacementHint) })
+                         nameof(MapImage), nameof(PlacementHint), nameof(HasMapUnits),
+                         nameof(CanStartMapTemplatePlacement), nameof(CanUseJianlei) })
                 Notify(property);
             BoardChanged();
         }
@@ -189,7 +195,12 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             _bonds = catalog.Bonds;
             foreach (var map in catalog.Maps)
                 _drafts[map.Id] = BoardDraft.CreateMap(map);
-            Boards = [Boards[0], ..catalog.Maps.Select(map => new BoardChoice(map.Id, map.Name))];
+            if (catalog.Maps.FirstOrDefault(map => map.Id == "act3autochess_m01") is { } firstMap)
+                _drafts["unrestricted"] = BoardDraft.CreateUnrestricted(firstMap);
+            Boards = [Boards[0],
+                ..(_drafts.ContainsKey("unrestricted")
+                    ? new[] { new BoardChoice("unrestricted", "无限制站位") } : []),
+                ..catalog.Maps.Select(map => new BoardChoice(map.Id, map.Name))];
             Equipment = catalog.Equipment.Select(item => new EquipmentCard(item) { ShowName = ShowEquipmentNames }).ToArray();
             EquipmentGroups = Equipment.GroupBy(item => item.Tier).OrderBy(group => group.Key)
                 .Select(group => new EquipmentGroup(group.Key, group.ToArray())).ToArray();
@@ -199,7 +210,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
                     slot.ShowName = ShowOperatorNames;
             MainChoices = [MainChoices[0], .._bonds.Where(b => b.Kind == "主盟约").Select(b => b.Name)];
             SubChoices = [SubChoices[0], .._bonds.Where(b => b.Kind == "副盟约").Select(b => b.Name)];
-            foreach (var property in new[] { nameof(Boards), nameof(Equipment), nameof(MainChoices), nameof(SubChoices) })
+            foreach (var property in new[] { nameof(Boards), nameof(FullMaps), nameof(Equipment), nameof(MainChoices), nameof(SubChoices) })
                 Notify(property);
             FilterPool();
         }
@@ -212,6 +223,8 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
         {
             _loading = false;
             Notify(nameof(Loading));
+            Notify(nameof(CanStartMapTemplatePlacement));
+            Notify(nameof(CanUseJianlei));
             Notify(nameof(ShowNoResults));
             Notify(nameof(CanRetryCatalog));
         }
@@ -280,6 +293,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
         if (!CanMove(source, target))
             return;
         (source.Unit, target.Unit) = (target.Unit, source.Unit);
+        TransferJianlei(source, target);
         Inspected = target;
         BoardChanged();
     }
@@ -371,6 +385,8 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     public void Clear()
     {
         FinishDeployment(false);
+        CancelMapTemplatePlacement();
+        ClearJianleiTarget();
         foreach (var slot in Slots.Concat(Bench))
             slot.Unit = null;
         Inspected = null;
@@ -489,7 +505,11 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             (MainFilter == MainChoices[0] || op.Main.Contains(MainFilter)) &&
             (SubFilter == SubChoices[0] || op.Sub.Contains(SubFilter)) &&
             (!OnlyPreferred || op.Preferred) && (!HideBanned || !op.Banned)).ToArray();
+        VisibleOperatorGroups = _visible.GroupBy(op => op.Tier)
+            .OrderBy(group => group.Key)
+            .Select(group => new OperatorTierGroup(group.Key, group.ToArray())).ToArray();
         Notify(nameof(VisibleOperators));
+        Notify(nameof(VisibleOperatorGroups));
         Notify(nameof(PoolCount));
         Notify(nameof(ShowNoResults));
     }
@@ -497,9 +517,11 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     private void BoardChanged()
     {
         Notice = "";
+        EnsureJianleiTarget();
         PreviewRange();
         Notify(nameof(BoardCount));
         Notify(nameof(HasLineup));
+        Notify(nameof(HasMapUnits));
         TargetOperatorsChanged?.Invoke();
         _ = UpdateBondsAsync(++_revision);
     }
@@ -515,13 +537,15 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
 
         var units = Slots.Concat(Bench).Select(slot => slot.ToPlacement()).OfType<PlacementData>().ToArray();
         var full = IsFullMap;
+        var squadBuff = full && _jianleiTarget is { Unit: not null } target
+            ? new SquadBuffData(target.Row, target.Col, JianleiRounds) : null;
         SetCalculating(true);
         await _bondWorker.WaitAsync();
         try
         {
             if (_disposed || revision != _revision)
                 return;
-            var result = await GameBridge.EvaluateAsync(full, units);
+            var result = await GameBridge.EvaluateAsync(full, units, squadBuff);
             if (!_disposed && revision == _revision)
                 UpdateResults(result);
         }
