@@ -13,6 +13,7 @@ public sealed partial class MainWindow : SukiWindow
     private readonly SimulatorViewModel _simulator = new();
     private readonly CaptureWorker _capture = new();
     private TrayIcon? _tray;
+    private bool _openedInitialized;
     private double _zoom = 1;
 
     public MainWindow()
@@ -41,9 +42,13 @@ public sealed partial class MainWindow : SukiWindow
         };
         Opened += async (_, _) =>
         {
-            _simulator.LoadSavedLineups();
-            await Task.WhenAll(LoadWorkbenchAsync(), SettingsPage.LoadSettingsAsync());
-            SetupTray();
+            if (!_openedInitialized)
+            {
+                _openedInitialized = true;
+                _simulator.LoadSavedLineups();
+                await Task.WhenAll(LoadWorkbenchAsync(), SettingsPage.LoadSettingsAsync());
+                SetupTray();
+            }
             FitBoardSurface();
         };
         Closed += (_, _) =>
@@ -284,7 +289,7 @@ public sealed partial class MainWindow : SukiWindow
 
     private void SetupTray()
     {
-        if (Icon == null)
+        if (_tray is not null || Icon == null)
             return;
         var show = new NativeMenuItem("显示工作台");
         var exit = new NativeMenuItem("退出");
