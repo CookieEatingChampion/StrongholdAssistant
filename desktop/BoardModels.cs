@@ -54,8 +54,7 @@ public sealed class OperatorCard : ObservableState
     {
         if (!File.Exists(path))
             return null;
-        using var source = File.OpenRead(path);
-        return Bitmap.DecodeToWidth(source, 144, BitmapInterpolationMode.MediumQuality);
+        return new Bitmap(path);
     }
 
     public string Id { get; }

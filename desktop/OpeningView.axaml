@@ -10,7 +10,7 @@
     </DataTemplate>
     <DataTemplate x:Key="Avatar" x:DataType="local:OperatorCard">
       <StackPanel Width="48" Margin="0,0,3,3">
-        <Image Source="{Binding Portrait}" Width="35" Height="35" ToolTip.Tip="{Binding Details}" />
+        <Image Source="{Binding Portrait}" Width="35" Height="35" ToolTip.Tip="{Binding Details}" RenderOptions.BitmapInterpolationMode="HighQuality" />
         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="9" HorizontalAlignment="Center" />
       </StackPanel>
     </DataTemplate>
@@ -29,7 +29,7 @@
           <Border Grid.Row="1" x:Name="ScreenshotPreview" Background="{DynamicResource AssistantTile}"
                   CornerRadius="8" Height="200" MaxWidth="520" SizeChanged="ResizeScreenshotPreview"
                   DragDrop.AllowDrop="True" DragDrop.DragOver="DragOver" DragDrop.Drop="DropImage">
-            <Image Source="{Binding Preview}" Stretch="Uniform" Margin="5" />
+            <Image Source="{Binding Preview}" Stretch="Uniform" Margin="5" RenderOptions.BitmapInterpolationMode="HighQuality" />
           </Border>
           <TextBlock Grid.Row="2" Text="可将截图文件拖入预览区域" FontSize="11" />
           <Expander Grid.Row="3" Header="OCR 原文">
@@ -76,7 +76,7 @@
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="local:AvailableOperator">
                           <StackPanel Width="53" Margin="0,0,3,3">
-                            <Image Source="{Binding Operator.Portrait}" Width="36" Height="36"
+                            <Image Source="{Binding Operator.Portrait}" Width="36" Height="36" RenderOptions.BitmapInterpolationMode="HighQuality"
                                    ToolTip.Tip="{Binding Operator.Details}" />
                             <TextBlock Text="{Binding Operator.BondLabel}" TextWrapping="Wrap" FontSize="11"
                                        IsVisible="{Binding ShowBonds}" />

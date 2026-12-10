@@ -62,7 +62,7 @@ class MainWindow(QMainWindow):
     def __init__(self, *, settings: WorkbenchSettings | None = None) -> None:
         super().__init__()
         self.setWindowTitle(APP_NAME)
-        self.setWindowIcon(QIcon(str(Path(ASSETS) / "chibi-portrait-icon.png")))
+        self.setWindowIcon(QIcon(str(Path(ASSETS) / "chibi-portrait-icon-compact.ico")))
         self.setMinimumSize(1180, 680)
         self.resize(self.minimumSize())
         self.game = Game()

@@ -70,7 +70,7 @@
       <Border Background="{DynamicResource AssistantTile}" BorderBrush="{DynamicResource AssistantBorder}"
               BorderThickness="1" CornerRadius="4" MaxWidth="19" Height="19" Padding="1">
         <Grid>
-          <Image Source="{Binding Icon}" Stretch="Uniform" />
+          <Image Source="{Binding Icon}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
           <TextBlock Text="◆" FontSize="11" IsVisible="{Binding MissingIcon}"
                      HorizontalAlignment="Center" VerticalAlignment="Center" />
         </Grid>
@@ -92,7 +92,7 @@
           <TextBlock IsVisible="{Binding ShowPlus}" Text="＋" Classes="muted" FontSize="14"
                      HorizontalAlignment="Center" VerticalAlignment="Center" />
           <Grid IsVisible="{Binding Occupied}" RowDefinitions="*,Auto">
-            <Image Source="{Binding Operator.Portrait}" Stretch="Uniform" Margin="1" />
+            <Image Source="{Binding Operator.Portrait}" Stretch="Uniform" Margin="1" RenderOptions.BitmapInterpolationMode="HighQuality" />
             <Grid ColumnDefinitions="*,*" Margin="1,0,1,1" VerticalAlignment="Bottom" IsHitTestVisible="False">
               <ContentControl Content="{Binding LeftEquipment}" ContentTemplate="{StaticResource EquippedIcon}"
                               IsVisible="{Binding HasLeftEquipment}" HorizontalAlignment="Left" />
@@ -110,7 +110,7 @@
           <Border IsVisible="{Binding HasGhost}" Classes="template-ghost" Classes.invalid="{Binding !GhostValid}"
                   BorderThickness="2" CornerRadius="6" Margin="3" IsHitTestVisible="False">
             <Grid>
-              <Image Source="{Binding GhostOperator.Portrait}" Stretch="Uniform" Opacity="0.65" />
+              <Image Source="{Binding GhostOperator.Portrait}" Stretch="Uniform" Opacity="0.65" RenderOptions.BitmapInterpolationMode="HighQuality" />
               <TextBlock Text="{Binding GhostFacing}" HorizontalAlignment="Right" VerticalAlignment="Top"
                          FontSize="14" FontWeight="Bold" Foreground="White" />
               <TextBlock Text="精" IsVisible="{Binding GhostElite}" HorizontalAlignment="Left"
@@ -220,7 +220,7 @@
         <ToolTip.Tip>
           <Border Background="{DynamicResource AssistantTile}" BorderBrush="{DynamicResource AssistantBorder}"
                   BorderThickness="1" CornerRadius="8" Padding="6">
-            <Image Source="{Binding MapImage}" Width="620" Height="380" Stretch="Uniform" />
+            <Image Source="{Binding MapImage}" Width="620" Height="380" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
           </Border>
         </ToolTip.Tip>
       </Button>
@@ -366,7 +366,7 @@
                                   Width="46" MinHeight="37" Margin="0,0,3,4" Click="ApplyEquipment"
                                   AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{Binding Details}">
                             <StackPanel Spacing="2" Margin="2,3">
-                              <Image Source="{Binding Icon}" Width="29" Height="29" />
+                              <Image Source="{Binding Icon}" Width="29" Height="29" RenderOptions.BitmapInterpolationMode="HighQuality" />
                               <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="11"
                                          HorizontalAlignment="Center" IsVisible="{Binding ShowName}" />
                             </StackPanel>
@@ -414,7 +414,7 @@
                                 Classes.banned="{Binding Banned}" Click="ChooseOperator" DoubleTapped="QuickDeployOperator"
                                 AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{Binding Details}" Cursor="Hand">
                           <Grid RowDefinitions="*,Auto">
-                            <Image Source="{Binding Portrait}" Width="36" Height="36" Stretch="Uniform" />
+                            <Image Source="{Binding Portrait}" Width="36" Height="36" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <Border Background="{Binding RankColor}" CornerRadius="3" Padding="2,0" Margin="3"
                                     HorizontalAlignment="Left" VerticalAlignment="Top">
                               <TextBlock Text="{Binding Rank}" Classes="rank" FontSize="10" />
