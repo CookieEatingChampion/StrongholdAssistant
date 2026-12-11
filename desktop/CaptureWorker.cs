@@ -13,6 +13,7 @@ internal sealed class CaptureWorker : IDisposable
     private bool _disposed;
 
     public event Action<string>? StatusChanged;
+    public event Action<string>? ShopRecognized;
     public event Action<string>? Stopped;
 
     public Task<CaptureSize> CaptureAsync(string device, string output) =>
@@ -129,6 +130,13 @@ internal sealed class CaptureWorker : IDisposable
         if (response.TryGetProperty("fatal", out var fatal))
         {
             Abort(worker, $"{fatal.GetString()}，正在重置截图服务");
+            return;
+        }
+        if (response.TryGetProperty("event", out var eventName) &&
+            eventName.GetString() == "shop_recognized" &&
+            response.TryGetProperty("text", out var shopText))
+        {
+            ShopRecognized?.Invoke(shopText.GetString() ?? "");
             return;
         }
         if (!response.TryGetProperty("id", out var id) || !_pending.TryGetValue(id.GetInt32(), out var reply))

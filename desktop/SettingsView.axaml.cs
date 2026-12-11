@@ -17,6 +17,9 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
     private NamedChoice _selectedHighlightScope;
     private bool _trayEnabled = true;
     private bool _busy;
+    private bool _checkingUpdate;
+    private DesktopRelease? _availableUpdate;
+    private string _updateStatus = "";
     public bool Configured { get; private set; }
     private string _status = "";
     private SimulatorViewModel? _simulator;
@@ -107,6 +110,18 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
     {
         get => _busy;
         private set { _busy = value; Changed(nameof(Busy)); }
+    }
+    public string VersionLabel => $"当前版本 v{DesktopUpdate.CurrentVersion.ToString(3)}";
+    public bool CheckingUpdate
+    {
+        get => _checkingUpdate;
+        private set { _checkingUpdate = value; Changed(nameof(CheckingUpdate)); }
+    }
+    public bool CanOpenUpdate => _availableUpdate is not null;
+    public string UpdateStatus
+    {
+        get => _updateStatus;
+        private set { _updateStatus = value; Changed(nameof(UpdateStatus)); }
     }
 
     public event Action? HighlightSettingsChanged;
@@ -273,5 +288,43 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             (TopLevel.GetTopLevel(this) as Window)?.Close();
         }
         catch (Exception error) { Status = $"重启失败 · {error.Message}"; }
+    }
+
+    private async void CheckUpdate(object? sender, RoutedEventArgs e)
+    {
+        if (CheckingUpdate) return;
+        CheckingUpdate = true;
+        _availableUpdate = null;
+        Changed(nameof(CanOpenUpdate));
+        UpdateStatus = "正在检查 GitHub Release…";
+        try
+        {
+            var release = await DesktopUpdate.CheckAsync();
+            if (release is null)
+                UpdateStatus = "尚无正式发布版本。";
+            else if (release.Version <= DesktopUpdate.CurrentVersion)
+                UpdateStatus = $"已是最新版本（{release.Tag}）。";
+            else
+            {
+                _availableUpdate = release;
+                Changed(nameof(CanOpenUpdate));
+                UpdateStatus = $"发现 {release.Tag}。下载后退出应用，解压替换旧版程序，并保留 config 文件夹。";
+            }
+        }
+        catch (Exception error)
+        {
+            UpdateStatus = $"检查更新失败：{error.Message}";
+        }
+        finally { CheckingUpdate = false; }
+    }
+
+    private void OpenUpdate(object? sender, RoutedEventArgs e)
+    {
+        if (_availableUpdate is not { } release) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(release.DownloadUrl.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception error) { UpdateStatus = $"打开下载地址失败：{error.Message}"; }
     }
 }

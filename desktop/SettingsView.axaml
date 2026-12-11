@@ -34,6 +34,13 @@
           <TextBlock Text="{Binding PreferenceSummary}" VerticalAlignment="Center" />
         </WrapPanel>
         <CheckBox Content="最小化到托盘" IsChecked="{Binding TrayEnabled, Mode=TwoWay}" />
+        <TextBlock Text="应用更新" FontSize="17" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding VersionLabel}" />
+        <WrapPanel>
+          <Button Content="检查更新" Click="CheckUpdate" IsEnabled="{Binding !CheckingUpdate}" Margin="0,0,6,0" />
+          <Button Content="下载 Windows 桌面版" Click="OpenUpdate" IsEnabled="{Binding CanOpenUpdate}" />
+        </WrapPanel>
+        <TextBlock Text="{Binding UpdateStatus}" TextWrapping="Wrap" />
         <WrapPanel>
           <Button Content="保存设置" Click="SaveSettings" IsEnabled="{Binding !Busy}" Margin="0,0,6,0" />
           <Button Content="重启工作台" Click="Restart" IsEnabled="{Binding !Busy}" />

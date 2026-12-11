@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import logging
 from time import monotonic
 
 from PySide6.QtCore import QObject, QRect, QRectF, Qt, QThreadPool, QTimer, Signal, Slot
@@ -10,7 +11,7 @@ from PySide6.QtWidgets import QWidget
 
 from ..domain.text import normalize
 from ..infrastructure import capture_devices
-from ..infrastructure.shop_cards import ShopCard, ShopSlotTracker, detect_shop_cards, identify_shop_operators
+from ..infrastructure.shop_cards import ShopCard, ShopSlotTracker, detect_shop_cards, identify_shop_operators, is_battle_frame
 from .widgets.game_window import GameWindow, locate_frame
 
 
@@ -35,9 +36,9 @@ class CardCanvas(QWidget):
 
 
 class ShopHighlight(QObject):
-    _observed = Signal(int, object)
     _finished = Signal(int, object, str)
     status_changed = Signal(str)
+    shop_recognized = Signal(str)
     stalled = Signal()
 
     def __init__(self, parent: QWidget, device: Callable[[], capture_devices.CaptureDevice],
@@ -47,6 +48,7 @@ class ShopHighlight(QObject):
         self.target_ids = target_ids
         self.catalog = {normalize(name).casefold(): operator_id
                         for operator_id, name in operator_names.items()}
+        self.operator_names = operator_names
         self.running = False
         self._generation = 0
         self._working = False
@@ -54,13 +56,16 @@ class ShopHighlight(QObject):
         self._slots = ShopSlotTracker()
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
-        self._observed.connect(self._show_observation, Qt.QueuedConnection)
         self._finished.connect(self._show_result, Qt.QueuedConnection)
         self._native = GameWindow()
         self._target = None
         self._result = None
         self._status = ""
         self._last_attempt = (None, 0.0)
+        self._last_phase_check = 0.0
+        self._reported_shop: tuple | None = None
+        self._missing_frames = 0
+        self._log = logging.getLogger("stronghold.capture")
 
         flags = (Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
                  | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
@@ -81,6 +86,8 @@ class ShopHighlight(QObject):
         self._generation += 1
         self._target = None
         self._result = None
+        self._reported_shop = None
+        self._missing_frames = 0
         self.overlay.hide()
         if enabled:
             self._set_status("正在读取游戏商店…")
@@ -109,8 +116,18 @@ class ShopHighlight(QObject):
             self.overlay.hide()
             self._set_status("请先在阵容中放置干员，或设置偏好干员")
             return
-        request, device = self._generation, self.device()
+        device = self.device()
+        if self._native.foreground(device) is None:
+            self._result = None
+            self._target = None
+            self.overlay.hide()
+            self._set_status("等待游戏窗口切到前台")
+            return
+        request = self._generation
         slots = self._slots
+        check_phase = monotonic() - self._last_phase_check >= 5
+        if check_phase:
+            self._last_phase_check = monotonic()
         first = self._captured_generation != request
         self._captured_generation = request
         self._working = True
@@ -123,20 +140,22 @@ class ShopHighlight(QObject):
                     raise RuntimeError("设备返回空画面")
                 cards = detect_shop_cards(frame)
                 changed = slots.observe(frame, cards)
+                phase = "battle" if not cards and check_phase and is_battle_frame(frame) else ""
             except Exception as exc:
                 self._finished.emit(request, None, str(exc))
                 return
 
             error = ""
             if changed:
-                self._observed.emit(request, (device, frame, len(cards), slots.recognized, True))
                 try:
                     matches = identify_shop_operators(frame, changed, self.catalog)
                 except Exception as exc:
                     matches = []
                     error = f"商店文字识别失败：{exc}"
                 slots.complete(changed, matches)
-            self._finished.emit(request, (device, frame, len(cards), slots.recognized, slots.waiting), error)
+            self._finished.emit(request, (device, frame, len(cards), slots.recognized,
+                                          slots.waiting, phase,
+                                          sum(card.kind == "operator" for card in cards)), error)
 
         self._pool.start(read)
 
@@ -151,25 +170,52 @@ class ShopHighlight(QObject):
             self._result = None
             self._target = None
             self.overlay.hide()
-            self._set_status(f"高亮截图失败：{error}")
+            if "前台" in error or "不是明日方舟" in error:
+                if self._status != "等待游戏画面切到前台":
+                    self._log.info("高亮截图暂停：%s", error)
+                self._set_status("等待游戏画面切到前台")
+            else:
+                if self._status != f"高亮截图失败：{error}":
+                    self._log.info("高亮截图失败：%s", error)
+                self._set_status(f"高亮截图失败：{error}")
             return
         self._refresh.setInterval(350)
         self._show_observation(request, result)
+        _, _, card_count, recognized, waiting, _, operator_count = result
+        if card_count and operator_count and len(recognized) == operator_count and not waiting:
+            fingerprint = tuple((round(card.box.x() * 10000), operator_id)
+                                for card, operator_id in recognized)
+            if fingerprint != self._reported_shop:
+                self._reported_shop = fingerprint
+                names = "、".join(self.operator_names.get(operator_id, operator_id)
+                                 for _, operator_id in recognized)
+                message = f"商店已识别 {len(recognized)} 张干员卡：{names}"
+                self.shop_recognized.emit(message)
         if error:
+            self._log.info(error)
             self._set_status(error)
 
     @Slot(int, object)
     def _show_observation(self, request: int, result: tuple) -> None:
         if request != self._generation or not self.running or result[0] != self.device():
             return
-        _, _, card_count, _, _ = result
+        _, _, card_count, _, _, phase, _ = result
         if not card_count:
+            self._missing_frames += 1
             self._result = None
             self._target = None
             self.overlay.hide()
-            self._set_status("未识别到商店卡片，请展开游戏商店")
+            if phase == "battle":
+                if self._status != "战斗中 · 等待进入商店":
+                    self._log.info("识别到战斗击杀数，暂停商店高亮")
+                self._set_status("战斗中 · 等待进入商店")
+            elif self._status != "战斗中 · 等待进入商店":
+                self._set_status("等待商店画面")
+            if self._missing_frames >= 3 or phase == "battle":
+                self._reported_shop = None
             return
-        self._result = result
+        self._missing_frames = 0
+        self._result = result[:5]
         self._follow_window()
 
     def _attach(self, hwnd: int, frame) -> tuple | None:

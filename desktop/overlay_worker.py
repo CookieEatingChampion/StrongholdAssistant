@@ -37,6 +37,8 @@ def main(game) -> None:
             self.overlay = ShopHighlight(owner, lambda: self.device, lambda: self.targets,
                                          {op.charId: op.name for op in game.operators.values()})
             self.overlay.status_changed.connect(self.report)
+            self.overlay.shop_recognized.connect(
+                lambda text: self.report({"event": "shop_recognized", "text": text}))
             self.overlay.stalled.connect(
                 lambda: self.report({"fatal": "商店截图或文字识别 24 秒未返回"}))
             self.message.connect(self.receive)

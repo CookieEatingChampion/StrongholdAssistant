@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -11,6 +12,8 @@ public sealed partial class MainWindow
 {
     private const int LogCapacity = 200;
     private readonly ObservableCollection<RuntimeLogEntry> _runtimeLog = [];
+    private bool _connectionShown;
+    private static readonly object FileLogLock = new();
     private bool _logClosed;
 
     private void BindRuntimeLog()
@@ -18,6 +21,7 @@ public sealed partial class MainWindow
         LogEntries.ItemsSource = _runtimeLog;
         GameBridge.Diagnostic += CaptureDiagnostic;
         _capture.StatusChanged += text => AppendLog("商店高亮", text);
+        _capture.ShopRecognized += text => AppendLog("商店高亮", text);
         OpeningPage.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(OpeningView.Status))
@@ -27,6 +31,8 @@ public sealed partial class MainWindow
         {
             if (args.PropertyName == nameof(SettingsView.Status))
                 AppendLog("设置", SettingsPage.Status);
+            if (args.PropertyName == nameof(SettingsView.UpdateStatus))
+                AppendLog("应用更新", SettingsPage.UpdateStatus);
         };
         Closed += (_, _) =>
         {
@@ -50,11 +56,61 @@ public sealed partial class MainWindow
         if (_logClosed)
             return;
 
-        _runtimeLog.Add(new($"{DateTime.Now:HH:mm:ss}  {source}", text.Trim()));
+        var now = DateTime.Now;
+        var message = text.Trim();
+        WriteFileLog(now, source, message);
+        if (!ShowInPanel(source, message))
+            return;
+
+        _runtimeLog.Add(new($"{now:HH:mm:ss}  {source}", message));
         if (_runtimeLog.Count > LogCapacity)
             _runtimeLog.RemoveAt(0);
         if (LogPanel.IsVisible)
             Dispatcher.UIThread.Post(LogScroll.ScrollToEnd, DispatcherPriority.Background);
+    }
+
+    private bool ShowInPanel(string source, string message)
+    {
+        if (source == "商店高亮")
+            return message.StartsWith("商店已识别", StringComparison.Ordinal) ||
+                   message.StartsWith("高亮截图失败", StringComparison.Ordinal) ||
+                   message.StartsWith("商店文字识别失败", StringComparison.Ordinal);
+        if (source == "启动预加载")
+        {
+            if (message.StartsWith("已连接", StringComparison.Ordinal))
+            {
+                if (_connectionShown) return false;
+                _connectionShown = true;
+                return true;
+            }
+            return message.StartsWith("OCR", StringComparison.Ordinal) ||
+                   message.Contains("失败", StringComparison.Ordinal) ||
+                   message.Contains("不可用", StringComparison.Ordinal);
+        }
+        if (source == "截图连接" && message.Contains("已连接", StringComparison.Ordinal))
+        {
+            if (_connectionShown) return false;
+            _connectionShown = true;
+            return true;
+        }
+        return source == "工作台" && message == "程序已启动";
+    }
+
+    private static void WriteFileLog(DateTime now, string source, string message)
+    {
+        try
+        {
+            lock (FileLogLock)
+            {
+                var directory = Path.Combine(GameBridge.ConfigDirectory, "logs", now.ToString("yyyy-MM-dd"));
+                Directory.CreateDirectory(directory);
+                File.AppendAllText(Path.Combine(directory, "log.txt"),
+                    $"{now:yyyy-MM-dd HH:mm:ss.fff} [{source}] {message}{Environment.NewLine}",
+                    Encoding.UTF8);
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private void ToggleLogPanel(object? sender, RoutedEventArgs e)

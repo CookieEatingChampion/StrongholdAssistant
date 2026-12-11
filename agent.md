@@ -14,13 +14,13 @@
 
 | 功能块 | 主要位置 | 职责与注意点 |
 | --- | --- | --- |
-| 桌面入口、导航与日志 | `desktop/Program.cs`、`App.axaml.cs`、`MainWindow.axaml*`、`MainWindow.Logs.cs` | 默认窗口、页面切换、运行日志、托盘与交互事件。XAML 与同名后台代码要同步。 |
+| 桌面入口、导航与日志 | `desktop/Program.cs`、`App.axaml.cs`、`MainWindow.axaml*`、`MainWindow.Logs.cs`、`DesktopUpdate.cs` | 默认窗口、页面切换、运行日志、托盘、Release 更新检查与交互事件。XAML 与同名后台代码要同步。 |
 | 阵容模拟、棋盘与装备 | `desktop/SimulatorViewModel*.cs`、`BoardModels.cs`、`MainWindow.BoardInteraction.cs`、`DragGhostGuide.cs`、`DeploymentGuide.cs` | 简易模式与完整地图、放置/换位、朝向、精锐、装备、盟约筛选和叠层结果。完整地图默认选择「无限制站位」；部署仍需检查地块、占用及干员的地面/高台条件。场上的悬停提示展示当前精锐状态对应的特质；拖动干员时由 `DragGhostGuide` 绘制跟随指针的虚影。 |
 | 阵容和地图模板 | `desktop/SavedLineupStore.cs`、`SavedMapTemplateStore.cs`、`SimulatorViewModel.Lineups.cs`、`SimulatorViewModel.MapTemplates.cs` | 简易阵容与完整地图模板分别存放。地图模板记录相对位置、朝向和精锐状态；预览以鼠标所在格为模板中心，放置前支持 Ctrl+R 顺时针旋转、Ctrl+F 左右翻转并同步干员朝向；预览虚影与实际一键放置应使用同一套合法性判断。 |
 | 坚雷分队特性 | `desktop/SimulatorViewModel.Jianlei.cs`、`JianleiDragGuide.cs`、`agent/weishu_app/domain/stacking.py` | 默认回合数为 10，拖放后只作用于一个目标；重新指定目标时替换旧目标。数值计算以 Python 规则为准。 |
 | 开局分析与截图 | `desktop/OpeningView.axaml*`、`OpeningModels.cs`、`CaptureWorker.cs`、`desktop/runtime_services.py`、`agent/weishu_app/application/opening_analysis.py`、`infrastructure/{opening_ocr,ban_image,map_recognition,capture_devices}.py` | 导入、拖入或采集截图，识别禁用、Boss、特训和地图，支持人工调整及历史记录；「应用并推荐」在当前页给出五条按终端、中期过渡、前期与盟约相似度聚类的代表阵容，禁用盟约用于硬筛选，Boss、特训和地图只作可见参考。截图失败要给出可理解的状态。 |
 | 推荐与偏好 | `desktop/RecommendationTemplate.axaml*`、`agent/weishu_app/application/recommendations.py`、`infrastructure/{lineup_store,preferences}.py` | 推荐读取本地审核阵容库与阵容广场公开在线接口；禁用规则与审核状态在 Python 侧判定，在线内容经 `infrastructure/plaza_client.py` 只读获取、标注作者和来源链接，网络失败保留本地结果。偏好与推荐结果要保持一致。 |
-| 设置与游戏高亮 | `desktop/SettingsView.axaml*`、`overlay_worker.py`、`agent/weishu_app/presentation/shop_highlight.py`、`infrastructure/workbench_settings.py` | 设备、字体、托盘、高亮范围和游戏窗口覆盖层。启动/停止后台进程时要清理资源，避免残留窗口或重复进程。 |
+| 设置与游戏高亮 | `desktop/SettingsView.axaml*`、`overlay_worker.py`、`agent/weishu_app/presentation/shop_highlight.py`、`infrastructure/{shop_cards,workbench_settings}.py` | 设备、字体、托盘、高亮范围和游戏窗口覆盖层。商店变化以稳定卡位和干员识别结果确认；战斗击杀数用于区分战斗阶段。启动/停止后台进程时要清理资源，避免残留窗口或重复进程。 |
 | 共用 Python 业务层 | `agent/weishu_app/domain/`、`application/`、`infrastructure/` | `domain` 放模型与纯规则，`application` 放用例，`infrastructure` 放文件、设备、OCR、数据库与外部资源。`presentation/` 是旧 PySide6 界面；共用规则变更需检查其调用方。 |
 | C# ↔ Python 桥接 | `desktop/GameBridge.cs`、`game_bridge.py`、`runtime_services.py` | 通过 UTF-8 JSON 请求/响应；新增字段或动作时同时修改两侧，并覆盖缺省值、错误和超时处理。后台诊断走 stderr，结构化结果走 stdout。 |
 | MaaFramework 入口 | `assets/interface.json`、`assets/resource/pipeline/opening.json`、`agent/main.py`、`agent/opening_report.py`、`tools/launch.py` | 与独立桌面窗口并存。保持 Maa 模板目录结构及资源引用有效；修改后跑 Maa 校验。 |
@@ -30,7 +30,7 @@
 
 1. `tools/` 生成并同步 `assets/data/`；`agent/weishu_app/infrastructure/game_catalog.py` 读取干员、盟约、装备及地图，建立共用游戏目录。
 2. Avalonia 通过 `GameBridge.cs` 启动 `game_bridge.py` 或打包后的 `StrongholdWorker.exe`。Python 返回目录和规则计算结果；C# 维护窗口内的选中、拖放、缩放等临时交互状态。
-3. 简易阵容、完整地图模板和偏好设置写入 `config/`。新增持久化字段时考虑旧文件兼容、首次迁移和写入中断；不要把用户文件当成测试夹具覆盖。
+3. 简易阵容、完整地图模板和偏好设置写入 `config/`。详细运行日志写入 `config/logs/YYYY-MM-DD/log.txt`，界面日志只显示连接、OCR 和有效商店识别等关键事件。新增持久化字段时考虑旧文件兼容、首次迁移和写入中断；不要把用户文件当成测试夹具覆盖。
 4. 地图部署依据地块数据中的可部署/高度信息判定。地图预览图仅供视觉参考，不能代替地块矩阵；红门、蓝门和障碍不得被当成普通部署格。
 5. 干员与装备原始图像通常为小尺寸素材。展示时从原图加载并只做必要的单次缩放；不要先放大生成缓存再缩小。新增图像时检查源码尺寸、显示尺寸和高 DPI 下的效果。
 

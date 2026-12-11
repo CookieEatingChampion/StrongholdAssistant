@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QRectF, Qt
@@ -173,6 +174,19 @@ def identify_shop_operators(image: QImage, cards: list[ShopCard],
     return recognized
 
 
+def is_battle_frame(image: QImage) -> bool:
+    """识别战斗 HUD 中央的击杀数/敌人数，避免把战斗误报为商店缺失。"""
+    frame = _shop_frame(image)
+    if frame.isNull() or frame.width() < 900:
+        return False
+    width = frame.width()
+    roi = (round(width * .47), 18, round(width * .11), 65)
+    lines = RegionOcr(frame).read(roi)
+    return any(line["score"] >= .70 and
+               re.search(r"(?<!\d)\d{1,3}/\d{1,3}(?!\d)", line["text"])
+               for line in lines)
+
+
 def _name_signature(frame: QImage, card: ShopCard) -> NDArray:
     import numpy as np
 
@@ -211,6 +225,11 @@ class _TrackedSlot:
     stable: bool = False
     attempts: int = 0
     operator_id: str | None = None
+    candidate: NDArray | None = None
+    candidate_hits: int = 0
+    known_names: list[NDArray] | None = None
+    previous_id: str | None = None
+    previous_names: list[NDArray] | None = None
 
     @property
     def pending(self) -> bool:
@@ -238,11 +257,25 @@ class ShopSlotTracker:
             x = round(card.box.x() * width)
             signature = _name_signature(frame, card)
             slot = next((entry for entry in previous if abs(entry.x - x) <= 8), None)
-            if slot is None or not _same_name(slot.name, signature):
+            if slot is None:
                 slot = _TrackedSlot(x, card, signature)
-            else:
+            elif any(_same_name(name, signature) for name in (slot.known_names or [slot.name])):
                 slot.card = card
                 slot.stable = True
+                slot.candidate = None
+                slot.candidate_hits = 0
+            else:
+                if slot.candidate is not None and _same_name(slot.candidate, signature):
+                    slot.candidate_hits += 1
+                else:
+                    slot.candidate = signature
+                    slot.candidate_hits = 1
+                if slot.candidate_hits >= 3:
+                    slot = _TrackedSlot(x, card, signature, stable=True,
+                                        previous_id=slot.operator_id,
+                                        previous_names=slot.known_names or [slot.name])
+                else:
+                    slot.card = card
             self._slots.append(slot)
         return [slot.card for slot in self._slots if slot.stable and slot.pending]
 
@@ -253,6 +286,13 @@ class ShopSlotTracker:
             if id(slot.card) in attempted:
                 slot.attempts += 1
                 slot.operator_id = matches.get(id(slot.card))
+                if slot.operator_id is not None:
+                    if slot.operator_id == slot.previous_id:
+                        slot.known_names = [*(slot.previous_names or []), slot.name][-4:]
+                    else:
+                        slot.known_names = [slot.name]
+                    slot.previous_id = None
+                    slot.previous_names = None
 
     @property
     def waiting(self) -> bool:

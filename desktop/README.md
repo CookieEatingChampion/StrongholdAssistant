@@ -15,7 +15,7 @@
 
 ## 本机配置
 
-源码版在项目根目录的 `config` 保存设置、偏好干员、自定义阵容和开局历史。Windows 分发版使用 `StrongholdAssistant.exe` 旁边的 `config`。更新分发版时可把此目录复制到新版本，或将环境变量 `STRONGHOLD_CONFIG_DIR` 指向共用目录。旧版设置和阵容会在首次读取时复制过来。
+源码版在项目根目录的 `config` 保存设置、偏好干员、自定义阵容和开局历史。Windows 分发版使用 `StrongholdAssistant.exe` 旁边的 `config`。设置页的「检查更新」查询 GitHub 最新正式 Release；发现新版后，「下载 Windows 桌面版」打开对应 ZIP 的下载地址。下载完成后退出应用，解压新版并将旧版 `config` 目录复制到新版程序旁，或者预先用环境变量 `STRONGHOLD_CONFIG_DIR` 指向共用目录。当前不会自动替换正在运行的程序。旧版设置和阵容会在首次读取时复制过来。
 
 ## 构建
 

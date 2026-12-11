@@ -150,7 +150,10 @@ internal static class GameBridge
             else if (!string.IsNullOrWhiteSpace(line) &&
                      !(line.StartsWith("[PYI-", StringComparison.Ordinal) &&
                        line.Contains("due to unhandled exception", StringComparison.Ordinal)))
+            {
                 lastError = line.Trim();
+                Diagnostic?.Invoke(lastError);
+            }
         }
         return lastError;
     }
