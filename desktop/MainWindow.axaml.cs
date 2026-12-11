@@ -14,6 +14,7 @@ public sealed partial class MainWindow : SukiWindow
     private readonly CaptureWorker _capture = new();
     private TrayIcon? _tray;
     private bool _openedInitialized;
+    private bool _closed;
     private double _zoom = 1;
 
     public MainWindow()
@@ -21,6 +22,7 @@ public sealed partial class MainWindow : SukiWindow
         InitializeComponent();
         DataContext = _simulator;
         SettingsPage.CaptureService = _capture;
+        OpeningPage.PrepareRecommendations = RecommendationPage.PrepareCards;
         _capture.StatusChanged += text => _simulator.ShopStatus = text;
         _capture.Stopped += reason =>
         {
@@ -29,6 +31,7 @@ public sealed partial class MainWindow : SukiWindow
         };
         _simulator.TargetOperatorsChanged += () => _ = UpdateHighlightAsync();
         SettingsPage.HighlightSettingsChanged += () => _ = UpdateHighlightAsync();
+        SettingsPage.PreferencesChanged += OpeningPage.RefreshPreferredBans;
         BoardScroll.ScrollChanged += (_, _) => DrawDirectionGuide();
         _simulator.PropertyChanged += (_, e) =>
         {
@@ -49,11 +52,20 @@ public sealed partial class MainWindow : SukiWindow
                 _simulator.LoadSavedMapTemplates();
                 await Task.WhenAll(LoadWorkbenchAsync(), SettingsPage.LoadSettingsAsync());
                 SetupTray();
+                if (!SettingsPage.Configured)
+                {
+                    WorkspaceTabs.SelectedIndex = 3;
+                    SettingsPage.ShowStartupIssue(string.IsNullOrWhiteSpace(SettingsPage.Status)
+                        ? "首次使用，请先在设备选择中选择并保存截图设备。OCR 正在后台预加载。"
+                        : $"读取设备设置失败：{SettingsPage.Status}");
+                }
+                _ = WarmStartupAsync(SettingsPage.Configured);
             }
             FitBoardSurface();
         };
         Closed += (_, _) =>
         {
+            _closed = true;
             _tray?.Dispose();
             _capture.Dispose();
             OpeningPage.Dispose();
@@ -61,6 +73,36 @@ public sealed partial class MainWindow : SukiWindow
         };
         BindBoardInteraction();
         BindRuntimeLog();
+    }
+
+    private async Task WarmStartupAsync(bool connect)
+    {
+        var device = SettingsPage.Selected;
+        try
+        {
+            var warmup = await _capture.WarmupAsync(device.Id, connect);
+            if (_closed) return;
+            AppendLog("启动预加载", warmup.OcrReady ? "OCR 模型已加载" : $"OCR 暂不可用：{warmup.OcrError}");
+            if (!connect || SettingsPage.Selected.Id != device.Id)
+                return;
+            if (!warmup.Connected)
+            {
+                SettingsPage.ShowStartupIssue($"未能连接 {device.Name}：{warmup.DeviceError}。请检查设备并使用截图测试。");
+                WorkspaceTabs.SelectedIndex = 3;
+            }
+            else
+                AppendLog("启动预加载", $"已连接 {device.Name}，后续截图复用此连接");
+        }
+        catch (Exception error)
+        {
+            if (_closed) return;
+            AppendLog("启动预加载", error.Message);
+            if (connect && SettingsPage.Selected.Id == device.Id)
+            {
+                SettingsPage.ShowStartupIssue($"设备预连接失败：{error.Message}。请在设置中检查设备。");
+                WorkspaceTabs.SelectedIndex = 3;
+            }
+        }
     }
 
     private void ChooseOperator(object? sender, RoutedEventArgs e)
@@ -408,7 +450,10 @@ public sealed partial class MainWindow : SukiWindow
         if (_simulator.Catalog is { } catalog)
         {
             AppendLog("工作台", $"已加载 {catalog.Operators.Length} 名干员、{catalog.Maps.Length} 张地图");
+            RecommendationPage.AttachCatalog(catalog, _simulator);
             await OpeningPage.InitializeCatalogAsync(catalog, _simulator, SettingsPage);
+            SettingsPage.AttachCatalog(catalog, _simulator);
+            _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
         }
         else
             AppendLog("工作台", _simulator.Error);

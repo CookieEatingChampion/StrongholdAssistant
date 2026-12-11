@@ -1,0 +1,95 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:StrongholdAssistant.Desktop"
+             x:Class="StrongholdAssistant.Desktop.RecommendationCardView"
+             x:DataType="local:RecommendationCard">
+  <UserControl.Resources>
+    <DataTemplate x:Key="StageUnit" x:DataType="local:RecommendationUnitView">
+      <Border Background="{DynamicResource AssistantTile}" BorderBrush="{DynamicResource AssistantBorder}"
+              BorderThickness="1" CornerRadius="6" Padding="4" Margin="2" MinHeight="84"
+              ToolTip.Tip="{Binding Details}">
+        <StackPanel HorizontalAlignment="Center" Spacing="2">
+          <Grid Width="54" Height="54" HorizontalAlignment="Center">
+            <Image Source="{Binding Portrait}" Width="54" Height="54" Stretch="Uniform"
+                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+            <TextBlock Text="{Binding PortraitFallback}" FontSize="20" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       IsVisible="{Binding !HasPortrait}" />
+            <Border Background="#CC202738" CornerRadius="3" HorizontalAlignment="Left" VerticalAlignment="Top"
+                    Padding="2,0" IsVisible="{Binding Core}">
+              <TextBlock Text="核" FontSize="10" Foreground="White" />
+            </Border>
+            <Border Background="#D9A56C22" CornerRadius="3" HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Padding="2,0" IsVisible="{Binding HasElite}">
+              <TextBlock Text="{Binding Elite}" FontSize="9" Foreground="White" />
+            </Border>
+          </Grid>
+          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="11"
+                     TextTrimming="CharacterEllipsis" MaxWidth="110" HorizontalAlignment="Center" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="3">
+            <TextBlock Text="{Binding Rank}" FontSize="10" />
+            <TextBlock Text="{Binding Skill}" FontSize="10" IsVisible="{Binding HasSkill}" />
+          </StackPanel>
+          <TextBlock Text="{Binding Equipment}" FontSize="9" TextTrimming="CharacterEllipsis"
+                     MaxWidth="110" IsVisible="{Binding HasEquipment}" HorizontalAlignment="Center" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+                <Border Background="{DynamicResource AssistantTile}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <TextBlock Grid.Column="1" Text="{Binding Source}" VerticalAlignment="Top" FontSize="11" />
+                    </Grid>
+                    <TextBlock Text="{Binding ClusterLabel}" FontSize="11" FontWeight="SemiBold"
+                               IsVisible="{Binding HasClusterLabel}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Metadata}" FontSize="11" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding BondsLabel}" TextWrapping="Wrap" FontSize="12" />
+                    <TextBlock Text="{Binding OperatorsLabel}" TextWrapping="Wrap" FontSize="12" />
+                    <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" MaxHeight="72" />
+                    <Button Content="{Binding StageButtonLabel}" Click="ToggleStages" HorizontalAlignment="Left" />
+                    <ItemsControl ItemsSource="{Binding ActiveStages}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:RecommendationStageView">
+                          <Border BorderBrush="{DynamicResource AssistantBorder}" BorderThickness="1"
+                                  CornerRadius="8" Padding="8" Margin="0,4,0,8">
+                            <StackPanel Spacing="7">
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1" Text="{Binding RoundLabel}" FontSize="11" />
+                              </Grid>
+                              <TextBlock Text="阶段干员 · 五列简易排列，非精确站位" FontSize="10" />
+                              <ItemsControl ItemsSource="{Binding Units}" ItemTemplate="{StaticResource StageUnit}">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate><UniformGrid Columns="5" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                              </ItemsControl>
+                              <TextBlock Text="整备区 / 备选" FontSize="11" FontWeight="SemiBold"
+                                         IsVisible="{Binding HasBench}" />
+                              <ItemsControl ItemsSource="{Binding Bench}" ItemTemplate="{StaticResource StageUnit}"
+                                            IsVisible="{Binding HasBench}">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                              </ItemsControl>
+                              <TextBlock Text="{Binding Note}" TextWrapping="Wrap" IsVisible="{Binding HasNote}" />
+                              <TextBlock Text="{Binding GearNote}" TextWrapping="Wrap" FontSize="11"
+                                         IsVisible="{Binding HasGearNote}" />
+                            </StackPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Expander Header="运营节奏与装备" IsVisible="{Binding HasDetails}">
+                      <StackPanel Spacing="6" Margin="4">
+                        <TextBlock Text="{Binding Tempo}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Equipment}" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Expander>
+                    <Button Content="查看原始阵容" Click="OpenSource" HorizontalAlignment="Left" IsVisible="{Binding HasSourceUrl}" />
+                    <TextBlock Text="{Binding OpenError}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Border>
+
+</UserControl>

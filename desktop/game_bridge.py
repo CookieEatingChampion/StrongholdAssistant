@@ -37,7 +37,8 @@ def catalog(game: Game) -> dict:
         "operators": [
             {"id": op.charId, "name": op.name, "tier": op.tier, "bonds": op.bonds,
              "main": op.main, "sub": op.sub, "melee": op.is_melee, "profession": op.profession,
-             "trait": op.trait_base, "avatar": op.avatar, "range": op.range_cells}
+             "trait": op.trait_base, "traitElite": op.trait_elite,
+             "avatar": op.avatar, "range": op.range_cells}
             for op in game.ops_by_tier(None)
         ],
         "bonds": [{"name": b.name, "kind": b.kind, "need": b.need,
@@ -88,6 +89,12 @@ def handle(game: Game, request: dict):
             return catalog(game)
         case "evaluate":
             return evaluate(game, request)
+        case "recommendations":
+            from recommendation_bridge import recommendation_cards
+            return recommendation_cards(game, request)
+        case "opening_recommendations":
+            from recommendation_bridge import opening_recommendations
+            return opening_recommendations(game, request)
         case "count_bonds":
             slots = request["slots"]
             if len(slots) != 10 or any(char_id is not None and char_id not in game.operators
@@ -99,6 +106,16 @@ def handle(game: Game, request: dict):
                     row, col = divmod(index, 5)
                     placements[row, col] = Placement(charId=char_id, row=row, col=col)
             return game.bond_counts(placements)
+        case "preferences":
+            selected = request.get("ids")
+            if not isinstance(selected, list) or any(not isinstance(cid, str) or cid not in game.operators
+                                                     for cid in selected):
+                raise ValueError("偏好列表含有无效干员")
+            path = preferences_path()
+            previous = set(load_preferred_ids(path))
+            saved = (previous - set(game.operators)) | set(selected)
+            save_preferred_ids(path, frozenset(saved))
+            return sorted(saved)
         case "preference":
             path = preferences_path()
             selected = set(load_preferred_ids(path))

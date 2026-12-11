@@ -16,7 +16,10 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
     private NamedChoice _selectedHighlightScope;
     private bool _trayEnabled = true;
     private bool _busy;
+    public bool Configured { get; private set; }
     private string _status = "";
+    private SimulatorViewModel? _simulator;
+    private OperatorCard[] _operators = [];
 
     public SettingsView()
     {
@@ -107,12 +110,47 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
 
     public event Action? HighlightSettingsChanged;
 
+    public event Action? PreferencesChanged;
+    public string PreferenceSummary => _operators.Length == 0
+        ? "正在加载干员目录" : $"本赛季已选 {_operators.Count(op => op.Preferred)} 名";
+
+    internal void AttachCatalog(GameCatalog catalog, SimulatorViewModel simulator)
+    {
+        _simulator = simulator;
+        _operators = catalog.Operators.Select(data => simulator.FindOperator(data.Id))
+            .OfType<OperatorCard>().ToArray();
+        Changed(nameof(PreferenceSummary));
+    }
+
+    private async void ManagePreferences(object? sender, RoutedEventArgs e)
+    {
+        if (Busy || _simulator == null || TopLevel.GetTopLevel(this) is not Window owner)
+            return;
+        Busy = true;
+        try
+        {
+            var dialog = new PreferenceDialog(_operators, async ids =>
+            {
+                var saved = await GameBridge.SetPreferencesAsync(ids);
+                _simulator.ApplyPreferences(saved);
+                Changed(nameof(PreferenceSummary));
+                PreferencesChanged?.Invoke();
+                Status = "偏好干员已保存";
+            });
+            await dialog.ShowDialog<bool>(owner);
+        }
+        catch (Exception error) { Status = $"偏好管理失败：{error.Message}"; }
+        finally { Busy = false; }
+    }
+
+
     public async Task LoadSettingsAsync()
     {
         try
         {
             var data = await GameBridge.RunAsync<CaptureSettings>(new { action = "settings" });
             Selected = Devices.FirstOrDefault(item => item.Id == data.Device) ?? Devices[0];
+            Configured = data.Configured;
             TrayEnabled = data.Tray;
             SelectedFont = Fonts.FirstOrDefault(item => item.Id == data.Font) ?? Fonts[0];
             SelectedHighlightScope = HighlightScopes.FirstOrDefault(item => item.Id == data.HighlightScope) ?? HighlightScopes[2];
@@ -121,6 +159,12 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
     }
 
     private void Changed(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+
+    internal void ShowStartupIssue(string message) => Status = message;
+
+    internal Task<Recognition> RecognizeAsync(string file) =>
+        (CaptureService ?? throw new InvalidOperationException("识别服务尚未就绪")).RecognizeAsync(file);
+
 
     private async void SaveSettings(object? sender, RoutedEventArgs e)
     {
@@ -132,6 +176,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
                 action = "settings", device = Selected.Id, tray = TrayEnabled, font = SelectedFont.Id,
                 highlightScope = SelectedHighlightScope.Id
             });
+            Configured = true;
             Status = "设置已保存";
         }
         catch (Exception error) { Status = error.Message; }

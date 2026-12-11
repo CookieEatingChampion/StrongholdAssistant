@@ -1,8 +1,237 @@
+using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 
 namespace StrongholdAssistant.Desktop;
 
-public sealed partial class RecommendationTemplate : UserControl
+public sealed record RecommendationCard(string Id, string Title, string Source, string SourceKind,
+    string Url, string Author, string Updated, string Season, string Difficulty, int Likes,
+    int Comments, string[] Bonds, string[] RequiredBonds, string[] Operators,
+    string Summary, string Tempo, string Equipment,
+    RecommendationStageData[] Stages, string[] PrepZone, string ClusterLabel = "") : INotifyPropertyChanged
 {
-    public RecommendationTemplate() => InitializeComponent();
+    private RecommendationStageView[]? _activeStages;
+    private string _openError = "";
+    public bool HasClusterLabel => !string.IsNullOrWhiteSpace(ClusterLabel);
+    public string OpenError
+    {
+        get => _openError;
+        set { _openError = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(OpenError))); }
+    }
+    public RecommendationStageView[] DisplayStages { get; set; } = [];
+    public RecommendationStageView[]? ActiveStages
+    {
+        get => _activeStages;
+        set
+        {
+            _activeStages = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ActiveStages)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StageButtonLabel)));
+        }
+    }
+    public string StageButtonLabel => ActiveStages == null ? "查看阶段阵容" : "收起阶段阵容";
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public string Metadata => $"{Author} · {Difficulty} · 赞 {Likes} · 评论 {Comments} · {Updated[..Math.Min(10, Updated.Length)]}";
+    public string BondsLabel => Bonds.Length == 0 ? "盟约：未标注" : "盟约：" + string.Join("、", Bonds);
+    public string OperatorsLabel => Operators.Length == 0 ? "干员：未标注" : "干员：" + string.Join("、", Operators);
+    public bool HasDetails => !string.IsNullOrWhiteSpace(Tempo) || !string.IsNullOrWhiteSpace(Equipment);
+    public bool HasSourceUrl => Uri.TryCreate(Url, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
+}
+
+internal sealed record RecommendationResponse(RecommendationCard[] Items, string OnlineError, int OnlineCount);
+
+public sealed partial class RecommendationTemplate : UserControl, System.ComponentModel.INotifyPropertyChanged
+{
+    private RecommendationCard[] _all = [];
+    private RecommendationCard[] _visible = [];
+    private string[] _banned = [];
+    private RecommendationContext _context = new([], "", [], "");
+    private RecommendationContext? _pendingContext;
+    private Dictionary<string, OperatorCard> _operatorsByName = new(StringComparer.Ordinal);
+    private bool _loaded;
+    private bool _busy;
+    private string _status = "切换到此页后读取阵容";
+
+    public RecommendationTemplate()
+    {
+        InitializeComponent();
+        DataContext = this;
+        SourceFilter.ItemsSource = new[] { "全部来源", "在线阵容", "本地阵容" };
+        SourceFilter.SelectedIndex = 0;
+        BondFilter.ItemsSource = new[] { "全部盟约" };
+        BondFilter.SelectedIndex = 0;
+        SortFilter.ItemsSource = new[] { "综合排序", "点赞最多", "评论最多", "最近更新" };
+        SortFilter.SelectedIndex = 0;
+    }
+
+    internal void AttachCatalog(GameCatalog catalog, SimulatorViewModel simulator)
+    {
+        _operatorsByName = catalog.Operators
+            .Select(data => (data.Name, Card: simulator.FindOperator(data.Id)))
+            .Where(item => item.Card != null)
+            .GroupBy(item => item.Name, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().Card!, StringComparer.Ordinal);
+        foreach (var card in _all)
+        {
+            var expanded = card.ActiveStages != null;
+            card.DisplayStages = BuildStages(card);
+            if (expanded)
+                card.ActiveStages = card.DisplayStages;
+        }
+    }
+
+    internal RecommendationCard[] PrepareCards(RecommendationCard[] cards)
+    {
+        foreach (var card in cards)
+            card.DisplayStages = BuildStages(card);
+        return cards;
+    }
+
+    private RecommendationUnitView Unit(RecommendationUnitData data) =>
+        new(data, _operatorsByName.GetValueOrDefault(data.Name));
+
+    private RecommendationStageView[] BuildStages(RecommendationCard card)
+    {
+        if (card.Stages is not { Length: > 0 })
+        {
+            var units = card.Operators.Select(name => Unit(new RecommendationUnitData(
+                name, _operatorsByName.GetValueOrDefault(name)?.Tier ?? 0, 0, 0, false, [], ""))).ToArray();
+            return units.Length == 0 ? [] :
+                [new RecommendationStageView("推荐干员清单", "未提供分阶段站位", "", "", units, [])];
+        }
+        return card.Stages.Select(stage =>
+        {
+            var onStage = stage.Units.Select(unit => unit.Name).ToHashSet(StringComparer.Ordinal);
+            var bench = card.PrepZone.Where(name => !onStage.Contains(name)).Distinct(StringComparer.Ordinal)
+                .Select(name => Unit(new RecommendationUnitData(
+                    name, _operatorsByName.GetValueOrDefault(name)?.Tier ?? 0, 0, 0, false, [], ""))).ToArray();
+            var round = stage.StartRound > 0 && stage.EndRound >= stage.StartRound
+                ? $"{stage.StartRound}–{stage.EndRound} 回合" : "阶段参考";
+            if (stage.Level > 0)
+                round += $" · 建议 {stage.Level} 本";
+            return new RecommendationStageView(stage.Name, round, stage.Note, stage.GearNote,
+                stage.Units.Select(Unit).ToArray(), bench);
+        }).ToArray();
+    }
+
+    public new event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    public RecommendationCard[] VisibleCards
+    {
+        get => _visible;
+        private set
+        {
+            _visible = value;
+            Changed(nameof(VisibleCards), nameof(IsEmpty), nameof(EmptyMessage));
+        }
+    }
+    public string Status
+    {
+        get => _status;
+        private set { _status = value; Changed(nameof(Status)); }
+    }
+    public string OpeningSummary { get; private set; } = "本局未选择禁用盟约";
+
+    private void SetOpeningContext(RecommendationContext context)
+    {
+        _context = context;
+        var details = new List<string>
+        {
+            context.BannedBonds.Length > 0
+                ? "禁用盟约：" + string.Join("、", context.BannedBonds)
+                : "未选择禁用盟约"
+        };
+        if (!string.IsNullOrWhiteSpace(context.Boss))
+            details.Add("Boss：" + context.Boss);
+        if (context.Training.Length > 0)
+            details.Add("特训：" + string.Join("、", context.Training));
+        if (!string.IsNullOrWhiteSpace(context.Map))
+            details.Add("地图：" + context.Map);
+        OpeningSummary = "本局条件 · " + string.Join(" · ", details);
+        Changed(nameof(OpeningSummary));
+    }
+    public bool IsEmpty => !_busy && VisibleCards.Length == 0;
+    public string EmptyMessage => _loaded ? "当前筛选条件下无阵容" : "当前无阵容";
+
+    internal async Task LoadAsync(RecommendationContext context, bool force = false)
+    {
+        SetOpeningContext(context);
+        var banned = context.BannedBonds.Order(StringComparer.Ordinal).ToArray();
+        if (_busy)
+        {
+            if (force || !banned.SequenceEqual(_banned))
+                _pendingContext = context;
+            return;
+        }
+        if (!force && _loaded && banned.SequenceEqual(_banned))
+            return;
+        _banned = banned;
+        _busy = true;
+        Status = "正在读取本地与在线阵容…";
+        Changed(nameof(IsEmpty));
+        try
+        {
+            var response = await GameBridge.RunAsync<RecommendationResponse>(
+                new { action = "recommendations", banned }, seconds: 40);
+            _all = PrepareCards(response.Items ?? []);
+            _loaded = true;
+            var currentBond = BondFilter.SelectedItem as string ?? "全部盟约";
+            BondFilter.ItemsSource = new[] { "全部盟约" }.Concat(_all.SelectMany(card => card.Bonds)
+                .Where(bond => !string.IsNullOrWhiteSpace(bond)).Distinct().Order(StringComparer.CurrentCulture)).ToArray();
+            BondFilter.SelectedItem = ((string[])BondFilter.ItemsSource).Contains(currentBond) ? currentBond : "全部盟约";
+            Filter();
+            Status = $"在线 {response.OnlineCount} 套 · 本地 {_all.Length - response.OnlineCount} 套" +
+                (banned.Length > 0 ? $" · 已按 {string.Join("、", banned)} 筛选" : "") +
+                (string.IsNullOrEmpty(response.OnlineError) ? "" : $" · {response.OnlineError}");
+        }
+        catch (Exception error)
+        {
+            Status = $"推荐数据加载失败：{error.Message}";
+        }
+        finally
+        {
+            _busy = false;
+            Changed(nameof(IsEmpty));
+            if (_pendingContext is { } pending)
+            {
+                _pendingContext = null;
+                _ = LoadAsync(pending);
+            }
+        }
+    }
+
+    private void FilterChanged(object? sender, Avalonia.Controls.TextChangedEventArgs e) => Filter();
+    private void SelectionChanged(object? sender, Avalonia.Controls.SelectionChangedEventArgs e) => Filter();
+
+    private void Filter()
+    {
+        if (SearchBox == null || SourceFilter == null || BondFilter == null || SortFilter == null)
+            return;
+        var search = SearchBox.Text?.Trim() ?? "";
+        var source = SourceFilter.SelectedItem as string;
+        var bond = BondFilter.SelectedItem as string;
+        var cards = _all.Where(card =>
+            (source is not "在线阵容" || card.SourceKind == "online") &&
+            (source is not "本地阵容" || card.SourceKind == "local") &&
+            (bond is null or "全部盟约" || card.Bonds.Contains(bond)) &&
+            (search.Length == 0 || new[] { card.Title, card.Author, card.Summary }
+                .Concat(card.Bonds).Concat(card.Operators)
+                .Concat(card.Stages.SelectMany(stage => new[] { stage.Name, stage.Note }
+                    .Concat(stage.Units.Select(unit => unit.Name))))
+                .Any(text => text.Contains(search, StringComparison.CurrentCultureIgnoreCase))));
+        VisibleCards = (SortFilter.SelectedItem as string) switch
+        {
+            "点赞最多" => cards.OrderByDescending(card => card.Likes).ThenByDescending(card => card.Updated).ToArray(),
+            "评论最多" => cards.OrderByDescending(card => card.Comments).ThenByDescending(card => card.Updated).ToArray(),
+            "最近更新" => cards.OrderByDescending(card => card.Updated).ToArray(),
+            _ => cards.OrderByDescending(card => card.RequiredBonds.Length)
+                .ThenByDescending(card => card.Likes).ThenByDescending(card => card.Updated).ToArray(),
+        };
+    }
+
+    private void Changed(params string[] names)
+    {
+        foreach (var name in names)
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
+    }
 }

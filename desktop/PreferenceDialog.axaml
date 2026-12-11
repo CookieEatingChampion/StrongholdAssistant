@@ -1,0 +1,50 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:StrongholdAssistant.Desktop"
+        x:Class="StrongholdAssistant.Desktop.PreferenceDialog"
+        x:DataType="local:PreferenceDialog"
+        Title="管理偏好干员" Width="700" Height="590" MinWidth="500" MinHeight="360"
+        WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10" Margin="14">
+    <StackPanel Spacing="8">
+      <TextBlock Text="管理偏好干员" FontSize="18" FontWeight="SemiBold" />
+      <WrapPanel>
+        <TextBox x:Name="SearchBox" Width="280" PlaceholderText="搜索干员名或盟约"
+                 TextChanged="SearchChanged" Margin="0,0,10,0" />
+        <CheckBox Content="仅看偏好" IsChecked="{Binding OnlyPreferred, Mode=TwoWay}"
+                  Click="FilterChanged" VerticalAlignment="Center" />
+      </WrapPanel>
+    </StackPanel>
+    <Grid Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="4">
+      <Grid ColumnDefinitions="46,44,*,56,2*" ColumnSpacing="8" Margin="3,0,3,0">
+        <TextBlock Grid.Column="2" Text="干员" />
+        <TextBlock Grid.Column="3" Text="阶数" />
+        <TextBlock Grid.Column="4" Text="盟约" />
+      </Grid>
+      <ListBox Grid.Row="1" ItemsSource="{Binding Visible}" SelectionMode="Single">
+        <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="local:PreferenceChoice">
+          <Grid ColumnDefinitions="46,44,*,56,2*" ColumnSpacing="8" Margin="3">
+            <CheckBox IsChecked="{Binding Checked, Mode=TwoWay}" VerticalAlignment="Center"
+                      AutomationProperties.Name="偏好干员" />
+            <Image Grid.Column="1" Source="{Binding Operator.Portrait}" Width="40" Height="40"
+                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+            <TextBlock Grid.Column="2" Text="{Binding Operator.Name}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="3" Text="{Binding Operator.Rank}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="4" Text="{Binding Operator.BondLabel}" TextWrapping="Wrap"
+                       VerticalAlignment="Center" />
+          </Grid>
+        </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <StackPanel>
+        <TextBlock Text="{Binding Summary}" />
+        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+      </StackPanel>
+      <Button Grid.Column="1" Content="保存" Click="Save" IsEnabled="{Binding !Busy}" />
+      <Button Grid.Column="2" Content="取消" Click="Cancel" IsEnabled="{Binding !Busy}" />
+    </Grid>
+  </Grid>
+</Window>

@@ -55,7 +55,7 @@
                         Width="125" Margin="0,0,5,4" />
               <ComboBox ItemsSource="{Binding Bosses}" SelectedItem="{Binding SelectedBoss, Mode=TwoWay}"
                         Width="155" Margin="0,0,5,4" />
-              <Button Content="应用到棋盘" Click="ApplySelection" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
+              <Button Content="应用并推荐" Click="ApplySelection" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
               <Button Content="清空禁用" Click="ClearBans" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
             </WrapPanel>
             <TextBlock Text="特训敌人" FontSize="11" />
@@ -102,6 +102,15 @@
               <Button Content="回填历史" Click="RestoreHistory" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
               <Button Content="保存本局" Click="SaveHistory" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
             </WrapPanel>
+            <TextBlock Text="本局推荐 · 相似阵容聚类" FontSize="16" FontWeight="SemiBold" Margin="0,12,0,0" />
+            <TextBlock Text="{Binding RecommendationsStatus}" TextWrapping="Wrap" FontSize="11" />
+            <ItemsControl ItemsSource="{Binding Recommendations}" IsVisible="{Binding HasRecommendations}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:RecommendationCard">
+                  <local:RecommendationCardView />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
           </StackPanel>
         </ScrollViewer>
       </suki:GlassCard>

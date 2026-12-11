@@ -99,6 +99,7 @@ def handle_runtime(game, request: dict):
             if preferences.status() != QSettings.NoError:
                 raise OSError("无法读取或保存桌面设置")
             return {"device": settings.capture_device.value, "tray": settings.minimize_to_tray,
+                    "configured": settings.has_saved_device,
                     "font": preferences.value("desktop/font", "", type=str),
                     "highlightScope": preferences.value("desktop/highlightScope", "both", type=str)}
         case _:

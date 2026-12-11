@@ -141,7 +141,9 @@ public sealed partial class MainWindow
             _dragPointer = e.Pointer;
             e.Pointer.Capture(this);
         }
-        UpdateDropButton(ValidTarget(press.Item, point.Position));
+        var target = ValidTarget(press.Item, point.Position);
+        UpdateDropButton(target);
+        UpdateDragGhost(press.Item, e.GetPosition(DragGhost), target != null);
         e.Handled = true;
     }
 
@@ -228,6 +230,19 @@ public sealed partial class MainWindow
         };
     }
 
+    private void UpdateDragGhost(object item, Point position, bool valid) =>
+        DragGhost.Update(item switch
+        {
+            OperatorCard card => card.Portrait,
+            BoardSlot { Operator: { } op } => op.Portrait,
+            _ => null
+        }, item switch
+        {
+            OperatorCard card => card.Name,
+            BoardSlot { Unit: { } unit } => unit.Elite ? $"{unit.Operator.Name} · 精锐" : unit.Operator.Name,
+            _ => null
+        }, position, valid);
+
     private void UpdateDropButton(Button? button)
     {
         if (button == _dropButton)
@@ -242,6 +257,7 @@ public sealed partial class MainWindow
         _press = null;
         _dragPointer = null;
         UpdateDropButton(null);
+        DragGhost.Reset();
     }
 
     private (Point Center, double Size)? DirectionAnchor()
@@ -299,9 +315,16 @@ public sealed partial class MainWindow
 
     private void HandleDeploymentKey(object? sender, KeyEventArgs e)
     {
-        if (_simulator.IsPlacingMapTemplate && e.Key == Key.Escape)
+        if (_simulator.IsPlacingMapTemplate)
         {
-            _simulator.CancelMapTemplatePlacement();
+            if (e.Key == Key.Escape)
+                _simulator.CancelMapTemplatePlacement();
+            else if (e.Key == Key.R && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+                _simulator.RotateMapTemplate();
+            else if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+                _simulator.FlipMapTemplate();
+            else
+                return;
             e.Handled = true;
             return;
         }
@@ -334,5 +357,7 @@ public sealed partial class MainWindow
             CancelDirection();
         _simulator.CancelMapTemplatePlacement();
         CancelJianleiDrag();
+        if (WorkspaceTabs.SelectedIndex == 2)
+            _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
     }
 }

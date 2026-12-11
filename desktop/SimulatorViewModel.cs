@@ -459,6 +459,14 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     }
     public OperatorCard? FindOperator(string id) => _operators.FirstOrDefault(op => op.Id == id);
 
+    public void ApplyPreferences(IEnumerable<string> ids)
+    {
+        var selected = ids.ToHashSet(StringComparer.Ordinal);
+        foreach (var op in _operators)
+            op.Preferred = selected.Contains(op.Id);
+        TargetOperatorsChanged?.Invoke();
+    }
+
     public void ApplyOpening(IReadOnlySet<string> bannedIds, string? map)
     {
         FinishDeployment(false);

@@ -50,7 +50,7 @@ def main(game) -> None:
         @Slot(str)
         def receive(self, line: str) -> None:
             request = json.loads(line)
-            if request.get("action") == "capture":
+            if request.get("action") in ("capture", "recognize", "warmup"):
                 self.captures.start(lambda: self.capture(request))
                 return
 
@@ -67,10 +67,32 @@ def main(game) -> None:
         def capture(self, request: dict) -> None:
             response = {"id": request["id"]}
             try:
-                response["result"] = handle_runtime(game, request)
+                if request["action"] == "warmup":
+                    response["result"] = self.warmup(request)
+                else:
+                    response["result"] = handle_runtime(game, request)
             except Exception as error:
                 response["error"] = str(error)
             self.reply.emit(response)
+
+        def warmup(self, request: dict) -> dict:
+            from weishu_app.infrastructure.capture_devices import capture_arknights
+            from weishu_app.infrastructure.ocr import _engine
+
+            device_error = ""
+            if request.get("connect"):
+                try:
+                    capture_arknights(CaptureDevice(request["device"]), require_game=False)
+                except Exception as error:
+                    device_error = str(error)
+            ocr_error = ""
+            try:
+                _engine()
+            except Exception as error:
+                ocr_error = str(error)
+            return {"connected": bool(request.get("connect")) and not device_error,
+                    "deviceError": device_error, "ocrReady": not ocr_error,
+                    "ocrError": ocr_error}
 
         @Slot()
         def stop(self) -> None:

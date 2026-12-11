@@ -43,6 +43,8 @@ public sealed class OperatorCard : ObservableState
         BondLabel = string.Join('、', data.Bonds);
         Tier = data.Tier;
         Range = data.Range;
+        Trait = data.Trait;
+        EliteTrait = string.IsNullOrWhiteSpace(data.TraitElite) ? data.Trait : data.TraitElite;
         var index = Math.Clamp(Tier - 1, 0, RankColors.Length - 1);
         Rank = RankNumbers[index];
         RankColor = Brush.Parse(RankColors[index]);
@@ -67,6 +69,9 @@ public sealed class OperatorCard : ObservableState
     public int Tier { get; }
     public string Rank { get; }
     public IBrush RankColor { get; }
+    public string Trait { get; }
+    public string EliteTrait { get; }
+    public string TraitFor(bool elite) => elite ? EliteTrait : Trait;
     public string Details { get; }
     public Bitmap? Portrait { get; }
     public bool Selected { get => _selected; internal set => Set(ref _selected, value); }
@@ -180,7 +185,7 @@ public sealed class BoardSlot : ObservableState
     public string Marker { get; }
     public string Label => Bench ? $"备战位 {Index + 1}" : $"第 {Row + 1} 行第 {Col + 1} 格";
     public string Description => Operator is { } op
-        ? HasEquipment ? $"{Label} · {op.Name} · {EquipmentLabel}" : $"{Label} · {op.Name}"
+        ? $"{Label} · {op.Name}{(HasEquipment ? $" · {EquipmentLabel}" : "")}\n{TraitLabel}"
         : $"{Label} · {TileName}";
     public OperatorCard? Operator => Unit?.Operator;
     public bool Occupied => Unit != null;
@@ -190,6 +195,9 @@ public sealed class BoardSlot : ObservableState
     public bool HasEquipment => Unit is { Equips.Length: > 0 };
     public string EquipmentLabel => Unit is { } unit ? string.Join("、", unit.Equips.Select(item => item.Name)) : "";
     public bool Elite => Unit?.Elite ?? false;
+    public string TraitLabel => Operator is { } op
+        ? $"{(Elite ? "精锐" : "基础")}特质：{op.TraitFor(Elite)}"
+        : "";
     public EquipmentCard? LeftEquipment => Unit is { Equips.Length: > 0 } unit ? unit.Equips[0] : null;
     public EquipmentCard? RightEquipment => Unit is { Equips.Length: > 1 } unit ? unit.Equips[1] : null;
     public string Facing => Unit?.Direction switch
@@ -217,6 +225,7 @@ public sealed class BoardSlot : ObservableState
             Notify(nameof(HasRightEquipment));
             Notify(nameof(Facing));
             Notify(nameof(Description));
+            Notify(nameof(TraitLabel));
             Notify(nameof(ShowPlus));
             Notify(nameof(HasEquipment));
             Notify(nameof(EquipmentLabel));

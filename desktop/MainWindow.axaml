@@ -82,10 +82,13 @@
               Classes.jianlei="{Binding JianleiBuffed}"
               Classes.terrain="{Binding HasTerrain}" Classes.occupied="{Binding Occupied}"
               Classes.targeted="{Binding Targeted}"
-              AutomationProperties.Name="{Binding Description}" ToolTip.Tip="{Binding Description}"
+              AutomationProperties.Name="{Binding Description}"
               Background="{Binding TileColor, TargetNullValue={DynamicResource AssistantTile}}"
               Click="ClickSlot" PointerEntered="PreviewTemplateSlot" PointerReleased="ReleaseSlotPointer" KeyDown="OnSlotKeyDown"
               HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="2">
+        <ToolTip.Tip>
+          <TextBlock Text="{Binding Description}" TextWrapping="Wrap" MaxWidth="420" />
+        </ToolTip.Tip>
         <Grid>
           <TextBlock Text="{Binding Marker}" Classes="rank" FontWeight="Bold" HorizontalAlignment="Center"
                      VerticalAlignment="Center" />
@@ -444,7 +447,7 @@
   </Grid>
     </TabItem>
     <TabItem Header="开局分析"><local:OpeningView x:Name="OpeningPage" /></TabItem>
-    <TabItem Header="阵容推荐"><local:RecommendationTemplate /></TabItem>
+    <TabItem Header="阵容推荐"><local:RecommendationTemplate x:Name="RecommendationPage" /></TabItem>
     <TabItem Header="设置"><local:SettingsView x:Name="SettingsPage" /></TabItem>
   </TabControl>
     <suki:GlassCard Grid.Column="1" x:Name="LogPanel" IsOpaque="True" Width="228"
@@ -474,5 +477,7 @@
                   Margin="0,2,12,0" Padding="9,3" FontSize="12" />
     <local:JianleiDragGuide x:Name="JianleiGuide" Grid.ColumnSpan="2" ZIndex="100"
                             IsHitTestVisible="False" />
+    <local:DragGhostGuide x:Name="DragGhost" Grid.ColumnSpan="2" ZIndex="120"
+                          IsHitTestVisible="False" />
   </Grid>
 </suki:SukiWindow>

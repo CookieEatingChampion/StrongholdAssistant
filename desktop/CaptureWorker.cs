@@ -7,7 +7,7 @@ internal sealed class CaptureWorker : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly SemaphoreSlim _writes = new(1);
-    private readonly Dictionary<int, TaskCompletionSource<CaptureSize>> _pending = [];
+    private readonly Dictionary<int, TaskCompletionSource<JsonElement>> _pending = [];
     private Process? _process;
     private int _nextId;
     private bool _disposed;
@@ -15,20 +15,31 @@ internal sealed class CaptureWorker : IDisposable
     public event Action<string>? StatusChanged;
     public event Action<string>? Stopped;
 
-    public async Task<CaptureSize> CaptureAsync(string device, string output)
+    public Task<CaptureSize> CaptureAsync(string device, string output) =>
+        RequestAsync<CaptureSize>(id => new { action = "capture", id, device, output }, 45);
+
+    public Task<Recognition> RecognizeAsync(string file) =>
+        RequestAsync<Recognition>(id => new { action = "recognize", id, file }, 75);
+
+    public Task<StartupWarmup> WarmupAsync(string device, bool connect) =>
+        RequestAsync<StartupWarmup>(id => new { action = "warmup", id, device, connect }, 75);
+
+    private async Task<T> RequestAsync<T>(Func<int, object> makeRequest, int seconds)
     {
         var worker = GetOrStart();
         var id = ++_nextId;
-        var reply = new TaskCompletionSource<CaptureSize>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reply = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending.Add(id, reply);
         try
         {
-            await SendAsync(worker, new { action = "capture", id, device, output });
-            return await reply.Task.WaitAsync(TimeSpan.FromSeconds(45));
+            await SendAsync(worker, makeRequest(id));
+            var result = await reply.Task.WaitAsync(TimeSpan.FromSeconds(seconds));
+            return result.Deserialize<T>(JsonOptions) ??
+                throw new InvalidOperationException("截图服务返回空结果");
         }
         catch (TimeoutException)
         {
-            const string reason = "截图服务 45 秒未返回，正在重置截图服务";
+            var reason = $"截图或识别服务 {seconds} 秒未返回，正在重置服务";
             _pending.Remove(id);
             Abort(worker, reason);
             throw new TimeoutException(reason);
@@ -125,9 +136,8 @@ internal sealed class CaptureWorker : IDisposable
 
         if (response.TryGetProperty("error", out var error))
             reply.TrySetException(new InvalidOperationException(error.GetString()));
-        else if (response.TryGetProperty("result", out var result) &&
-                 result.Deserialize<CaptureSize>(JsonOptions) is { } size)
-            reply.TrySetResult(size);
+        else if (response.TryGetProperty("result", out var result))
+            reply.TrySetResult(result.Clone());
         else
             reply.TrySetException(new InvalidOperationException("截图服务返回空结果"));
     }

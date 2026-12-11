@@ -14,8 +14,10 @@ internal sealed record Recognition(bool Ok, string Reason, string[] Main, string
     string? BossId, string[] Training, string[] Lines);
 internal sealed record BanGroup(string Name, string[] Ids);
 internal sealed record OpeningBans(BanGroup[] Groups, string[] Banned, string[] PreferredBanned);
+internal sealed record RecommendationContext(string[] BannedBonds, string Boss, string[] Training, string Map);
 internal sealed record CaptureSize(int Width, int Height);
-internal sealed record CaptureSettings(string Device, bool Tray, string? Font, string? HighlightScope);
+internal sealed record CaptureSettings(string Device, bool Tray, string? Font, string? HighlightScope, bool Configured);
+internal sealed record StartupWarmup(bool Connected, string DeviceError, bool OcrReady, string OcrError);
 
 public sealed record OpeningRecord(string Time, string Screenshot, string Boss, string? Stage,
     [property: JsonPropertyName("banned_main")] string[] Main,

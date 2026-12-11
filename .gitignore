@@ -1,5 +1,7 @@
 .env
 /config/
+/assets/config/
+/mfa-preview/
 .tools/
 .venv/
 debug/

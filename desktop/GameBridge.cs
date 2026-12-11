@@ -5,7 +5,8 @@ using System.Text.Json;
 namespace StrongholdAssistant.Desktop;
 
 internal sealed record OperatorData(string Id, string Name, int Tier, string[] Bonds, string Avatar,
-    string[] Main, string[] Sub, bool Melee, string Profession, string Trait, int[][] Range);
+    string[] Main, string[] Sub, bool Melee, string Profession, string Trait, int[][] Range,
+    string? TraitElite = null);
 internal sealed record BondDefinition(string Name, string Kind, int Need, bool Bannable);
 internal sealed record EquipmentData(string Name, int Tier, string Effect, string Icon, string? Grant);
 internal sealed record TileData(int Row, int Col, string Name, string Color, bool High, bool Deployable, string Marker);
@@ -30,6 +31,19 @@ internal static class GameBridge
 
     public static Task<BoardEvaluation> EvaluateAsync(bool full, PlacementData[] units, SquadBuffData? squadBuff) =>
         RunAsync<BoardEvaluation>(new { action = "evaluate", full, units, squadBuff });
+
+    public static async Task<string[]> SetPreferencesAsync(string[] ids)
+    {
+        await PreferenceLock.WaitAsync();
+        try
+        {
+            return await RunAsync<string[]>(new { action = "preferences", ids });
+        }
+        finally
+        {
+            PreferenceLock.Release();
+        }
+    }
 
     public static async Task<string[]> SetPreferredAsync(string charId, bool preferred)
     {

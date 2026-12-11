@@ -1,0 +1,56 @@
+# StrongholdAssistant 项目开发准则
+
+本文供参与本仓库开发的人员和自动化代理使用。以下路径均相对于仓库根目录。修改前先核对实际代码；当本文与实现不一致时，以当前实现为准，并在同一次修改中更新本文。
+
+## 项目定位与基本原则
+
+- 项目名和默认工作目录是 `StrongholdAssistant`。默认桌面程序是 `desktop/` 中的 Avalonia 应用；不要重新引入 `app/` 目录。`agent/legacy_desktop.py` 是旧版 PySide6 工作台，`assets/` 是 MaaFramework 资源和运行时数据。
+- 以用户可见的完整行为为修改单位：界面交互、Python 规则、C# ↔ Python 数据契约和持久化格式如有联动，应一起检查。
+- 游戏规则只保留一处权威实现。盟约、禁用、叠层、推荐等计算优先放在 `agent/weishu_app/domain/` 或 `application/`；Avalonia 负责交互与展示，通过 `desktop/GameBridge.cs` 调用 Python，避免在两端复制公式。
+- 保留用户数据。`config/` 保存设置、偏好、阵容和模板，默认被 Git 忽略；不要把本机配置、截图、调试输出或打包产物作为源码提交，也不要在构建、测试、迁移时清空它们。分发版可通过 `STRONGHOLD_CONFIG_DIR` 指向共用配置目录。
+- 修改范围保持聚焦。先检查 `git status`，保留与当前任务无关的改动；不要借功能修改批量重排文件或覆盖生成资产。
+
+## 功能与代码位置
+
+| 功能块 | 主要位置 | 职责与注意点 |
+| --- | --- | --- |
+| 桌面入口、导航与日志 | `desktop/Program.cs`、`App.axaml.cs`、`MainWindow.axaml*`、`MainWindow.Logs.cs` | 默认窗口、页面切换、运行日志、托盘与交互事件。XAML 与同名后台代码要同步。 |
+| 阵容模拟、棋盘与装备 | `desktop/SimulatorViewModel*.cs`、`BoardModels.cs`、`MainWindow.BoardInteraction.cs`、`DragGhostGuide.cs`、`DeploymentGuide.cs` | 简易模式与完整地图、放置/换位、朝向、精锐、装备、盟约筛选和叠层结果。完整地图默认选择「无限制站位」；部署仍需检查地块、占用及干员的地面/高台条件。场上的悬停提示展示当前精锐状态对应的特质；拖动干员时由 `DragGhostGuide` 绘制跟随指针的虚影。 |
+| 阵容和地图模板 | `desktop/SavedLineupStore.cs`、`SavedMapTemplateStore.cs`、`SimulatorViewModel.Lineups.cs`、`SimulatorViewModel.MapTemplates.cs` | 简易阵容与完整地图模板分别存放。地图模板记录相对位置、朝向和精锐状态；预览以鼠标所在格为模板中心，放置前支持 Ctrl+R 顺时针旋转、Ctrl+F 左右翻转并同步干员朝向；预览虚影与实际一键放置应使用同一套合法性判断。 |
+| 坚雷分队特性 | `desktop/SimulatorViewModel.Jianlei.cs`、`JianleiDragGuide.cs`、`agent/weishu_app/domain/stacking.py` | 默认回合数为 10，拖放后只作用于一个目标；重新指定目标时替换旧目标。数值计算以 Python 规则为准。 |
+| 开局分析与截图 | `desktop/OpeningView.axaml*`、`OpeningModels.cs`、`CaptureWorker.cs`、`desktop/runtime_services.py`、`agent/weishu_app/application/opening_analysis.py`、`infrastructure/{opening_ocr,ban_image,map_recognition,capture_devices}.py` | 导入、拖入或采集截图，识别禁用、Boss、特训和地图，支持人工调整及历史记录；「应用并推荐」在当前页给出五条按终端、中期过渡、前期与盟约相似度聚类的代表阵容，禁用盟约用于硬筛选，Boss、特训和地图只作可见参考。截图失败要给出可理解的状态。 |
+| 推荐与偏好 | `desktop/RecommendationTemplate.axaml*`、`agent/weishu_app/application/recommendations.py`、`infrastructure/{lineup_store,preferences}.py` | 推荐读取本地审核阵容库与阵容广场公开在线接口；禁用规则与审核状态在 Python 侧判定，在线内容经 `infrastructure/plaza_client.py` 只读获取、标注作者和来源链接，网络失败保留本地结果。偏好与推荐结果要保持一致。 |
+| 设置与游戏高亮 | `desktop/SettingsView.axaml*`、`overlay_worker.py`、`agent/weishu_app/presentation/shop_highlight.py`、`infrastructure/workbench_settings.py` | 设备、字体、托盘、高亮范围和游戏窗口覆盖层。启动/停止后台进程时要清理资源，避免残留窗口或重复进程。 |
+| 共用 Python 业务层 | `agent/weishu_app/domain/`、`application/`、`infrastructure/` | `domain` 放模型与纯规则，`application` 放用例，`infrastructure` 放文件、设备、OCR、数据库与外部资源。`presentation/` 是旧 PySide6 界面；共用规则变更需检查其调用方。 |
+| C# ↔ Python 桥接 | `desktop/GameBridge.cs`、`game_bridge.py`、`runtime_services.py` | 通过 UTF-8 JSON 请求/响应；新增字段或动作时同时修改两侧，并覆盖缺省值、错误和超时处理。后台诊断走 stderr，结构化结果走 stdout。 |
+| MaaFramework 入口 | `assets/interface.json`、`assets/resource/pipeline/opening.json`、`agent/main.py`、`agent/opening_report.py`、`tools/launch.py` | 与独立桌面窗口并存。保持 Maa 模板目录结构及资源引用有效；修改后跑 Maa 校验。 |
+| 数据与素材生产 | `tools/build_*.py`、`tools/fetch_*.py`、`tools/sync_app_data.py`、`assets/data/`、`assets/avatar/`、`assets/equip/`、`assets/ref/` | 构建脚本生成赛季数据与素材，运行时从 `assets/` 读取。变更字段或地图含义时核对生产脚本、消费者和样例。 |
+
+## 关键数据流与约定
+
+1. `tools/` 生成并同步 `assets/data/`；`agent/weishu_app/infrastructure/game_catalog.py` 读取干员、盟约、装备及地图，建立共用游戏目录。
+2. Avalonia 通过 `GameBridge.cs` 启动 `game_bridge.py` 或打包后的 `StrongholdWorker.exe`。Python 返回目录和规则计算结果；C# 维护窗口内的选中、拖放、缩放等临时交互状态。
+3. 简易阵容、完整地图模板和偏好设置写入 `config/`。新增持久化字段时考虑旧文件兼容、首次迁移和写入中断；不要把用户文件当成测试夹具覆盖。
+4. 地图部署依据地块数据中的可部署/高度信息判定。地图预览图仅供视觉参考，不能代替地块矩阵；红门、蓝门和障碍不得被当成普通部署格。
+5. 干员与装备原始图像通常为小尺寸素材。展示时从原图加载并只做必要的单次缩放；不要先放大生成缓存再缩小。新增图像时检查源码尺寸、显示尺寸和高 DPI 下的效果。
+
+## 开发规范
+
+- Python 使用 UTF-8、现有类型标注与模块分层；C# 沿用可空引用类型、异步调用和 ViewModel 的属性通知方式。新增命名和 JSON 字段遵循相邻代码风格，避免无关格式化。
+- 规则逻辑尽量写成可独立验证的函数；UI 事件只负责输入、状态和调用。异步任务不得阻塞 UI，窗口关闭后应释放图片、进程、截图连接和事件订阅。
+- 路径通过 `infrastructure/paths.py`、`GameBridge` 或项目根定位，兼容源码运行与 Windows 分发包。不要写死开发者机器的绝对路径。
+- 改数据结构时同步检查 `assets/data/`、`tools/`、桥接契约、旧版调用方和保存格式。赛季资料与推荐证据应有可追溯来源；不要把猜测写成确定的游戏规则。
+- 对用户操作失败给出明确提示，日志保留排查信息；不要吞掉异常或把后台调试信息直接写入 UI 文案。
+- 增加依赖前检查现有 `.venv`、`pyproject.toml`、`requirements.txt`、`.csproj` 与打包脚本是否已有能力；新依赖要同时覆盖源码和分发构建。
+
+## 修改与验证流程
+
+1. 在仓库根目录运行 `git status --short`，确定本次改动边界；阅读相关模块与现有测试。
+2. 按功能修改对应层。涉及 C# ↔ Python 通信、模板/设置格式或 Maa 资源时，检查完整读写链路。
+3. 运行与改动相关的验证：
+   - Python 规则：在 PowerShell 设置 `$env:PYTHONPATH = (Resolve-Path agent).Path`，再用 `.\.venv\Scripts\python.exe -m tests.test_stacking`、`-m tests.test_jianlei_squad` 等对应脚本；棋盘交互可用 `-m tests.selftest`。部分测试是 `main()` 自检脚本，不依赖统一的 pytest 收集。
+   - Avalonia：`desktop/start-desktop.cmd` 手工检查交互；构建用 `dotnet build desktop/StrongholdAssistant.Desktop.csproj`，本机也可使用 `.tools/dotnet/dotnet.exe`。
+   - Maa 资源：`npm ci` 后运行 `npx @nekosu/maa-tools check`，并运行 `python tools/validate_schema.py --schema-dir deps/tools --resource-dirs assets/resource --exclude-dirs assets/resource/announcement --interface-files assets/interface.json`。CI 对相关 Python 与资源改动执行这些检查。
+4. 用 `git diff --check` 和定向 diff 复核内容。按任务要求提交或推送，只纳入本次任务文件；构建产物、个人配置和其他未提交改动留在本地。
+
+进一步背景参见 `README.md`、`desktop/README.md`、`docs/maa.md` 和 `docs/data.md`。这些说明可能包含旧赛季数量或旧版界面描述，涉及具体规则和数据时以当前代码及 `assets/data/` 为准。

@@ -18,6 +18,8 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
     private bool _showOperatorBonds;
     private string _status = "导入、拖入或快捷截取开局画面";
     private string _ocrLines = "";
+    private string _recommendationsStatus = "完成开局分析后显示 5 组代表阵容";
+    private RecommendationCard[] _recommendations = [];
 
     public OpeningView()
     {
@@ -26,6 +28,7 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
     }
 
     public new event PropertyChangedEventHandler? PropertyChanged;
+    internal Func<RecommendationCard[], RecommendationCard[]>? PrepareRecommendations;
     public IReadOnlyList<OpeningChoice> MainChoices { get; private set; } = [];
     public IReadOnlyList<OpeningChoice> SubChoices { get; private set; } = [];
     public IReadOnlyList<OpeningChoice> Training { get; private set; } = [];
@@ -33,6 +36,17 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
     public IReadOnlyList<NamedChoice> Bosses { get; private set; } = [];
     public IReadOnlyList<AvailableGroup> Available { get; private set; } = [];
     public IReadOnlyList<OperatorCard> PreferredBans { get; private set; } = [];
+    public RecommendationCard[] Recommendations
+    {
+        get => _recommendations;
+        private set { _recommendations = value; Changed(nameof(Recommendations), nameof(HasRecommendations)); }
+    }
+    public bool HasRecommendations => Recommendations.Length > 0;
+    public string RecommendationsStatus
+    {
+        get => _recommendationsStatus;
+        private set { _recommendationsStatus = value; Changed(nameof(RecommendationsStatus)); }
+    }
     public IReadOnlyList<OpeningRecord> History { get; private set; } = [];
     public OpeningRecord? SelectedRecord { get; set; }
 
@@ -186,7 +200,8 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         var mapBefore = SelectedMap;
         var bossBefore = SelectedBoss;
         Status = "正在识别禁用盟约、地图和 Boss…";
-        var result = await GameBridge.RunAsync<Recognition>(new { action = "recognize", file = path }, 45);
+        var result = await (_settings ?? throw new InvalidOperationException("识别服务尚未就绪"))
+            .RecognizeAsync(path);
         OcrLines = string.Join('\n', result.Lines);
         if (SelectedBoss == bossBefore && Bosses.FirstOrDefault(b => b.Id == result.BossId) is { } boss)
             SelectedBoss = boss;
@@ -215,6 +230,22 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
     private string[] Selected(IEnumerable<OpeningChoice> choices) =>
         choices.Where(c => c.Checked).Select(c => c.Name).ToArray();
 
+    internal string[] SelectedBonds => Selected(MainChoices).Concat(Selected(SubChoices)).ToArray();
+    internal void RefreshPreferredBans()
+    {
+        if (_simulator?.Catalog is not { } catalog)
+            return;
+        PreferredBans = catalog.Operators.Select(data => _simulator.FindOperator(data.Id))
+            .OfType<OperatorCard>().Where(op => op.Banned && op.Preferred).ToArray();
+        Changed(nameof(PreferredBans));
+    }
+
+    internal RecommendationContext RecommendationContext => new(
+        SelectedBonds,
+        SelectedBoss is { Id.Length: > 0 } boss ? boss.Name : "",
+        Selected(Training),
+        SelectedMap is { Id.Length: > 0 } map ? map.Name : "");
+
     private async Task Apply()
     {
         var main = Selected(MainChoices);
@@ -228,9 +259,28 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         Changed(nameof(Available), nameof(PreferredBans));
         simulator.ApplyOpening(bans.Banned.ToHashSet(), SelectedMap?.Id);
         Status = $"已同步 · 禁用 {bans.Banned.Length} 名干员 · {SelectedMap?.Name ?? "地图待确认"}";
+        await RefreshRecommendations(main.Concat(sub).ToArray());
     }
 
     private async void ApplySelection(object? sender, RoutedEventArgs e) => await Run(Apply);
+    private async Task RefreshRecommendations(string[] banned)
+    {
+        RecommendationsStatus = "正在筛选并聚类阵容…";
+        try
+        {
+            var response = await GameBridge.RunAsync<RecommendationResponse>(
+                new { action = "opening_recommendations", banned }, seconds: 45);
+            Recommendations = PrepareRecommendations?.Invoke(response.Items ?? []) ?? response.Items ?? [];
+            RecommendationsStatus = $"已显示 {Recommendations.Length} 组代表阵容" +
+                (string.IsNullOrWhiteSpace(response.OnlineError) ? "" : $" · {response.OnlineError}");
+        }
+        catch (Exception error)
+        {
+            Recommendations = [];
+            RecommendationsStatus = $"生成推荐失败：{error.Message}";
+        }
+    }
+
     private async void ClearBans(object? sender, RoutedEventArgs e) => await Run(async () =>
     {
         Check(MainChoices, []);

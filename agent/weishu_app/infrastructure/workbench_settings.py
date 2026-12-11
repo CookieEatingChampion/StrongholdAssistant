@@ -14,6 +14,7 @@ class WorkbenchSettings:
         if path is None:
             path = config_file("settings.ini")
         self._settings = QSettings(str(path), QSettings.IniFormat)
+        self.has_saved_device = self._settings.contains("capture/device")
         value = self._settings.value("capture/device", CaptureDevice.MUMU.value, type=str)
         try:
             self.capture_device = CaptureDevice(value)
@@ -29,3 +30,4 @@ class WorkbenchSettings:
             raise OSError(f"无法写入设置：{self._settings.fileName()}")
         self.capture_device = device
         self.minimize_to_tray = minimize_to_tray
+        self.has_saved_device = True

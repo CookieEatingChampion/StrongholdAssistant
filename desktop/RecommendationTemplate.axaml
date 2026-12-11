@@ -1,20 +1,42 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:suki="https://github.com/kikipoulet/SukiUI"
-             x:Class="StrongholdAssistant.Desktop.RecommendationTemplate">
-  <suki:GlassCard Margin="12" Padding="16" IsOpaque="True" VerticalAlignment="Top">
-    <StackPanel Spacing="9">
-      <TextBlock Text="阵容推荐" FontSize="18" FontWeight="SemiBold" />
-      <TextBlock Text="阵容模板" FontSize="13" />
-      <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="7">
-        <TextBlock Text="适用条件" />
-        <TextBlock Grid.Row="1" Text="主要叠加盟约" />
-        <TextBlock Grid.Row="2" Text="核心叠层干员" />
-        <TextBlock Grid.Row="3" Text="终端干员" />
-        <TextBlock Grid.Row="4" Text="装备与备注" />
-        <TextBlock Grid.Row="5" Text="作者与来源" />
-        <TextBlock Grid.Column="1" Text="待接入推荐数据" />
-      </Grid>
-    </StackPanel>
-  </suki:GlassCard>
+             xmlns:local="using:StrongholdAssistant.Desktop"
+             x:Class="StrongholdAssistant.Desktop.RecommendationTemplate"
+             x:DataType="local:RecommendationTemplate">
+  <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="12">
+    <suki:GlassCard Padding="12" IsOpaque="True">
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="*" ColumnSpacing="8">
+          <StackPanel>
+            <TextBlock Text="阵容推荐" FontSize="18" FontWeight="SemiBold" />
+            <TextBlock Text="本地阵容与 PRTS 阵容广场 · 按当前禁用盟约筛选" FontSize="11" />
+          </StackPanel>
+        </Grid>
+        <WrapPanel>
+          <TextBox x:Name="SearchBox" Width="230" PlaceholderText="搜索阵容、干员、盟约、作者" TextChanged="FilterChanged" Margin="0,0,6,4" />
+          <ComboBox x:Name="SourceFilter" Width="155" SelectionChanged="SelectionChanged" Margin="0,0,6,4" />
+          <ComboBox x:Name="BondFilter" Width="155" SelectionChanged="SelectionChanged" Margin="0,0,6,4" />
+          <ComboBox x:Name="SortFilter" Width="155" SelectionChanged="SelectionChanged" Margin="0,0,6,4" />
+        </WrapPanel>
+        <TextBlock Text="{Binding OpeningSummary}" TextWrapping="Wrap" FontSize="11" />
+        <TextBlock Text="禁用盟约参与筛选；Boss、特训和地图供对照，暂无可靠的适配标签。" FontSize="10" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="11" />
+      </StackPanel>
+    </suki:GlassCard>
+    <suki:GlassCard Grid.Row="1" Padding="10" IsOpaque="True">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="8">
+          <TextBlock Text="{Binding EmptyMessage}" IsVisible="{Binding IsEmpty}" Margin="6" />
+          <ItemsControl ItemsSource="{Binding VisibleCards}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:RecommendationCard">
+                <local:RecommendationCardView />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+    </suki:GlassCard>
+  </Grid>
 </UserControl>
