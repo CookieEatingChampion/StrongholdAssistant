@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using SukiUI.Controls;
 
 namespace StrongholdAssistant.Desktop;
@@ -120,6 +121,30 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         _operators = catalog.Operators.Select(data => simulator.FindOperator(data.Id))
             .OfType<OperatorCard>().ToArray();
         Changed(nameof(PreferenceSummary));
+    }
+
+    private async void ShowSheep(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+            return;
+        try
+        {
+            using var icon = new Bitmap(AssetLoader.Open(
+                new Uri("avares://StrongholdAssistant.Desktop/Assets/FullAppIcon.png")));
+            var preview = new SukiWindow
+            {
+                Title = "看看小羊", Width = 640, Height = 680,
+                MinWidth = 320, MinHeight = 360,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new Image
+                {
+                    Source = icon, Stretch = Stretch.Uniform,
+                    Margin = new Thickness(12)
+                }
+            };
+            await preview.ShowDialog(owner);
+        }
+        catch (Exception error) { Status = $"打开小羊图标失败：{error.Message}"; }
     }
 
     private async void ManagePreferences(object? sender, RoutedEventArgs e)

@@ -72,8 +72,8 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        os: [win]
-        arch: [x86_64]
+        os: [win, macos, linux]
+        arch: [aarch64, x86_64]
       fail-fast: false
 
     steps:
@@ -138,10 +138,39 @@ jobs:
           python ./install.py ${{ needs.meta.outputs.tag }} ${{ matrix.os }} ${{ matrix.arch }}
           cd ..
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: StrongholdAssistant-${{ matrix.os }}-${{ matrix.arch }}
           path: "install"
+          if-no-files-found: error
+
+  desktop_windows:
+    name: Desktop (Windows x64)
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install desktop worker dependencies
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install "PySide6-Essentials>=6.10,<7" "maafw>=5.16" "numpy>=2,<3" "pyinstaller>=6.16"
+      - name: Build standalone desktop package
+        shell: pwsh
+        run: .\desktop\build.ps1 -Version '${{ github.ref_name }}'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: StrongholdAssistant-Desktop-win-x86_64
+          path: desktop/dist/${{ github.ref_name }}/StrongholdAssistant-Windows-${{ github.ref_name }}.zip
+          if-no-files-found: error
+          compression-level: 0
 
   changelog:
     name: Generate changelog
@@ -182,22 +211,39 @@ jobs:
 
   release:
     if: ${{ needs.meta.outputs.is_release == 'true' }}
-    needs: [meta, install, changelog]
+    needs: [meta, install, desktop_windows, changelog]
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          path: assets
+          path: artifacts
 
-      - run: |
-          cd assets
-          for f in *; do
-            (cd $f && zip -r ../$f-${{ needs.meta.outputs.tag }}.zip .)
+      - name: Package release downloads
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          for os in win macos linux; do
+            for arch in aarch64 x86_64; do
+              name="StrongholdAssistant-${os}-${arch}"
+              test -d "artifacts/$name"
+              (cd "artifacts/$name" && zip -qr "$GITHUB_WORKSPACE/release-assets/${name}-${RELEASE_TAG}.zip" .)
+            done
           done
+          desktop="artifacts/StrongholdAssistant-Desktop-win-x86_64/StrongholdAssistant-Windows-${RELEASE_TAG}.zip"
+          test -f "$desktop"
+          cp "$desktop" "release-assets/StrongholdAssistant-Desktop-win-x86_64-${RELEASE_TAG}.zip"
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
-          files: assets/*
+          name: StrongholdAssistant ${{ needs.meta.outputs.tag }}
+          files: release-assets/*.zip
+          fail_on_unmatched_files: true
           tag_name: ${{ needs.meta.outputs.tag }}
           body: ${{ needs.changelog.outputs.release_body }}
           draft: false

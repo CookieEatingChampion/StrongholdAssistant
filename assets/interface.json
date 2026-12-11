@@ -2,7 +2,7 @@
   "interface_version": 2,
   "name": "StrongholdAssistant",
   "label": "StrongholdAssistant · 卫戍协议",
-  "version": "0.1.0",
+  "version": "1.0.1",
   "description": "通过 MaaFramework 截取当前画面，识别卫戍协议的禁用盟约、敌方领袖和地图。",
   "controller": [
     {

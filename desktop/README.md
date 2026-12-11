@@ -19,4 +19,6 @@
 
 ## 构建
 
-在 PowerShell 运行 desktop/build.ps1。新分发包按时间戳写到 desktop/dist 下。旧 PySide6 工作台可从 agent/legacy_desktop.py 运行。
+在 PowerShell 运行 `desktop/build.ps1`。不指定版本时，分发包按时间戳写到 `desktop/dist`；发布版本可运行 `desktop/build.ps1 -Version v1.0.1`，生成带版本号的 Windows ZIP，并将相同版本写入桌面程序。旧 PySide6 工作台可从 `agent/legacy_desktop.py` 运行。
+
+推送 `v*` tag 后，GitHub Actions 会同时构建 Maa 的 Windows、macOS、Linux 各 x64/arm64 包，以及独立桌面版 Windows x64 包。桌面版与 Maa 包是不同的下载文件；请按自己的使用方式选择。

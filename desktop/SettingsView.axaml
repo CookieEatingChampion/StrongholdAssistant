@@ -6,11 +6,11 @@
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <suki:GlassCard Margin="12" Padding="14" IsOpaque="True" VerticalAlignment="Top">
       <StackPanel Spacing="12">
-        <Button Content="看看小羊" HorizontalAlignment="Left">
+        <Button Content="看看小羊" Click="ShowSheep" ToolTip.ShowDelay="250" HorizontalAlignment="Left">
           <ToolTip.Tip>
             <Border Background="{DynamicResource AssistantTile}" Padding="8" CornerRadius="8">
               <Image Source="avares://StrongholdAssistant.Desktop/Assets/FullAppIcon.png"
-                     Width="600" Height="600" Stretch="Uniform"
+                     Width="480" Height="480" Stretch="Uniform"
                      RenderOptions.BitmapInterpolationMode="HighQuality" />
             </Border>
           </ToolTip.Tip>
