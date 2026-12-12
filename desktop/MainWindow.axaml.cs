@@ -23,6 +23,11 @@ public sealed partial class MainWindow : SukiWindow
         DataContext = _simulator;
         SettingsPage.CaptureService = _capture;
         OpeningPage.PrepareRecommendations = RecommendationPage.PrepareCards;
+        _capture.RoundChanged += round =>
+        {
+            _simulator.SetRound(round);
+            AppendLog("回合识别", $"第 {round} 回合");
+        };
         _capture.StatusChanged += text => _simulator.ShopStatus = text;
         _capture.Stopped += reason =>
         {
@@ -104,6 +109,15 @@ public sealed partial class MainWindow : SukiWindow
             }
         }
     }
+
+    internal void ImportLineup(RecommendationCard card)
+    {
+        if (!_simulator.ImportLineup(card)) return;
+        WorkspaceTabs.SelectedIndex = 0;
+        _ = UpdateHighlightAsync();
+    }
+
+    private void StopRoundFollow(object? sender, RoutedEventArgs e) => _simulator.StopFollowing();
 
     private void ChooseOperator(object? sender, RoutedEventArgs e)
     {

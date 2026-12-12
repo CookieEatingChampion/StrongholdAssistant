@@ -101,6 +101,7 @@ public sealed partial class SimulatorViewModel
             return;
         }
 
+        StopFollowing();
         Inspected = null;
         if (_selected is { } selected)
             Select(selected);

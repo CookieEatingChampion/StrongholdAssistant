@@ -7,7 +7,7 @@
         WindowStartupLocation="CenterOwner">
   <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10" Margin="14">
     <StackPanel Spacing="8">
-      <TextBlock Text="管理偏好干员" FontSize="18" FontWeight="SemiBold" />
+      <TextBlock Text="管理偏好干员" FontSize="{DynamicResource AssistantFont18}" FontWeight="SemiBold" />
       <WrapPanel>
         <TextBox x:Name="SearchBox" Width="280" PlaceholderText="搜索干员名或盟约"
                  TextChanged="SearchChanged" Margin="0,0,10,0" />

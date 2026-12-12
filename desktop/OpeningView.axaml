@@ -6,12 +6,12 @@
   <UserControl.Resources>
     <DataTemplate x:Key="Choice" x:DataType="local:OpeningChoice">
       <CheckBox Content="{Binding Name}" IsChecked="{Binding Checked, Mode=TwoWay}"
-                Margin="0,0,6,0" FontSize="12" />
+                Margin="0,0,6,0" FontSize="{DynamicResource AssistantFont12}" />
     </DataTemplate>
     <DataTemplate x:Key="Avatar" x:DataType="local:OperatorCard">
       <StackPanel Width="48" Margin="0,0,3,3">
         <Image Source="{Binding Portrait}" Width="35" Height="35" ToolTip.Tip="{Binding Details}" RenderOptions.BitmapInterpolationMode="HighQuality" />
-        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="9" HorizontalAlignment="Center" />
+        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="{DynamicResource AssistantFont9}" HorizontalAlignment="Center" />
       </StackPanel>
     </DataTemplate>
   </UserControl.Resources>
@@ -23,6 +23,8 @@
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" />
     </WrapPanel>
     <Grid Grid.Row="1" ColumnDefinitions="3*,5*" ColumnSpacing="8">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="8">
       <suki:GlassCard IsOpaque="True" Padding="10" VerticalAlignment="Top">
         <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="6">
           <TextBlock Text="游戏截图" FontWeight="SemiBold" />
@@ -31,22 +33,21 @@
                   DragDrop.AllowDrop="True" DragDrop.DragOver="DragOver" DragDrop.Drop="DropImage">
             <Image Source="{Binding Preview}" Stretch="Uniform" Margin="5" RenderOptions.BitmapInterpolationMode="HighQuality" />
           </Border>
-          <TextBlock Grid.Row="2" Text="可将截图文件拖入预览区域" FontSize="11" />
+          <TextBlock Grid.Row="2" Text="可将截图文件拖入预览区域" FontSize="{DynamicResource AssistantFont11}" />
           <Expander Grid.Row="3" Header="OCR 原文">
             <TextBox Text="{Binding OcrLines, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
                      TextWrapping="Wrap" MaxHeight="110" />
           </Expander>
         </Grid>
       </suki:GlassCard>
-      <suki:GlassCard Grid.Column="1" IsOpaque="True" Padding="10">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <suki:GlassCard IsOpaque="True" Padding="10">
           <StackPanel Spacing="5">
             <TextBlock Text="本局禁用" FontWeight="SemiBold" />
-            <TextBlock Text="主盟约" FontSize="11" />
+            <TextBlock Text="主盟约" FontSize="{DynamicResource AssistantFont11}" />
             <ItemsControl ItemsSource="{Binding MainChoices}" ItemTemplate="{StaticResource Choice}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             </ItemsControl>
-            <TextBlock Text="副盟约" FontSize="11" />
+            <TextBlock Text="副盟约" FontSize="{DynamicResource AssistantFont11}" />
             <ItemsControl ItemsSource="{Binding SubChoices}" ItemTemplate="{StaticResource Choice}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             </ItemsControl>
@@ -58,19 +59,19 @@
               <Button Content="应用并推荐" Click="ApplySelection" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
               <Button Content="清空禁用" Click="ClearBans" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
             </WrapPanel>
-            <TextBlock Text="特训敌人" FontSize="11" />
+            <TextBlock Text="特训敌人" FontSize="{DynamicResource AssistantFont11}" />
             <ItemsControl ItemsSource="{Binding Training}" ItemTemplate="{StaticResource Choice}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             </ItemsControl>
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,5,0,0">
+            <WrapPanel Margin="0,5,0,0">
               <TextBlock Text="禁用盟约下仍可用" FontWeight="SemiBold" VerticalAlignment="Center" />
               <CheckBox Content="显示所属盟约" IsChecked="{Binding ShowOperatorBonds, Mode=TwoWay}" />
-            </StackPanel>
+            </WrapPanel>
             <ItemsControl ItemsSource="{Binding Available}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="local:AvailableGroup">
                   <Grid ColumnDefinitions="92,*" Margin="0,0,4,4">
-                    <TextBlock Text="{Binding Name}" FontSize="11" />
+                    <TextBlock Text="{Binding Name}" FontSize="{DynamicResource AssistantFont11}" />
                     <ItemsControl Grid.Column="1" ItemsSource="{Binding Operators}">
                       <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                       <ItemsControl.ItemTemplate>
@@ -78,7 +79,7 @@
                           <StackPanel Width="53" Margin="0,0,3,3">
                             <Image Source="{Binding Operator.Portrait}" Width="36" Height="36" RenderOptions.BitmapInterpolationMode="HighQuality"
                                    ToolTip.Tip="{Binding Operator.Details}" />
-                            <TextBlock Text="{Binding Operator.BondLabel}" TextWrapping="Wrap" FontSize="11"
+                            <TextBlock Text="{Binding Operator.BondLabel}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"
                                        IsVisible="{Binding ShowBonds}" />
                           </StackPanel>
                         </DataTemplate>
@@ -102,8 +103,15 @@
               <Button Content="回填历史" Click="RestoreHistory" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
               <Button Content="保存本局" Click="SaveHistory" IsEnabled="{Binding !Busy}" Margin="0,0,5,4" />
             </WrapPanel>
-            <TextBlock Text="本局推荐 · 相似阵容聚类" FontSize="16" FontWeight="SemiBold" Margin="0,12,0,0" />
-            <TextBlock Text="{Binding RecommendationsStatus}" TextWrapping="Wrap" FontSize="11" />
+          </StackPanel>
+      </suki:GlassCard>
+        </StackPanel>
+      </ScrollViewer>
+      <suki:GlassCard Grid.Column="1" IsOpaque="True" Padding="10">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="6">
+            <TextBlock Text="本局推荐 · 相似阵容聚类" FontSize="{DynamicResource AssistantFont16}" FontWeight="SemiBold" Margin="0,2,0,0" />
+            <TextBlock Text="{Binding RecommendationsStatus}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}" />
             <ItemsControl ItemsSource="{Binding Recommendations}" IsVisible="{Binding HasRecommendations}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="local:RecommendationCard">

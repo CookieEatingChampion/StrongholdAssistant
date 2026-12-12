@@ -8,7 +8,7 @@
                  Icon="avares://StrongholdAssistant.Desktop/Assets/AppIcon.ico"
                  UseLayoutRounding="True" TextOptions.BaselinePixelAlignment="Aligned"
                  TextOptions.TextRenderingMode="Antialias" TransparencyLevelHint="None"
-                 FontFamily="{DynamicResource DefaultFontFamily}" FontSize="13"
+                 FontFamily="{DynamicResource DefaultFontFamily}" FontSize="{DynamicResource AssistantFont13}"
                  Width="1358" Height="738" MinWidth="1152" MinHeight="655"
                  WindowStartupLocation="CenterScreen" BackgroundStyle="Flat"
                  BackgroundAnimationEnabled="False" LogoDoubleTapClosesWindow="False">
@@ -60,8 +60,8 @@
       <Border Classes="bond" Classes.active="{Binding Active}" CornerRadius="6" Padding="5,3"
               Margin="0,0,1,3" Background="Transparent" DoubleTapped="FilterBond">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
-          <TextBlock Text="{Binding Name}" FontSize="14" />
-          <TextBlock Grid.Column="1" Text="{Binding CountLabel}" FontSize="14" />
+          <TextBlock Text="{Binding Name}" FontSize="{DynamicResource AssistantFont14}" />
+          <TextBlock Grid.Column="1" Text="{Binding CountLabel}" FontSize="{DynamicResource AssistantFont14}" />
         </Grid>
       </Border>
     </DataTemplate>
@@ -71,7 +71,7 @@
               BorderThickness="1" CornerRadius="4" MaxWidth="19" Height="19" Padding="1">
         <Grid>
           <Image Source="{Binding Icon}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
-          <TextBlock Text="◆" FontSize="11" IsVisible="{Binding MissingIcon}"
+          <TextBlock Text="◆" FontSize="{DynamicResource AssistantFont11}" IsVisible="{Binding MissingIcon}"
                      HorizontalAlignment="Center" VerticalAlignment="Center" />
         </Grid>
       </Border>
@@ -92,7 +92,7 @@
         <Grid>
           <TextBlock Text="{Binding Marker}" Classes="rank" FontWeight="Bold" HorizontalAlignment="Center"
                      VerticalAlignment="Center" />
-          <TextBlock IsVisible="{Binding ShowPlus}" Text="＋" Classes="muted" FontSize="14"
+          <TextBlock IsVisible="{Binding ShowPlus}" Text="＋" Classes="muted" FontSize="{DynamicResource AssistantFont14}"
                      HorizontalAlignment="Center" VerticalAlignment="Center" />
           <Grid IsVisible="{Binding Occupied}" RowDefinitions="*,Auto">
             <Image Source="{Binding Operator.Portrait}" Stretch="Uniform" Margin="1" RenderOptions.BitmapInterpolationMode="HighQuality" />
@@ -104,10 +104,10 @@
             </Grid>
             <TextBlock Text="{Binding Facing}" IsVisible="{Binding HasTerrain}"
                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="2,0"
-                       Classes="rank" FontWeight="Bold" FontSize="10" />
+                       Classes="rank" FontWeight="Bold" FontSize="{DynamicResource AssistantFont10}" />
             <Border Grid.Row="1" IsVisible="{Binding ShowName}" Background="{DynamicResource AssistantTile}" Padding="2,1">
               <TextBlock Text="{Binding Operator.Name}" TextTrimming="CharacterEllipsis"
-                         FontSize="11" HorizontalAlignment="Center" />
+                         FontSize="{DynamicResource AssistantFont11}" HorizontalAlignment="Center" />
             </Border>
           </Grid>
           <Border IsVisible="{Binding HasGhost}" Classes="template-ghost" Classes.invalid="{Binding !GhostValid}"
@@ -115,14 +115,14 @@
             <Grid>
               <Image Source="{Binding GhostOperator.Portrait}" Stretch="Uniform" Opacity="0.65" RenderOptions.BitmapInterpolationMode="HighQuality" />
               <TextBlock Text="{Binding GhostFacing}" HorizontalAlignment="Right" VerticalAlignment="Top"
-                         FontSize="14" FontWeight="Bold" Foreground="White" />
+                         FontSize="{DynamicResource AssistantFont14}" FontWeight="Bold" Foreground="White" />
               <TextBlock Text="精" IsVisible="{Binding GhostElite}" HorizontalAlignment="Left"
-                         VerticalAlignment="Top" FontSize="11" FontWeight="Bold" Foreground="#FFD65A" />
+                         VerticalAlignment="Top" FontSize="{DynamicResource AssistantFont11}" FontWeight="Bold" Foreground="#FFD65A" />
             </Grid>
           </Border>
           <Border IsVisible="{Binding JianleiBuffed}" Background="#CC704D99" CornerRadius="3"
                   HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="2" IsHitTestVisible="False">
-            <TextBlock Text="{Binding JianleiLabel}" FontSize="9" Foreground="White" Padding="2,0" />
+            <TextBlock Text="{Binding JianleiLabel}" FontSize="{DynamicResource AssistantFont9}" Foreground="White" Padding="2,0" />
           </Border>
         </Grid>
       </Button>
@@ -138,7 +138,7 @@
       <Setter Property="Foreground" Value="{DynamicResource AssistantMuted}" />
     </Style>
     <Style Selector="TextBlock.section">
-      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontSize" Value="{DynamicResource AssistantFont16}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Border.bond">
@@ -185,7 +185,7 @@
   <Grid RowDefinitions="Auto,Auto,7*,4*" RowSpacing="8" Margin="12,9,12,11">
     <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
       <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-        <TextBlock Text="阵容模拟" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <TextBlock Text="阵容模拟" FontSize="{DynamicResource AssistantFont20}" FontWeight="SemiBold" VerticalAlignment="Center" />
         <Button Content="{Binding ModeButton}" Click="ToggleMode" />
         <ComboBox IsVisible="{Binding IsFullMap}" ItemsSource="{Binding FullMaps}" SelectedItem="{Binding Board, Mode=TwoWay}" MinWidth="120"
                   AutomationProperties.Name="简易模式或完整地图" />
@@ -218,7 +218,7 @@
         <Button Content="放置模板" Click="StartMapTemplatePlacement" IsEnabled="{Binding CanStartMapTemplatePlacement}" />
         <Button Content="取消" Click="CancelMapTemplatePlacement" IsVisible="{Binding IsPlacingMapTemplate}" />
       </StackPanel>
-      <ToggleButton Grid.Column="2" x:Name="HighlightButton" Content="高亮干员" IsCheckedChanged="ToggleHighlight" />
+      <ToggleButton Grid.Column="2" x:Name="HighlightButton" Content="商店高亮" ToolTip.Tip="高亮目标干员、阵容装备和提供这些装备的干员" IsCheckedChanged="ToggleHighlight" />
       <Button Grid.Column="3" IsVisible="{Binding HasMapImage}" Content="地图预览" PointerEntered="PreviewMap">
         <ToolTip.Tip>
           <Border Background="{DynamicResource AssistantTile}" BorderBrush="{DynamicResource AssistantBorder}"
@@ -231,7 +231,11 @@
     </Grid>
 
     <StackPanel Grid.Row="1" Spacing="4">
-      <TextBlock Text="{Binding Notice}" IsVisible="{Binding HasNotice}" Classes="muted" TextWrapping="Wrap" />
+      <WrapPanel>
+        <Button Content="停止跟随回合" IsVisible="{Binding FollowingRounds}" Click="StopRoundFollow" Padding="8,3" Margin="0,0,8,0" />
+        <TextBlock Text="{Binding RoundLabel}" IsVisible="{Binding FollowingRounds}" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <TextBlock Text="{Binding Notice}" IsVisible="{Binding HasNotice}" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </WrapPanel>
       <Border IsVisible="{Binding HasError}" Background="{DynamicResource AssistantTile}"
               CornerRadius="8" Padding="9,5">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
@@ -244,20 +248,20 @@
     <Grid Grid.Row="2" ColumnDefinitions="1.15*,3.55*,1.38*" ColumnSpacing="8">
       <suki:GlassCard IsOpaque="True" Padding="9">
         <Grid RowDefinitions="Auto,Auto,*" RowSpacing="5">
-          <TextBlock Classes="section" Text="盟约" FontSize="18" />
-          <TextBlock Grid.Row="1" Text="{Binding ActiveCount}" Classes="muted" FontSize="13" />
+          <TextBlock Classes="section" Text="盟约" FontSize="{DynamicResource AssistantFont18}" />
+          <TextBlock Grid.Row="1" Text="{Binding ActiveCount}" Classes="muted" FontSize="{DynamicResource AssistantFont13}" />
           <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="4">
-              <TextBlock Text="双击盟约筛选" Classes="muted" FontSize="11" />
-              <TextBlock Text="计算中…" Classes="muted" IsVisible="{Binding ShowUpdating}" FontSize="11" />
-              <TextBlock Text="暂无已上场盟约" Classes="muted" IsVisible="{Binding ShowBondPlaceholder}" FontSize="11" />
-              <TextBlock Text="主盟约" IsVisible="{Binding ShowBondGroups}" Classes="muted" FontSize="13" />
+              <TextBlock Text="双击盟约筛选" Classes="muted" FontSize="{DynamicResource AssistantFont11}" />
+              <TextBlock Text="计算中…" Classes="muted" IsVisible="{Binding ShowUpdating}" FontSize="{DynamicResource AssistantFont11}" />
+              <TextBlock Text="暂无已上场盟约" Classes="muted" IsVisible="{Binding ShowBondPlaceholder}" FontSize="{DynamicResource AssistantFont11}" />
+              <TextBlock Text="主盟约" IsVisible="{Binding ShowBondGroups}" Classes="muted" FontSize="{DynamicResource AssistantFont13}" />
               <ItemsControl ItemsSource="{Binding MainBonds}" ItemTemplate="{StaticResource BondChip}" />
-              <TextBlock Text="副盟约" IsVisible="{Binding ShowBondGroups}" Classes="muted" FontSize="13" />
+              <TextBlock Text="副盟约" IsVisible="{Binding ShowBondGroups}" Classes="muted" FontSize="{DynamicResource AssistantFont13}" />
               <ItemsControl ItemsSource="{Binding SubBonds}" ItemTemplate="{StaticResource BondChip}" />
               <StackPanel Spacing="3" Margin="0,4,0,0" IsVisible="{Binding IsFullMap}">
-                <TextBlock Text="本回合叠层上限" FontWeight="SemiBold" FontSize="13" />
-                <TextBlock Text="{Binding StackSummary}" TextWrapping="Wrap" FontSize="13" />
+                <TextBlock Text="本回合叠层上限" FontWeight="SemiBold" FontSize="{DynamicResource AssistantFont13}" />
+                <TextBlock Text="{Binding StackSummary}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont13}" />
                 <Button Content="效果明细" Click="ViewStackDetails" Padding="5,2" />
               </StackPanel>
             </StackPanel>
@@ -271,8 +275,8 @@
             <TextBlock Classes="section" Text="棋盘" VerticalAlignment="Center" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="6,0"
                         VerticalAlignment="Center" IsEnabled="{Binding HasLineup}">
-              <Button Content="全部精锐" Click="SetAllElite" FontSize="12" Padding="5,2" />
-              <Button Content="全部取消" Click="ClearAllElite" FontSize="12" Padding="5,2"
+              <Button Content="全部精锐" Click="SetAllElite" FontSize="{DynamicResource AssistantFont12}" Padding="5,2" />
+              <Button Content="全部取消" Click="ClearAllElite" FontSize="{DynamicResource AssistantFont12}" Padding="5,2"
                       ToolTip.Tip="取消当前棋盘和备战区的精锐状态" />
             </StackPanel>
             <Button x:Name="JianleiButton" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -283,7 +287,7 @@
                 <Image Source="avares://StrongholdAssistant.Desktop/Assets/Jianlei.png" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="MediumQuality" />
                 <Border Background="#9A4C1A69" CornerRadius="4" HorizontalAlignment="Right"
                         VerticalAlignment="Bottom" Padding="2,0">
-                  <TextBlock Text="{Binding JianleiRounds}" FontSize="10" Foreground="White" FontWeight="Bold" />
+                  <TextBlock Text="{Binding JianleiRounds}" FontSize="{DynamicResource AssistantFont10}" Foreground="White" FontWeight="Bold" />
                 </Border>
               </Grid>
             </Button>
@@ -312,24 +316,24 @@
             <local:DeploymentGuide x:Name="DirectionBoard" IsHitTestVisible="False" />
           </Grid>
           <StackPanel Grid.Row="2" Spacing="2">
-            <TextBlock Text="备战区" FontSize="11" Classes="muted" />
+            <TextBlock Text="备战区" FontSize="{DynamicResource AssistantFont11}" Classes="muted" />
             <ItemsControl ItemsSource="{Binding Bench}" ItemTemplate="{StaticResource BoardTile}" Classes="bench">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="10" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             </ItemsControl>
           </StackPanel>
           <Grid Grid.Row="3">
             <TextBlock Text="{Binding PlacementHint}" IsVisible="{Binding ShowPlacementHint}" Classes="muted"
-                       FontSize="11" Margin="0,5" />
+                       FontSize="{DynamicResource AssistantFont11}" Margin="0,5" />
             <TextBlock Text="{Binding MapTemplateHint}" IsVisible="{Binding IsPlacingMapTemplate}" Classes="muted"
-                       FontSize="11" Margin="0,5" />
+                       FontSize="{DynamicResource AssistantFont11}" Margin="0,5" />
             <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ChoosingFacing}">
-              <TextBlock Text="拖动选择朝向 · 松开确认" VerticalAlignment="Center" FontSize="12" />
+              <TextBlock Text="拖动选择朝向 · 松开确认" VerticalAlignment="Center" FontSize="{DynamicResource AssistantFont12}" />
               <Button Content="取消" Click="CancelFacingClick" Padding="7,2" />
             </StackPanel>
             <WrapPanel IsVisible="{Binding CanEditInspected}">
-              <TextBlock Text="{Binding Inspected.Operator.Name}" FontWeight="SemiBold" FontSize="11" Margin="0,3,4,0" />
+              <TextBlock Text="{Binding Inspected.Operator.Name}" FontWeight="SemiBold" FontSize="{DynamicResource AssistantFont11}" Margin="0,3,4,0" />
               <Button Content="精锐切换" Click="ToggleElite" Padding="5,2" />
-              <TextBlock Text="{Binding Inspected.EquipmentLabel}" IsVisible="{Binding ShowEquipmentNames}" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Inspected.EquipmentLabel}" IsVisible="{Binding ShowEquipmentNames}" Classes="muted" FontSize="{DynamicResource AssistantFont12}" VerticalAlignment="Center" />
               <Button Content="卸下装备" Click="RemoveEquipment" Padding="5,2"
                       IsEnabled="{Binding Inspected.HasEquipment}" />
               <Button Content="移除" Click="RemoveInspected" Padding="5,2" />
@@ -350,15 +354,15 @@
                       IsChecked="{Binding ShowEquipmentNames, Mode=TwoWay}" />
           </Grid>
           <StackPanel Grid.Row="1" Spacing="2">
-            <TextBlock Text="拖至干员或点击装备" Classes="muted" FontSize="11" />
-            <TextBlock Text="{Binding ShopStatus}" Classes="muted" FontSize="11" TextWrapping="Wrap" />
+            <TextBlock Text="拖至干员或点击装备" Classes="muted" FontSize="{DynamicResource AssistantFont11}" />
+            <TextBlock Text="{Binding ShopStatus}" Classes="muted" FontSize="{DynamicResource AssistantFont11}" TextWrapping="Wrap" />
           </StackPanel>
           <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
             <ItemsControl ItemsSource="{Binding EquipmentGroups}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="local:EquipmentGroup">
                   <StackPanel Spacing="3" Margin="0,0,0,7">
-                    <TextBlock Text="{Binding Label}" Classes="muted" FontWeight="SemiBold" FontSize="12" />
+                    <TextBlock Text="{Binding Label}" Classes="muted" FontWeight="SemiBold" FontSize="{DynamicResource AssistantFont12}" />
                     <ItemsControl ItemsSource="{Binding Items}">
                       <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
@@ -370,7 +374,7 @@
                                   AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{Binding Details}">
                             <StackPanel Spacing="2" Margin="2,3">
                               <Image Source="{Binding Icon}" Width="29" Height="29" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="11"
+                              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="{DynamicResource AssistantFont11}"
                                          HorizontalAlignment="Center" IsVisible="{Binding ShowName}" />
                             </StackPanel>
                           </Button>
@@ -407,7 +411,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="local:OperatorTierGroup">
                   <StackPanel Margin="0,0,0,6">
-                    <TextBlock Text="{Binding Label}" Classes="muted" FontSize="11" Margin="0,0,0,3" />
+                    <TextBlock Text="{Binding Label}" Classes="muted" FontSize="{DynamicResource AssistantFont11}" Margin="0,0,0,3" />
                 <ItemsControl ItemsSource="{Binding Items}">
                   <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
@@ -420,17 +424,17 @@
                             <Image Source="{Binding Portrait}" Width="36" Height="36" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <Border Background="{Binding RankColor}" CornerRadius="3" Padding="2,0" Margin="3"
                                     HorizontalAlignment="Left" VerticalAlignment="Top">
-                              <TextBlock Text="{Binding Rank}" Classes="rank" FontSize="10" />
+                              <TextBlock Text="{Binding Rank}" Classes="rank" FontSize="{DynamicResource AssistantFont10}" />
                             </Border>
                             <TextBlock Grid.Row="1" Text="{Binding Name}" IsVisible="{Binding ShowName}"
-                                       FontSize="11" TextTrimming="CharacterEllipsis"
+                                       FontSize="{DynamicResource AssistantFont11}" TextTrimming="CharacterEllipsis"
                                        HorizontalAlignment="Center" Margin="3,0,3,1" />
                           </Grid>
                         </Button>
                         <Button Theme="{StaticResource TileButton}" Classes="favorite" Classes.marked="{Binding Preferred}"
                                 Width="15" Height="15" Margin="0,2,2,0" HorizontalAlignment="Right" VerticalAlignment="Top"
                                 Click="TogglePreferred" ToolTip.Tip="切换偏好干员" AutomationProperties.Name="切换偏好干员">
-                          <TextBlock Text="★" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                          <TextBlock Text="★" FontSize="{DynamicResource AssistantFont11}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
                       </Grid>
                     </DataTemplate>
@@ -455,7 +459,7 @@
       <Grid RowDefinitions="Auto,*" RowSpacing="8">
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock Text="运行日志" Classes="section" VerticalAlignment="Center" />
-          <Button Grid.Column="1" Content="清空" Click="ClearRuntimeLog" FontSize="12" Padding="6,3"
+          <Button Grid.Column="1" Content="清空" Click="ClearRuntimeLog" FontSize="{DynamicResource AssistantFont12}" Padding="6,3"
                   AutomationProperties.Name="清空运行日志" />
         </Grid>
         <ScrollViewer Grid.Row="1" x:Name="LogScroll" HorizontalScrollBarVisibility="Disabled">
@@ -463,8 +467,8 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="local:RuntimeLogEntry">
                 <StackPanel Spacing="2" Margin="0,0,5,10">
-                  <TextBlock Text="{Binding Heading}" Classes="muted" FontSize="11" />
-                  <SelectableTextBlock Text="{Binding Message}" FontSize="12" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Heading}" Classes="muted" FontSize="{DynamicResource AssistantFont11}" />
+                  <SelectableTextBlock Text="{Binding Message}" FontSize="{DynamicResource AssistantFont12}" TextWrapping="Wrap" />
                 </StackPanel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
@@ -474,7 +478,7 @@
     </suki:GlassCard>
     <ToggleButton Grid.ColumnSpan="2" x:Name="LogToggle" Content="运行日志" IsChecked="True"
                   IsCheckedChanged="ToggleLogPanel" HorizontalAlignment="Right" VerticalAlignment="Top"
-                  Margin="0,2,12,0" Padding="9,3" FontSize="12" />
+                  Margin="0,2,12,0" Padding="9,3" FontSize="{DynamicResource AssistantFont12}" />
     <local:JianleiDragGuide x:Name="JianleiGuide" Grid.ColumnSpan="2" ZIndex="100"
                             IsHitTestVisible="False" />
     <local:DragGhostGuide x:Name="DragGhost" Grid.ColumnSpan="2" ZIndex="120"

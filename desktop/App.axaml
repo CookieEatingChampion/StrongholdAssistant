@@ -5,6 +5,18 @@
              RequestedThemeVariant="Default">
   <Application.Resources>
     <ResourceDictionary>
+      <x:Double x:Key="AssistantFont9">11</x:Double>
+      <x:Double x:Key="AssistantFont10">12</x:Double>
+      <x:Double x:Key="AssistantFont11">13</x:Double>
+      <x:Double x:Key="AssistantFont12">14</x:Double>
+      <x:Double x:Key="AssistantFont13">15</x:Double>
+      <x:Double x:Key="AssistantFont14">16</x:Double>
+      <x:Double x:Key="AssistantFont15">17</x:Double>
+      <x:Double x:Key="AssistantFont16">18</x:Double>
+      <x:Double x:Key="AssistantFont17">19</x:Double>
+      <x:Double x:Key="AssistantFont18">20</x:Double>
+      <x:Double x:Key="AssistantFont19">21</x:Double>
+      <x:Double x:Key="AssistantFont20">22</x:Double>
       <FontFamily x:Key="DefaultFontFamily">Microsoft YaHei UI, Microsoft YaHei, Segoe UI</FontFamily>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
@@ -28,5 +40,12 @@
   </Application.Resources>
   <Application.Styles>
     <suki:SukiTheme ThemeColor="Blue" Locale="zh-CN" />
+    <Style Selector="Button"><Setter Property="FontSize" Value="{DynamicResource AssistantFont13}" /></Style>
+    <Style Selector="ComboBox"><Setter Property="FontSize" Value="{DynamicResource AssistantFont13}" /></Style>
+    <Style Selector="TextBox"><Setter Property="FontSize" Value="{DynamicResource AssistantFont13}" /></Style>
+    <Style Selector="CheckBox"><Setter Property="FontSize" Value="{DynamicResource AssistantFont13}" /></Style>
+    <Style Selector="ToggleButton"><Setter Property="FontSize" Value="{DynamicResource AssistantFont13}" /></Style>
+    <Style Selector="TabItem"><Setter Property="FontSize" Value="{DynamicResource AssistantFont13}" /></Style>
+
   </Application.Styles>
 </Application>

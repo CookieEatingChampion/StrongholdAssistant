@@ -110,6 +110,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             FinishDeployment(false);
             CancelMapTemplatePlacement();
             ClearJianleiTarget();
+            StopFollowing();
             Set(ref _board, value);
             if (value.Id != "simple")
                 _lastMap = value.Id;
@@ -384,6 +385,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
 
     public void Clear()
     {
+        StopFollowing();
         FinishDeployment(false);
         CancelMapTemplatePlacement();
         ClearJianleiTarget();
@@ -449,13 +451,15 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     public event Action? TargetOperatorsChanged;
     public string[] HighlightTargets(string scope)
     {
-        var lineup = Slots.Concat(Bench).Select(slot => slot.Operator).OfType<OperatorCard>().ToHashSet();
+        var units = Slots.Concat(Bench).Select(slot => slot.Unit).OfType<Unit>().ToArray();
+        var lineup = units.Select(unit => unit.Operator).ToHashSet();
+        var gear = units.SelectMany(unit => unit.Equips).Select(eq => "equip:" + eq.Name).Distinct();
         return _operators.Where(op => scope switch
         {
             "lineup" => lineup.Contains(op),
             "preferred" => op.Preferred,
             _ => op.Preferred || lineup.Contains(op)
-        }).Select(op => op.Id).ToArray();
+        }).Select(op => op.Id).Concat(gear).ToArray();
     }
     public OperatorCard? FindOperator(string id) => _operators.FirstOrDefault(op => op.Id == id);
 
@@ -470,6 +474,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     public void ApplyOpening(IReadOnlySet<string> bannedIds, string? map)
     {
         FinishDeployment(false);
+        bool bansChanged = _operators.Any(op => op.Banned != bannedIds.Contains(op.Id));
         foreach (var op in _operators)
             op.Banned = bannedIds.Contains(op.Id);
         var removed = 0;
@@ -491,6 +496,11 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
                 Board = choice;
         }
         FilterPool();
+        if (bansChanged && _following is { } card && IsSimple)
+        {
+            _stageIndex = -1;
+            if (ApplyStage(card, false)) return;
+        }
         BoardChanged();
         Notice = bannedIds.Count == 0 ? "" : $"本局禁用 {bannedIds.Count} 名干员" +
             (removed > 0 ? $"，已移除 {removed} 个禁用单位" : "");

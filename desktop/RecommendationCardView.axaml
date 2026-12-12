@@ -12,25 +12,25 @@
           <Grid Width="54" Height="54" HorizontalAlignment="Center">
             <Image Source="{Binding Portrait}" Width="54" Height="54" Stretch="Uniform"
                    RenderOptions.BitmapInterpolationMode="HighQuality" />
-            <TextBlock Text="{Binding PortraitFallback}" FontSize="20" FontWeight="SemiBold"
+            <TextBlock Text="{Binding PortraitFallback}" FontSize="{DynamicResource AssistantFont20}" FontWeight="SemiBold"
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        IsVisible="{Binding !HasPortrait}" />
             <Border Background="#CC202738" CornerRadius="3" HorizontalAlignment="Left" VerticalAlignment="Top"
                     Padding="2,0" IsVisible="{Binding Core}">
-              <TextBlock Text="核" FontSize="10" Foreground="White" />
+              <TextBlock Text="核" FontSize="{DynamicResource AssistantFont10}" Foreground="White" />
             </Border>
             <Border Background="#D9A56C22" CornerRadius="3" HorizontalAlignment="Right" VerticalAlignment="Top"
                     Padding="2,0" IsVisible="{Binding HasElite}">
-              <TextBlock Text="{Binding Elite}" FontSize="9" Foreground="White" />
+              <TextBlock Text="{Binding Elite}" FontSize="{DynamicResource AssistantFont9}" Foreground="White" />
             </Border>
           </Grid>
-          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="11"
+          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="{DynamicResource AssistantFont11}"
                      TextTrimming="CharacterEllipsis" MaxWidth="110" HorizontalAlignment="Center" />
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="3">
-            <TextBlock Text="{Binding Rank}" FontSize="10" />
-            <TextBlock Text="{Binding Skill}" FontSize="10" IsVisible="{Binding HasSkill}" />
+            <TextBlock Text="{Binding Rank}" FontSize="{DynamicResource AssistantFont10}" />
+            <TextBlock Text="{Binding Skill}" FontSize="{DynamicResource AssistantFont10}" IsVisible="{Binding HasSkill}" />
           </StackPanel>
-          <TextBlock Text="{Binding Equipment}" FontSize="9" TextTrimming="CharacterEllipsis"
+          <TextBlock Text="{Binding Equipment}" FontSize="{DynamicResource AssistantFont9}" TextTrimming="CharacterEllipsis"
                      MaxWidth="110" IsVisible="{Binding HasEquipment}" HorizontalAlignment="Center" />
         </StackPanel>
       </Border>
@@ -39,14 +39,14 @@
                 <Border Background="{DynamicResource AssistantTile}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
                   <StackPanel Spacing="6">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                      <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
-                      <TextBlock Grid.Column="1" Text="{Binding Source}" VerticalAlignment="Top" FontSize="11" />
+                      <TextBlock Text="{Binding Title}" FontSize="{DynamicResource AssistantFont15}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <Button Grid.Column="1" Content="一键导入" Click="ImportLineup" VerticalAlignment="Top" Padding="10,5" ToolTip.Tip="{Binding Source}" />
                     </Grid>
-                    <TextBlock Text="{Binding ClusterLabel}" FontSize="11" FontWeight="SemiBold"
+                    <TextBlock Text="{Binding ClusterLabel}" FontSize="{DynamicResource AssistantFont11}" FontWeight="SemiBold"
                                IsVisible="{Binding HasClusterLabel}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Metadata}" FontSize="11" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding BondsLabel}" TextWrapping="Wrap" FontSize="12" />
-                    <TextBlock Text="{Binding OperatorsLabel}" TextWrapping="Wrap" FontSize="12" />
+                    <TextBlock Text="{Binding Metadata}" FontSize="{DynamicResource AssistantFont11}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding BondsLabel}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont12}" />
+                    <TextBlock Text="{Binding OperatorsLabel}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont12}" />
                     <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" MaxHeight="72" />
                     <Button Content="{Binding StageButtonLabel}" Click="ToggleStages" HorizontalAlignment="Left" />
                     <ItemsControl ItemsSource="{Binding ActiveStages}">
@@ -57,15 +57,15 @@
                             <StackPanel Spacing="7">
                               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Grid.Column="1" Text="{Binding RoundLabel}" FontSize="11" />
+                                <TextBlock Grid.Column="1" Text="{Binding RoundLabel}" FontSize="{DynamicResource AssistantFont11}" />
                               </Grid>
-                              <TextBlock Text="阶段干员 · 五列简易排列，非精确站位" FontSize="10" />
+                              <TextBlock Text="阶段干员 · 五列简易排列，非精确站位" FontSize="{DynamicResource AssistantFont10}" />
                               <ItemsControl ItemsSource="{Binding Units}" ItemTemplate="{StaticResource StageUnit}">
                                 <ItemsControl.ItemsPanel>
                                   <ItemsPanelTemplate><UniformGrid Columns="5" /></ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
                               </ItemsControl>
-                              <TextBlock Text="整备区 / 备选" FontSize="11" FontWeight="SemiBold"
+                              <TextBlock Text="整备区 / 备选" FontSize="{DynamicResource AssistantFont11}" FontWeight="SemiBold"
                                          IsVisible="{Binding HasBench}" />
                               <ItemsControl ItemsSource="{Binding Bench}" ItemTemplate="{StaticResource StageUnit}"
                                             IsVisible="{Binding HasBench}">
@@ -74,7 +74,7 @@
                                 </ItemsControl.ItemsPanel>
                               </ItemsControl>
                               <TextBlock Text="{Binding Note}" TextWrapping="Wrap" IsVisible="{Binding HasNote}" />
-                              <TextBlock Text="{Binding GearNote}" TextWrapping="Wrap" FontSize="11"
+                              <TextBlock Text="{Binding GearNote}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"
                                          IsVisible="{Binding HasGearNote}" />
                             </StackPanel>
                           </Border>

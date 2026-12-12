@@ -14,6 +14,7 @@ internal sealed class CaptureWorker : IDisposable
 
     public event Action<string>? StatusChanged;
     public event Action<string>? ShopRecognized;
+    public event Action<int>? RoundChanged;
     public event Action<string>? Stopped;
 
     public Task<CaptureSize> CaptureAsync(string device, string output) =>
@@ -127,6 +128,11 @@ internal sealed class CaptureWorker : IDisposable
             return;
         }
 
+        if (response.TryGetProperty("round", out var round) && round.TryGetInt32(out var number))
+        {
+            RoundChanged?.Invoke(number);
+            return;
+        }
         if (response.TryGetProperty("fatal", out var fatal))
         {
             Abort(worker, $"{fatal.GetString()}，正在重置截图服务");

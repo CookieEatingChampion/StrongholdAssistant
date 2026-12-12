@@ -15,26 +15,31 @@
             </Border>
           </ToolTip.Tip>
         </Button>
-        <TextBlock Text="设备选择" FontSize="17" FontWeight="SemiBold" />
+        <TextBlock Text="设备选择" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <WrapPanel>
           <ComboBox ItemsSource="{Binding Devices}" SelectedItem="{Binding Selected, Mode=TwoWay}"
                     MinWidth="170" Margin="0,0,6,5" />
           <Button Content="截图测试" Click="TestCapture" IsEnabled="{Binding !Busy}" Margin="0,0,6,5" />
         </WrapPanel>
         <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
-        <TextBlock Text="界面字体" FontSize="17" FontWeight="SemiBold" />
+        <TextBlock Text="界面字体" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
+        <WrapPanel>
         <ComboBox ItemsSource="{Binding Fonts}" SelectedItem="{Binding SelectedFont, Mode=TwoWay}"
                   AutomationProperties.Name="界面字体" MinWidth="170" HorizontalAlignment="Left" />
-        <TextBlock Text="高亮范围" FontSize="17" FontWeight="SemiBold" />
+        <TextBlock Text="字号" VerticalAlignment="Center" Margin="12,0,6,0" />
+        <ComboBox ItemsSource="{Binding FontSizes}" SelectedItem="{Binding SelectedSize, Mode=TwoWay}"
+                  MinWidth="90" AutomationProperties.Name="字号" />
+        </WrapPanel>
+        <TextBlock Text="高亮范围" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <ComboBox ItemsSource="{Binding HighlightScopes}" SelectedItem="{Binding SelectedHighlightScope, Mode=TwoWay}"
                   AutomationProperties.Name="高亮范围" MinWidth="210" HorizontalAlignment="Left" />
-        <TextBlock Text="偏好管理" FontSize="17" FontWeight="SemiBold" />
+        <TextBlock Text="偏好管理" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <WrapPanel>
           <Button Content="管理偏好干员" Click="ManagePreferences" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />
           <TextBlock Text="{Binding PreferenceSummary}" VerticalAlignment="Center" />
         </WrapPanel>
         <CheckBox Content="最小化到托盘" IsChecked="{Binding TrayEnabled, Mode=TwoWay}" />
-        <TextBlock Text="应用更新" FontSize="17" FontWeight="SemiBold" />
+        <TextBlock Text="应用更新" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <TextBlock Text="{Binding VersionLabel}" />
         <WrapPanel>
           <Button Content="检查更新" Click="CheckUpdate" IsEnabled="{Binding !CheckingUpdate}" Margin="0,0,6,0" />

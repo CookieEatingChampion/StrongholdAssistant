@@ -62,6 +62,22 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         }
     }
 
+    public int[] FontSizes { get; } = [13, 14, 15, 16, 17, 18];
+    private int _selectedSize = 15;
+    public int SelectedSize
+    {
+        get => _selectedSize;
+        set
+        {
+            if (!FontSizes.Contains(value)) return;
+            _selectedSize = value;
+            if (Application.Current is { } app)
+                for (int size = 9; size <= 20; size++)
+                    app.Resources[$"AssistantFont{size}"] = (double)(size + value - 13);
+            Changed(nameof(SelectedSize));
+        }
+    }
+
     public NamedChoice SelectedFont
     {
         get => _selectedFont;
@@ -192,6 +208,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             Selected = Devices.FirstOrDefault(item => item.Id == data.Device) ?? Devices[0];
             Configured = data.Configured;
             TrayEnabled = data.Tray;
+            SelectedSize = data.FontSize;
             SelectedFont = Fonts.FirstOrDefault(item => item.Id == data.Font) ?? Fonts[0];
             SelectedHighlightScope = HighlightScopes.FirstOrDefault(item => item.Id == data.HighlightScope) ?? HighlightScopes[2];
         }
@@ -214,9 +231,10 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             await GameBridge.RunAsync<CaptureSettings>(new
             {
                 action = "settings", device = Selected.Id, tray = TrayEnabled, font = SelectedFont.Id,
-                highlightScope = SelectedHighlightScope.Id
+                highlightScope = SelectedHighlightScope.Id, fontSize = SelectedSize
             });
             Configured = true;
+            HighlightSettingsChanged?.Invoke();
             Status = "设置已保存";
         }
         catch (Exception error) { Status = error.Message; }

@@ -8,6 +8,12 @@ public sealed partial class RecommendationCardView : UserControl
 {
     public RecommendationCardView() => InitializeComponent();
 
+    private void ImportLineup(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is RecommendationCard card && TopLevel.GetTopLevel(this) is MainWindow window)
+            window.ImportLineup(card);
+    }
+
     private void ToggleStages(object? sender, RoutedEventArgs e)
     {
         if (DataContext is RecommendationCard card)

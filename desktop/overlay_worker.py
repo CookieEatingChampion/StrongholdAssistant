@@ -12,6 +12,7 @@ from runtime_services import handle_runtime
 from weishu_app.infrastructure.capture_devices import CAPTURE_SESSION, CaptureDevice
 from weishu_app.infrastructure.maa_runtime import prepare_maa
 from weishu_app.presentation.shop_highlight import ShopHighlight
+from weishu_app.infrastructure.shop_cards import RoundTracker, read_round, equipment_sources
 
 
 def main(game) -> None:
@@ -24,6 +25,7 @@ def main(game) -> None:
     owner = QWidget()
 
     class Channel(QObject):
+        round_read = Signal(object, object)
         message = Signal(str)
         reply = Signal(object)
         closed = Signal()
@@ -34,8 +36,17 @@ def main(game) -> None:
             self.targets: frozenset[str] = frozenset()
             self.captures = QThreadPool(self)
             self.captures.setMaxThreadCount(1)
-            self.overlay = ShopHighlight(owner, lambda: self.device, lambda: self.targets,
-                                         {op.charId: op.name for op in game.operators.values()})
+            names = {op.charId: op.name for op in game.operators.values()}
+            names.update({"equip:" + e.name: e.name for e in game.equips})
+            self.sources = equipment_sources(game)
+            self.overlay = ShopHighlight(owner, lambda: self.device, lambda: self.targets, names)
+            self.rounds = RoundTracker()
+            self.round_busy = False
+            self.latest_frame = None
+            self.round_timer = QTimer(self, interval=600)
+            self.round_timer.timeout.connect(self.poll_round)
+            self.round_read.connect(self.accept_round)
+            self.overlay.frame_ready.connect(self.remember_frame)
             self.overlay.status_changed.connect(self.report)
             self.overlay.shop_recognized.connect(
                 lambda text: self.report({"event": "shop_recognized", "text": text}))
@@ -45,6 +56,40 @@ def main(game) -> None:
             self.reply.connect(self.report)
             self.closed.connect(self.stop)
 
+        def remember_frame(self, frame):
+            self.latest_frame = frame
+
+        def poll_round(self):
+            if self.round_busy or self.captures.activeThreadCount():
+                return
+            device = self.device
+            frame, self.latest_frame = self.latest_frame, None
+            if not self.overlay.game_in_foreground():
+                return
+            if self.overlay.running and self.targets and frame is None:
+                return
+            self.round_busy = True
+
+            def scan():
+                number = None
+                try:
+                    image = frame if frame is not None else CAPTURE_SESSION.capture(device)
+                    number = read_round(image)
+                except (RuntimeError, OSError):
+                    pass
+                finally:
+                    self.round_read.emit(device, number)
+
+            self.captures.start(scan)
+
+        def accept_round(self, device, number):
+            self.round_busy = False
+            previous = self.rounds.current
+            if self.device == device and (current := self.rounds.observe(number)):
+                self.report({"round": current})
+                if previous:
+                    self.overlay.shop_event("回合")
+
         def report(self, message) -> None:
             sys.stdout.buffer.write(json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n")
             sys.stdout.buffer.flush()
@@ -52,6 +97,9 @@ def main(game) -> None:
         @Slot(str)
         def receive(self, line: str) -> None:
             request = json.loads(line)
+            if request.get("action") == "warmup" and request.get("connect"):
+                self.device = CaptureDevice(request["device"])
+                self.round_timer.start()
             if request.get("action") in ("capture", "recognize", "warmup"):
                 self.captures.start(lambda: self.capture(request))
                 return
@@ -59,10 +107,20 @@ def main(game) -> None:
             device = CaptureDevice(request["device"])
             changed = device != self.device
             self.device = device
-            self.targets = frozenset(request["targets"])
+            if changed:
+                self.latest_frame = None
+                self.rounds = RoundTracker()
+            if not self.round_timer.isActive():
+                self.round_timer.start()
+            targets = set(request["targets"])
+            for key in request["targets"]:
+                targets.update(self.sources.get(key, ()))
+            self.targets = frozenset(targets)
             if request.get("enabled", True):
                 if changed or not self.overlay.running:
                     self.overlay.set_running(True)
+                else:
+                    self.overlay.targets_changed()
             elif self.overlay.running:
                 self.overlay.set_running(False)
 
@@ -98,6 +156,7 @@ def main(game) -> None:
 
         @Slot()
         def stop(self) -> None:
+            self.round_timer.stop()
             if self.overlay.running:
                 self.overlay.set_running(False)
             if self.overlay.background_active() or self.captures.activeThreadCount():

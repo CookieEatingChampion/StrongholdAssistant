@@ -9,8 +9,8 @@
       <StackPanel Spacing="8">
         <Grid ColumnDefinitions="*" ColumnSpacing="8">
           <StackPanel>
-            <TextBlock Text="阵容推荐" FontSize="18" FontWeight="SemiBold" />
-            <TextBlock Text="本地阵容与 PRTS 阵容广场 · 按当前禁用盟约筛选" FontSize="11" />
+            <TextBlock Text="阵容推荐" FontSize="{DynamicResource AssistantFont18}" FontWeight="SemiBold" />
+            <TextBlock Text="本地阵容与 PRTS 阵容广场 · 按当前禁用盟约筛选" FontSize="{DynamicResource AssistantFont11}" />
           </StackPanel>
         </Grid>
         <WrapPanel>
@@ -19,9 +19,9 @@
           <ComboBox x:Name="BondFilter" Width="155" SelectionChanged="SelectionChanged" Margin="0,0,6,4" />
           <ComboBox x:Name="SortFilter" Width="155" SelectionChanged="SelectionChanged" Margin="0,0,6,4" />
         </WrapPanel>
-        <TextBlock Text="{Binding OpeningSummary}" TextWrapping="Wrap" FontSize="11" />
-        <TextBlock Text="禁用盟约参与筛选；Boss、特训和地图供对照，暂无可靠的适配标签。" FontSize="10" TextWrapping="Wrap" />
-        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="11" />
+        <TextBlock Text="{Binding OpeningSummary}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}" />
+        <TextBlock Text="禁用盟约参与筛选；Boss、特训和地图供对照，暂无可靠的适配标签。" FontSize="{DynamicResource AssistantFont10}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}" />
       </StackPanel>
     </suki:GlassCard>
     <suki:GlassCard Grid.Row="1" Padding="10" IsOpaque="True">

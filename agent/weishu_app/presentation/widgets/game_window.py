@@ -22,6 +22,8 @@ class GameWindow:
         self.kernel = ctypes.WinDLL("kernel32")
         self._enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
         self.api.GetForegroundWindow.restype = wintypes.HWND
+        self.api.GetAsyncKeyState.restype = ctypes.c_short
+        self.api.GetCursorPos.argtypes = (ctypes.POINTER(wintypes.POINT),)
         self.api.IsWindowVisible.argtypes = (wintypes.HWND,)
         self.api.IsIconic.argtypes = (wintypes.HWND,)
         self.api.EnumChildWindows.argtypes = (wintypes.HWND, self._enum_proc, wintypes.LPARAM)
@@ -76,6 +78,17 @@ class GameWindow:
         branded = any(word in title_part for word in emulator
                       for title_part in (executable, name, window_class.value.casefold()))
         return hwnd if (game or branded) and not unity else None
+
+    def shop_pointer(self, hwnd: int, bounds: QRect) -> tuple[bool, int, int] | None:
+        """仅在已对齐的游戏前台窗口采样左键，使用客户区物理像素。"""
+        if not self.api or self.api.GetForegroundWindow() != hwnd or bounds.isEmpty():
+            return None
+        down = bool(self.api.GetAsyncKeyState(1) & 0x8000)
+        point = wintypes.POINT()
+        if not self.api.GetCursorPos(ctypes.byref(point)):
+            return None
+        scale = 720 / bounds.height()
+        return down, round((point.x - bounds.x()) * scale), round((point.y - bounds.y()) * scale)
 
     def render_windows(self, hwnd: int) -> list[int]:
         """优先尝试模拟器渲染子窗口，再试整个客户区。"""

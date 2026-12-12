@@ -2,7 +2,7 @@
 from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 
-from weishu_app.infrastructure.shop_cards import ShopSlotTracker, _match_name, detect_shop_cards, is_battle_frame
+from weishu_app.infrastructure.shop_cards import RoundTracker, equipment_sources, ShopSlotTracker, _match_name, detect_shop_cards, is_battle_frame
 from weishu_app.presentation.widgets.game_window import locate_frame
 
 
@@ -70,7 +70,6 @@ def test_slot_tracking() -> None:
     tracker = ShopSlotTracker()
     first = paint_names({612: 0, 774: 1, 936: 2})
     cards = detect_shop_cards(first)
-    assert tracker.observe(first, cards) == [] and tracker.waiting
     changed = tracker.observe(first, cards)
     assert [left(card) for card in changed] == [612, 774, 936]
     tracker.complete(changed, [(card, str(left(card))) for card in changed])
@@ -82,45 +81,156 @@ def test_slot_tracking() -> None:
 
     purchased = [card for card in cards if left(card) != 774]
     assert tracker.observe(first, purchased) == []
+    # 漏掉徽标但名称仍在，不能当成购买。
+    assert [operator for _, operator in tracker.recognized] == ["612", "774", "936"]
+    empty = first.copy()
+    painter = QPainter(empty)
+    painter.fillRect(774, 505, 156, 210, "#201f20")
+    painter.end()
+    assert tracker.observe(empty, purchased, purchases=(774,)) == []
     assert [operator for _, operator in tracker.recognized] == ["612", "936"]
+    tracker = ShopSlotTracker()
+    tracker.observe(first, cards)
+    tracker.complete(cards, [(card, str(left(card))) for card in cards])
 
     refreshed = paint_names({612: 1, 774: 2, 936: 2})
     cards = detect_shop_cards(refreshed)
-    assert tracker.observe(refreshed, cards) == []
-    assert [operator for _, operator in tracker.recognized] == ["612", "936"]
     changed = tracker.observe(refreshed, cards)
-    assert [left(card) for card in changed] == [774]
-    tracker.complete(changed, [])
+    assert [operator for _, operator in tracker.recognized] == ["612", "774", "936"]
+    assert changed == []
     changed = tracker.observe(refreshed, cards)
     assert [left(card) for card in changed] == [612, 774]
     tracker.complete(changed, [(changed[0], "new")])
-    retry = tracker.observe(refreshed, cards)
-    assert retry == []
-    assert tracker.observe(refreshed, cards) == [] and not tracker.waiting
+    from unittest.mock import patch
+    from time import monotonic
+    now = monotonic()
+    with patch("weishu_app.infrastructure.shop_cards.monotonic", return_value=now + .15):
+        retry = tracker.observe(refreshed, cards)
+        assert [left(card) for card in retry] == [774]
+        tracker.complete(retry, [])
+        assert tracker.fingerprint is not None and tracker.fingerprint[1][1] is None
+        assert tracker.pending_cards == []
+    with patch("weishu_app.infrastructure.shop_cards.monotonic", return_value=now + .5):
+        assert tracker.next_read() is retry[0]
+        tracker.complete(retry, [(retry[0], "recovered")])
+        assert tracker.fingerprint[1][1] == "recovered"
+    with patch("weishu_app.infrastructure.shop_cards.monotonic", return_value=now + 2):
+        assert tracker.next_read() is None
+        # 刷新但内容相同（例如余额不足）时，复核期间保留已确认身份。
+        before = tracker.fingerprint
+        updated = tracker.observe(refreshed, detect_shop_cards(refreshed), refresh=True)
+        assert len(updated) == len(tracker.recognized) == 3
+        tracker.complete(updated, [(card, key) for card, (_, key) in zip(updated, before)])
+        assert tracker.fingerprint == before
 
     assert tracker.observe(refreshed, []) == [] and not tracker.recognized
-    assert tracker.observe(refreshed, cards) == [] and tracker.waiting
+    assert tracker.observe(refreshed, cards) and tracker.waiting
 
     # 名称栏持续受到流光影响，若 OCR 仍是同一干员，就保留旧名称外观。
     tracker = ShopSlotTracker()
-    assert tracker.observe(first, detect_shop_cards(first)) == []
     changed = tracker.observe(first, detect_shop_cards(first))
     tracker.complete(changed, [(card, str(left(card))) for card in changed])
     shine = first.copy()
     painter = QPainter(shine)
     painter.fillRect(650, 663, 12, 23, "#d5eaff")
     painter.end()
-    for _ in range(2):
-        assert tracker.observe(shine, detect_shop_cards(shine)) == []
-        assert [operator for _, operator in tracker.recognized] == ["612", "774", "936"]
+    original = tracker.fingerprint
+    assert tracker.observe(shine, detect_shop_cards(shine)) == []
+    assert tracker.fingerprint is None and len(tracker.recognized) == 3
     changed = tracker.observe(shine, detect_shop_cards(shine))
-    assert [left(card) for card in changed] == [612]
+    assert [left(card) for card in changed] == [612] and len(tracker.recognized) == 3
     tracker.complete(changed, [(card, str(left(card))) for card in changed])
     assert tracker.observe(first, detect_shop_cards(first)) == []
+    assert tracker.fingerprint == original
+    for _ in range(12):
+        tracker.observe(first, purchased)
+        assert tracker.fingerprint == original and len(tracker.recognized) == 3
+    assert tracker.observe(first, detect_shop_cards(first)) == []
+    assert tracker.fingerprint == original
     assert [operator for _, operator in tracker.recognized] == ["612", "774", "936"]
 
 
+    # ADB 刷新后可能先返回若干旧画面。即使只看出一个槽位变化，也不能拼接两轮名单。
+    from types import SimpleNamespace
+    import logging
+    from weishu_app.presentation.shop_highlight import ShopHighlight
+    state = SimpleNamespace(_slots=tracker, _refresh_deadline=12., _refresh_changes=set(),
+                            _log=logging.getLogger("test"), _purchases=set(), _verify_at=0.)
+    accept = ShopHighlight._accept_shop_frame
+    for stamp in (10.3, 10.6, 11.0):
+        assert not accept(state, first, detect_shop_cards(first), stamp)
+    partial = paint_names({612: 1, 774: 1, 936: 2})
+    assert not accept(state, partial, detect_shop_cards(partial), 11.2)
+    assert accept(state, partial, detect_shop_cards(partial), 11.4)
+    reread = state._slots.observe(partial, detect_shop_cards(partial))
+    assert len(reread) == 3 and not state._slots.recognized
+    state._slots.complete(cards, [(card, "stale") for card in cards])
+    assert not state._slots.recognized
+    state._slots.complete(reread, list(zip(reread, ["慕斯", "褐果", "镜匠"])))
+    assert [key for _, key in state._slots.recognized] == ["慕斯", "褐果", "镜匠"]
+    state._refresh_deadline = 14.
+    assert accept(state, partial, detect_shop_cards(partial), 14.1)
+    assert len(state._slots.observe(partial, detect_shop_cards(partial))) == 3
+
+    # 真正的整排刷新立即撤掉不同名的旧框，保留同名，旧任务不能覆盖新结果。
+    fresh_cards = detect_shop_cards(refreshed)
+    ready = tracker.observe(refreshed, fresh_cards, refresh=True)
+    assert [left(card) for card in ready] == [612, 774, 936]
+    assert [key for _, key in tracker.recognized] == ["936"]
+    tracker.complete(ready, [(card, "new" + str(left(card))) for card in ready])
+    assert [key for _, key in tracker.recognized] == ["new612", "new774", "new936"]
+
+    # 上轮异步结果迟到，不能写入已经刷新的同一槽位。
+    tracker = ShopSlotTracker()
+    old = tracker.observe(first, detect_shop_cards(first))
+    tracker.observe(refreshed, cards)
+    tracker.observe(refreshed, cards)
+    tracker.complete(old, [(card, "old") for card in old])
+    assert [left(card) for card, _ in tracker.recognized] == [936]
+    assert [left(card) for card in tracker.pending_cards] == [612, 774]
+
+
+def test_round_and_equipment():
+    from weishu_app.infrastructure.game_catalog import Game
+
+    tracker = RoundTracker()
+    samples = [4, 4, 4, None, 4, 5, 4, 5, 5, 5, 4, 4, 1, 1, 1, 2, 2]
+    assert [n for sample in samples if (n := tracker.observe(sample))] == [4, 5, 1, 2]
+    game = Game()
+    providers = equipment_sources(game)
+    names = {op.charId: op.name for op in game.operators.values()}
+    for item, expected in [("谢拉格不融冰", "耶拉"), ("精准狙击镜", "承曦格雷伊"),
+                           ("灵巧涡轮手套", "承曦格雷伊"), ("随身身份牌", "承曦格雷伊")]:
+        assert expected in {names[key] for key in providers["equip:" + item]}
+    frame = sample_shop()
+    slots = ShopSlotTracker(include_equipment=True)
+    slots.observe(frame, detect_shop_cards(frame))
+    slots.observe(frame, detect_shop_cards(frame))
+    assert any(card.kind == "equipment" for card in slots.pending_cards)
+
+
+def test_shop_events():
+    from weishu_app.presentation.shop_highlight import shop_action
+
+    positions = [450, 612, 774, 936]
+    assert shop_action(1190, 460, 1280, positions) == ("刷新", 0)
+    assert shop_action(1180, 670, 1280, positions) == ("展开/收起", 0)
+    assert shop_action(388, 660, 1280, positions) == ("升级", 0)
+    assert shop_action(221, 612, 1280, [288, *positions]) == ("升级", 0)
+    assert shop_action(482, 568, 1280, positions) == ("购买", 450)
+    assert shop_action(800, 580, 1280, positions) == ("购买", 774)
+    assert shop_action(1048, 460, 1280, positions) is None
+    assert shop_action(970, 400, 1280, positions) is None
+    frame = sample_shop()
+    painter = QPainter(frame)
+    painter.fillRect(774, 694, 156, 19, "#777777")
+    painter.end()
+    assert len(detect_shop_cards(frame)) == 4
+
+
 def main() -> None:
+    test_shop_events()
+    test_round_and_equipment()
     test_slot_tracking()
     catalog = {"杰克": "jack", "青枳": "qing", "炎": "other"}
     assert _match_name([{"text": "傑克", "score": .9}], catalog) == "jack"

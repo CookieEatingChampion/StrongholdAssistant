@@ -71,6 +71,7 @@ public sealed partial class MainWindow
 
     private bool ShowInPanel(string source, string message)
     {
+        if (source == "回合识别") return true;
         if (source == "商店高亮")
             return message.StartsWith("商店已识别", StringComparison.Ordinal) ||
                    message.StartsWith("高亮截图失败", StringComparison.Ordinal) ||
