@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QWidget
 
 from ..domain.text import normalize
 from ..infrastructure import capture_devices
-from ..infrastructure.shop_cards import ShopCard, ShopSlotTracker, detect_shop_cards, identify_shop_operators, is_battle_frame
+from ..infrastructure.shop_cards import ShopCard, ShopSlotTracker, locate_shop, identify_shop_operators, is_battle_frame
 from .widgets.game_window import GameWindow, locate_frame
 
 
@@ -19,6 +19,7 @@ class CardCanvas(QWidget):
     def __init__(self, parent=None, flags=Qt.Widget) -> None:
         super().__init__(parent, flags)
         self.cards: list[ShopCard] = []
+        self.shop_scale = 1.
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -30,8 +31,10 @@ class CardCanvas(QWidget):
         painter.setBrush(Qt.NoBrush)
         for card in self.cards:
             box = card.box
-            rect = QRectF(box.x() * self.width(), box.y() * self.height(),
-                          box.width() * self.width(), box.height() * self.height())
+            scale = self.shop_scale
+            rect = QRectF((1 - scale + scale * box.x()) * self.width(),
+                          (1 - scale + scale * box.y()) * self.height(),
+                          scale * box.width() * self.width(), scale * box.height() * self.height())
             painter.drawRoundedRect(rect.adjusted(2, 2, -2, -2), 3, 3)
 
 
@@ -84,6 +87,7 @@ class ShopHighlight(QObject):
         self._native = GameWindow()
         self._target = None
         self._result = None
+        self._shop_image = None
         self._status = ""
         self._last_attempt = (None, 0.0)
         self._last_phase_check = 0.0
@@ -118,6 +122,8 @@ class ShopHighlight(QObject):
 
     def set_running(self, enabled: bool) -> None:
         self.running = enabled
+        self.overlay.shop_scale = 1.
+        self._shop_image = None
         self._pressed = None
         self._down = False
         self._burst_until = self._verify_at = self._publish_after = 0.
@@ -165,7 +171,10 @@ class ShopHighlight(QObject):
             return
         self._down = down
         positions = self._slots.positions if self._result is not None or self._refresh_deadline else []
-        action = shop_action(x, y, round(bounds.width() * 720 / bounds.height()), positions)
+        width = round(bounds.width() * 720 / bounds.height())
+        scale = self.overlay.shop_scale
+        action = shop_action(round(width - (width - x) / scale), round(720 - (720 - y) / scale),
+                             width, positions)
         if self._result is None and not self._refresh_deadline and action != ("展开/收起", 0):
             action = None
         if down:
@@ -250,11 +259,11 @@ class ShopHighlight(QObject):
                 frame = capture_devices.CAPTURE_SESSION.capture(device, log_reuse=first)
                 if frame.isNull():
                     raise RuntimeError("设备返回空画面")
-                cards = detect_shop_cards(frame)
+                shop, cards, scale = locate_shop(frame, pc=device == capture_devices.CaptureDevice.PC)
             except Exception as exc:
                 self._finished.emit(request, None, str(exc))
                 return
-            self._finished.emit(request, (device, frame, cards), "")
+            self._finished.emit(request, (device, frame, shop, cards, scale), "")
 
         self._pool.start(read)
 
@@ -304,10 +313,15 @@ class ShopHighlight(QObject):
                 self._set_status("等待游戏画面切到前台" if "前台" in error or "不是明日方舟" in error
                                  else f"高亮截图失败：{error}")
             return
-        device, frame, cards = result
+        device, frame, shop, cards, scale = result
         self.frame_ready.emit(frame)
         now = monotonic()
-        if cards and not self._accept_shop_frame(frame, cards, now):
+        if cards and scale != self.overlay.shop_scale:
+            self._log.info("商店布局 %d × %d，界面比例 %.0f%%，检测到 %d 个槽位",
+                           frame.width(), frame.height(), scale * 100, len(cards))
+            self.overlay.shop_scale = scale
+            self._slots = ShopSlotTracker(include_equipment=self._slots.include_equipment)
+        if cards and not self._accept_shop_frame(shop, cards, now):
             self._refresh.setInterval(55)
             return
         force = bool(cards and self._verify_at and now >= self._verify_at)
@@ -315,7 +329,8 @@ class ShopHighlight(QObject):
             self._verify_at = 0.
         # 收起时只隐藏覆盖层，重新展开后复用仍然匹配的卡位。
         if cards:
-            self._slots.observe(frame, cards, refresh=force, purchases=tuple(self._purchases))
+            self._shop_image = shop
+            self._slots.observe(shop, cards, refresh=force, purchases=tuple(self._purchases))
         if now >= self._burst_until:
             self._purchases.clear()
         # 操作或变化待确认时短时快速采样，静止时只做低频兜底。
@@ -362,7 +377,7 @@ class ShopHighlight(QObject):
         if not self._reading and not self._verify_at:
             card = self._slots.next_read()
             if card is not None:
-                self._read(self._result[1], card)
+                self._read(self._shop_image, card)
 
     def _report_shop(self, fingerprint: tuple) -> None:
         previous = dict(self._reported_shop or ())

@@ -153,10 +153,31 @@ def detect_shop_cards(image: QImage) -> list[ShopCard]:
         # 流光覆盖底边时，使用同排格距、名称底板、阶数条及徽标，不依赖底边。
         tag = accents[top + 3:top + 22, left + 8:left + 51].mean()
         badge = badge_color[y:y + 25, left + 7:left + 33].mean()
-        if label.mean() >= .60 and tag >= .25 and badge > .18:
+        # PC 光标可能遮住整个阶数条，强徽标和底边共同验证该格。
+        rail = accents[y + 34:y + 44, left + 10:left + 112].mean()
+        if label.mean() >= .60 and badge > .18 and (tag >= .25 or (rail >= .55 and badge >= .45)):
             found.append((left, top, "operator"))
     return [ShopCard(kind, QRectF(left / width, (top + 500) / 720, 156 / width, 203 / 720))
             for left, _, kind in sorted(found)]
+
+
+def locate_shop(image: QImage, *, pc: bool) -> tuple[QImage, list[ShopCard], float]:
+    """PC 有紧凑和标准两种布局。商店锚定右下角，按实际格距选择。"""
+    frame = _shop_frame(image)
+    if not pc or frame.isNull():
+        return frame, detect_shop_cards(frame), 1.
+    width = frame.width()
+    compact = frame.copy(width - round(width * .9), 72, round(width * .9), 648)
+    compact = compact.scaled(width, 720, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    layouts = [(compact, detect_shop_cards(compact), .9), (frame, detect_shop_cards(frame), 1.)]
+
+    def rank(layout):
+        _, cards, scale = layout
+        aligned = sum(abs((width - card.box.x() * width - 344 + 81) % 162 - 81) <= 6
+                      for card in cards)
+        return aligned, len(cards), scale
+
+    return max(layouts, key=rank)
 
 
 def _match_name(lines: list[dict], catalog: dict[str, str]) -> str | None:
@@ -175,7 +196,14 @@ def read_round(image: QImage) -> int | None:
     """回合数字位于顶部青色标签，横坐标相对游戏中心。"""
     if image.isNull() or image.width() < image.height():
         return None
-    scale = image.height() / 720
+    for factor in (1., .9):
+        number = _read_round_badge(image, image.height() / 720 * factor)
+        if number is not None:
+            return number
+    return None
+
+
+def _read_round_badge(image: QImage, scale: float) -> int | None:
     badge = image.copy(round(image.width() / 2 - 156 * scale), round(19 * scale),
                        round(32 * scale), round(25 * scale)).scaled(32, 25, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
     red, green, blue = _load_rgb(badge).transpose(2, 0, 1)

@@ -228,7 +228,31 @@ def test_shop_events():
     assert len(detect_shop_cards(frame)) == 4
 
 
+def test_pc_layout():
+    from weishu_app.infrastructure.shop_cards import locate_shop
+
+    normal = sample_shop()
+    compact = QImage(1280, 720, QImage.Format_RGB888)
+    compact.fill("#131313")
+    painter = QPainter(compact)
+    painter.drawImage(128, 72, normal.scaled(1152, 648, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
+    painter.end()
+    for height in (720, 900, 1080):
+        for scene, expected in ((normal, 1.), (compact, .9)):
+            image = scene.scaledToHeight(height, Qt.SmoothTransformation)
+            shop, cards, scale = locate_shop(image, pc=True)
+            assert scale == expected
+            assert [round(c.box.x() * shop.width()) for c in cards] == [288, 612, 774, 936]
+            assert [c.kind for c in cards] == ["equipment", "operator", "operator", "operator"]
+    # 阶数条被 PC 光标遮住时，保留同排、徽标和底边均匹配的商品。
+    painter = QPainter(normal)
+    painter.fillRect(612, 508, 64, 27, "#777777")
+    painter.end()
+    assert len(locate_shop(normal, pc=True)[1]) == 4
+
+
 def main() -> None:
+    test_pc_layout()
     test_shop_events()
     test_round_and_equipment()
     test_slot_tracking()
