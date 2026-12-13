@@ -16,20 +16,40 @@ public sealed record RecommendationCard(string Id, string Title, string Source, 
     public string OpenError
     {
         get => _openError;
-        set { _openError = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(OpenError))); }
+        set { _openError = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(OpenError))); PropertyChanged?.Invoke(this, new(nameof(HasError))); }
     }
-    public RecommendationStageView[] DisplayStages { get; set; } = [];
+    private RecommendationStageView[] _displayStages = [];
+    public RecommendationStageView[] DisplayStages
+    {
+        get => _displayStages;
+        set
+        {
+            _displayStages = value;
+            PropertyChanged?.Invoke(this, new(nameof(Preview)));
+        }
+    }
+    public RecommendationUnitView[] Preview => DisplayStages.LastOrDefault(s => s.Units.Length > 0)?.Units ?? [];
+    public bool Expanded => ActiveStages != null;
+    public string Credit => string.Join(" · ", new[] { SourceKind == "online" ? "PRTS" : "本地", Author,
+        Difficulty }.Where(s => !string.IsNullOrWhiteSpace(s)));
+    public string StageCount => Stages.Length == 0 ? "成型阵容" : $"{Stages.Length} 阶段";
+    public string Popularity => SourceKind == "online" ? $"{Likes} 赞 · {Comments} 评" : $"{Likes} 条评分";
+    public string Cluster => ClusterLabel.Split(" · ")[0];
+    public string[] Highlights => RequiredBonds.Concat(Bonds).Distinct().Take(3).ToArray();
+    public bool HasSummary => !string.IsNullOrWhiteSpace(Summary);
+    public bool HasError => !string.IsNullOrWhiteSpace(OpenError);
     public RecommendationStageView[]? ActiveStages
     {
         get => _activeStages;
         set
         {
             _activeStages = value;
+            PropertyChanged?.Invoke(this, new(nameof(Expanded)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ActiveStages)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StageButtonLabel)));
         }
     }
-    public string StageButtonLabel => ActiveStages == null ? "查看阶段阵容" : "收起阶段阵容";
+    public string StageButtonLabel => ActiveStages == null ? "展开  ﹀" : "收起  ︿";
     public event PropertyChangedEventHandler? PropertyChanged;
     public string Metadata => $"{Author} · {Difficulty} · 赞 {Likes} · 评论 {Comments} · {Updated[..Math.Min(10, Updated.Length)]}";
     public string BondsLabel => Bonds.Length == 0 ? "盟约：未标注" : "盟约：" + string.Join("、", Bonds);
@@ -49,6 +69,7 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
     private RecommendationContext _context = new([], "", [], "");
     private RecommendationContext? _pendingContext;
     private Dictionary<string, OperatorCard> _operatorsByName = new(StringComparer.Ordinal);
+    private Dictionary<string, EquipmentCard> _gear = new();
     private bool _loaded;
     private bool _busy;
     private string _status = "切换到此页后读取阵容";
@@ -67,6 +88,7 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
 
     internal void AttachCatalog(GameCatalog catalog, SimulatorViewModel simulator)
     {
+        _gear = simulator.Equipment.DistinctBy(item => item.Name).ToDictionary(item => item.Name);
         _operatorsByName = catalog.Operators
             .Select(data => (data.Name, Card: simulator.FindOperator(data.Id)))
             .Where(item => item.Card != null)
@@ -89,7 +111,11 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
     }
 
     private RecommendationUnitView Unit(RecommendationUnitData data) =>
-        new(data, _operatorsByName.GetValueOrDefault(data.Name));
+        new(data, _operatorsByName.GetValueOrDefault(data.Name))
+        {
+            Gear = (data.Equipment ?? []).Select(name => _gear.GetValueOrDefault(name))
+                .OfType<EquipmentCard>().Where(item => item.Icon != null).Take(2).ToArray()
+        };
 
     private RecommendationStageView[] BuildStages(RecommendationCard card)
     {

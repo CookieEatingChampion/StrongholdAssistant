@@ -4,92 +4,130 @@
              x:Class="StrongholdAssistant.Desktop.RecommendationCardView"
              x:DataType="local:RecommendationCard">
   <UserControl.Resources>
-    <DataTemplate x:Key="StageUnit" x:DataType="local:RecommendationUnitView">
-      <Border Background="{DynamicResource AssistantTile}" BorderBrush="{DynamicResource AssistantBorder}"
-              BorderThickness="1" CornerRadius="6" Padding="4" Margin="2" MinHeight="84"
-              ToolTip.Tip="{Binding Details}">
-        <StackPanel HorizontalAlignment="Center" Spacing="2">
-          <Grid Width="54" Height="54" HorizontalAlignment="Center">
-            <Image Source="{Binding Portrait}" Width="54" Height="54" Stretch="Uniform"
-                   RenderOptions.BitmapInterpolationMode="HighQuality" />
-            <TextBlock Text="{Binding PortraitFallback}" FontSize="{DynamicResource AssistantFont20}" FontWeight="SemiBold"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                       IsVisible="{Binding !HasPortrait}" />
-            <Border Background="#CC202738" CornerRadius="3" HorizontalAlignment="Left" VerticalAlignment="Top"
-                    Padding="2,0" IsVisible="{Binding Core}">
-              <TextBlock Text="核" FontSize="{DynamicResource AssistantFont10}" Foreground="White" />
+    <ItemsPanelTemplate x:Key="Flow"><WrapPanel /></ItemsPanelTemplate>
+    <DataTemplate x:Key="UnitTile" x:DataType="local:RecommendationUnitView">
+      <StackPanel Width="58" Margin="1,2" ToolTip.Tip="{Binding Details}">
+        <Grid Height="50" Width="48">
+          <Border CornerRadius="6" BorderThickness="2" BorderBrush="{Binding TierBrush}"
+                  Background="{DynamicResource AssistantTile}" Height="46" VerticalAlignment="Top" ClipToBounds="True">
+            <Grid>
+              <Image Source="{Binding Portrait}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+              <TextBlock IsVisible="{Binding !HasPortrait}" Text="{Binding PortraitFallback}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
+          <Border Background="#B86A0C" CornerRadius="4,0,4,0" Padding="2,0" HorizontalAlignment="Left" VerticalAlignment="Top" IsVisible="{Binding Core}">
+            <TextBlock Text="核" Foreground="White" FontSize="{DynamicResource AssistantFont9}"/>
+          </Border>
+          <Border Background="#DA1A2740" CornerRadius="0,4,0,4" Padding="2,0" HorizontalAlignment="Right" VerticalAlignment="Top" IsVisible="{Binding HasElite}">
+            <TextBlock Text="{Binding Badge}" Foreground="White" FontSize="{DynamicResource AssistantFont9}"/>
+          </Border>
+          <ItemsControl ItemsSource="{Binding Gear}" HorizontalAlignment="Center" VerticalAlignment="Bottom">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:EquipmentCard">
+                <Border Background="#FCF5E6" BorderBrush="#93672F" BorderThickness="1" CornerRadius="3" ToolTip.Tip="{Binding Details}">
+                  <Image Source="{Binding Icon}" Width="15" Height="15" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Grid>
+        <TextBlock Text="{Binding Name}" TextAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="{DynamicResource AssistantFont10}"/>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="Stage" x:DataType="local:RecommendationStageView">
+      <Border BorderBrush="{DynamicResource AssistantBorder}" BorderThickness="0,1,0,0" Padding="0,7">
+        <StackPanel Spacing="4">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <Border Background="{DynamicResource AssistantActive}" CornerRadius="4" Padding="6,2" VerticalAlignment="Top">
+              <TextBlock Text="{Binding RoundLabel}" Foreground="{DynamicResource AssistantAccent}" FontSize="{DynamicResource AssistantFont11}" FontWeight="SemiBold"/>
             </Border>
-            <Border Background="#D9A56C22" CornerRadius="3" HorizontalAlignment="Right" VerticalAlignment="Top"
-                    Padding="2,0" IsVisible="{Binding HasElite}">
-              <TextBlock Text="{Binding Elite}" FontSize="{DynamicResource AssistantFont9}" Foreground="White" />
-            </Border>
+            <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont12}" VerticalAlignment="Center"/>
+            <ToggleButton Grid.Column="2" x:Name="ShowGuide" IsVisible="{Binding HasGuide}" Content="攻略" Padding="7,2" FontSize="{DynamicResource AssistantFont11}" />
           </Grid>
-          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="{DynamicResource AssistantFont11}"
-                     TextTrimming="CharacterEllipsis" MaxWidth="110" HorizontalAlignment="Center" />
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="3">
-            <TextBlock Text="{Binding Rank}" FontSize="{DynamicResource AssistantFont10}" />
-            <TextBlock Text="{Binding Skill}" FontSize="{DynamicResource AssistantFont10}" IsVisible="{Binding HasSkill}" />
+          <WrapPanel>
+          <ItemsControl ItemsSource="{Binding Units}" ItemsPanel="{StaticResource Flow}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:RecommendationUnitView">
+                <StackPanel>
+                  <ContentControl Content="{Binding}" ContentTemplate="{StaticResource UnitTile}"/>
+                  <TextBlock Text="{Binding SkillBadge}" IsVisible="{Binding HasSkill}" TextAlignment="Center" FontWeight="SemiBold" Foreground="{Binding TierBrush}" FontSize="{DynamicResource AssistantFont9}"/>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" Margin="6,3,0,3" VerticalAlignment="Center" IsVisible="{Binding HasBench}">
+            <TextBlock Text="备选" Classes="muted" FontSize="{DynamicResource AssistantFont11}" VerticalAlignment="Center"/>
+            <ItemsControl Grid.Column="1" ItemsSource="{Binding Bench}" ItemsPanel="{StaticResource Flow}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:RecommendationUnitView">
+                  <StackPanel Orientation="Horizontal" Spacing="3" Margin="0,1,10,1" ToolTip.Tip="{Binding Details}">
+                    <Image Source="{Binding Portrait}" Width="26" Height="26" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" FontSize="{DynamicResource AssistantFont10}"/>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Grid>
+          </WrapPanel>
+          <StackPanel IsVisible="{Binding #ShowGuide.IsChecked}" Spacing="3" Margin="3,2">
+          <TextBlock Text="{Binding Note}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"/>
+          <TextBlock Text="{Binding GearNote}" IsVisible="{Binding HasGearNote}" Classes="muted" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"/>
           </StackPanel>
-          <TextBlock Text="{Binding Equipment}" FontSize="{DynamicResource AssistantFont9}" TextTrimming="CharacterEllipsis"
-                     MaxWidth="110" IsVisible="{Binding HasEquipment}" HorizontalAlignment="Center" />
         </StackPanel>
       </Border>
     </DataTemplate>
   </UserControl.Resources>
-                <Border Background="{DynamicResource AssistantTile}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
-                  <StackPanel Spacing="6">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                      <TextBlock Text="{Binding Title}" FontSize="{DynamicResource AssistantFont15}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                      <Button Grid.Column="1" Content="一键导入" Click="ImportLineup" VerticalAlignment="Top" Padding="10,5" ToolTip.Tip="{Binding Source}" />
-                    </Grid>
-                    <TextBlock Text="{Binding ClusterLabel}" FontSize="{DynamicResource AssistantFont11}" FontWeight="SemiBold"
-                               IsVisible="{Binding HasClusterLabel}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Metadata}" FontSize="{DynamicResource AssistantFont11}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding BondsLabel}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont12}" />
-                    <TextBlock Text="{Binding OperatorsLabel}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont12}" />
-                    <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" MaxHeight="72" />
-                    <Button Content="{Binding StageButtonLabel}" Click="ToggleStages" HorizontalAlignment="Left" />
-                    <ItemsControl ItemsSource="{Binding ActiveStages}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="local:RecommendationStageView">
-                          <Border BorderBrush="{DynamicResource AssistantBorder}" BorderThickness="1"
-                                  CornerRadius="8" Padding="8" Margin="0,4,0,8">
-                            <StackPanel Spacing="7">
-                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Grid.Column="1" Text="{Binding RoundLabel}" FontSize="{DynamicResource AssistantFont11}" />
-                              </Grid>
-                              <TextBlock Text="阶段干员 · 五列简易排列，非精确站位" FontSize="{DynamicResource AssistantFont10}" />
-                              <ItemsControl ItemsSource="{Binding Units}" ItemTemplate="{StaticResource StageUnit}">
-                                <ItemsControl.ItemsPanel>
-                                  <ItemsPanelTemplate><UniformGrid Columns="5" /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                              </ItemsControl>
-                              <TextBlock Text="整备区 / 备选" FontSize="{DynamicResource AssistantFont11}" FontWeight="SemiBold"
-                                         IsVisible="{Binding HasBench}" />
-                              <ItemsControl ItemsSource="{Binding Bench}" ItemTemplate="{StaticResource StageUnit}"
-                                            IsVisible="{Binding HasBench}">
-                                <ItemsControl.ItemsPanel>
-                                  <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                              </ItemsControl>
-                              <TextBlock Text="{Binding Note}" TextWrapping="Wrap" IsVisible="{Binding HasNote}" />
-                              <TextBlock Text="{Binding GearNote}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"
-                                         IsVisible="{Binding HasGearNote}" />
-                            </StackPanel>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <Expander Header="运营节奏与装备" IsVisible="{Binding HasDetails}">
-                      <StackPanel Spacing="6" Margin="4">
-                        <TextBlock Text="{Binding Tempo}" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Equipment}" TextWrapping="Wrap" />
-                      </StackPanel>
-                    </Expander>
-                    <Button Content="查看原始阵容" Click="OpenSource" HorizontalAlignment="Left" IsVisible="{Binding HasSourceUrl}" />
-                    <TextBlock Text="{Binding OpenError}" TextWrapping="Wrap" />
-                  </StackPanel>
-                </Border>
-
+  <Border Background="{DynamicResource AssistantTile}" BorderBrush="{DynamicResource AssistantBorder}" BorderThickness="1" CornerRadius="9" Margin="0,0,6,7">
+    <Border BorderBrush="{DynamicResource AssistantAccent}" BorderThickness="3,0,0,0" CornerRadius="8" Padding="10,7">
+      <StackPanel>
+        <Grid x:Name="Heading" ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="3">
+          <StackPanel VerticalAlignment="Center" Spacing="3">
+            <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="{DynamicResource AssistantFont14}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}"/>
+            <TextBlock Text="{Binding Credit}" ToolTip.Tip="{Binding Metadata}" Classes="muted" FontSize="{DynamicResource AssistantFont10}" TextTrimming="CharacterEllipsis"/>
+            <WrapPanel>
+              <Border Background="#305EAF" IsVisible="{Binding HasClusterLabel}" ToolTip.Tip="{Binding ClusterLabel}" CornerRadius="4" Padding="5,1" Margin="0,1,4,1">
+                <TextBlock Text="{Binding Cluster}" FontSize="{DynamicResource AssistantFont10}" Foreground="White"/>
+              </Border>
+              <ItemsControl ItemsSource="{Binding Highlights}" ItemsPanel="{StaticResource Flow}" ToolTip.Tip="{Binding BondsLabel}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Border Background="{DynamicResource AssistantActive}" BorderBrush="{DynamicResource AssistantBorder}" BorderThickness="1" CornerRadius="4" Padding="4,0" Margin="0,1,4,1">
+                      <TextBlock Text="{Binding}" FontSize="{DynamicResource AssistantFont10}" Foreground="{DynamicResource AssistantAccent}"/>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </WrapPanel>
+          </StackPanel>
+          <ItemsControl x:Name="Roster" Grid.Row="1" Grid.ColumnSpan="4" VerticalAlignment="Center" ItemsSource="{Binding Preview}" ItemTemplate="{StaticResource UnitTile}" ItemsPanel="{StaticResource Flow}"/>
+          <StackPanel x:Name="Metrics" Grid.Column="2" IsVisible="False" VerticalAlignment="Center" Margin="4,0,8,0" Spacing="4">
+            <TextBlock Text="{Binding StageCount}" TextAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource AssistantAccent}" FontSize="{DynamicResource AssistantFont13}"/>
+            <TextBlock Text="{Binding Popularity}" TextAlignment="Center" Classes="muted" FontSize="{DynamicResource AssistantFont10}"/>
+          </StackPanel>
+          <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="4">
+            <Button Content="一键导入" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,4" Click="ImportLineup" FontSize="{DynamicResource AssistantFont12}"/>
+            <Button Content="{Binding StageButtonLabel}" Click="ToggleStages" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent" BorderThickness="0" Padding="8,3" FontSize="{DynamicResource AssistantFont11}"/>
+          </StackPanel>
+        </Grid>
+        <TextBlock Text="{Binding OpenError}" IsVisible="{Binding HasError}" TextWrapping="Wrap"/>
+        <StackPanel IsVisible="{Binding Expanded}" Margin="0,5,0,0" Spacing="4">
+          <ItemsControl ItemsSource="{Binding ActiveStages}" ItemTemplate="{StaticResource Stage}"/>
+          <TextBlock Text="{Binding ClusterLabel}" IsVisible="{Binding HasClusterLabel}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"/>
+          <TextBlock Text="{Binding BondsLabel}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"/>
+          <TextBlock Text="{Binding Summary}" IsVisible="{Binding HasSummary}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont12}"/>
+          <Expander Header="运营节奏与装备" IsVisible="{Binding HasDetails}">
+            <StackPanel Spacing="4">
+              <TextBlock Text="{Binding Tempo}" TextWrapping="Wrap"/>
+              <TextBlock Text="{Binding Equipment}" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Expander>
+          <WrapPanel>
+            <Button Content="查看原始阵容" Click="OpenSource" IsVisible="{Binding HasSourceUrl}" Padding="8,4" FontSize="{DynamicResource AssistantFont11}" Margin="0,0,10,0"/>
+            <TextBlock Text="{Binding Metadata}" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="{DynamicResource AssistantFont10}"/>
+          </WrapPanel>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Border>
 </UserControl>

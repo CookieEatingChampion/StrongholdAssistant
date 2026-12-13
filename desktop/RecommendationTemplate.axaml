@@ -7,11 +7,12 @@
   <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="12">
     <suki:GlassCard Padding="12" IsOpaque="True">
       <StackPanel Spacing="8">
-        <Grid ColumnDefinitions="*" ColumnSpacing="8">
-          <StackPanel>
-            <TextBlock Text="阵容推荐" FontSize="{DynamicResource AssistantFont18}" FontWeight="SemiBold" />
-            <TextBlock Text="本地阵容与 PRTS 阵容广场 · 按当前禁用盟约筛选" FontSize="{DynamicResource AssistantFont11}" />
-          </StackPanel>
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+          <TextBlock Text="阵容推荐" FontSize="{DynamicResource AssistantFont18}" FontWeight="SemiBold" />
+          <TextBlock Grid.Column="1" Text="{Binding Status}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}"
+                     Classes="muted" VerticalAlignment="Center" FontSize="{DynamicResource AssistantFont11}" />
+          <TextBlock Grid.Column="2" Text="{Binding OpeningSummary}" MaxWidth="310" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding OpeningSummary}" VerticalAlignment="Center" FontSize="{DynamicResource AssistantFont11}" />
         </Grid>
         <WrapPanel>
           <TextBox x:Name="SearchBox" Width="230" PlaceholderText="搜索阵容、干员、盟约、作者" TextChanged="FilterChanged" Margin="0,0,6,4" />
@@ -19,24 +20,22 @@
           <ComboBox x:Name="BondFilter" Width="155" SelectionChanged="SelectionChanged" Margin="0,0,6,4" />
           <ComboBox x:Name="SortFilter" Width="155" SelectionChanged="SelectionChanged" Margin="0,0,6,4" />
         </WrapPanel>
-        <TextBlock Text="{Binding OpeningSummary}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}" />
-        <TextBlock Text="禁用盟约参与筛选；Boss、特训和地图供对照，暂无可靠的适配标签。" FontSize="{DynamicResource AssistantFont10}" TextWrapping="Wrap" />
-        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}" />
       </StackPanel>
     </suki:GlassCard>
-    <suki:GlassCard Grid.Row="1" Padding="10" IsOpaque="True">
+    <Grid Grid.Row="1">
+      <TextBlock Text="{Binding EmptyMessage}" IsVisible="{Binding IsEmpty}" Margin="12" />
       <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Spacing="8">
-          <TextBlock Text="{Binding EmptyMessage}" IsVisible="{Binding IsEmpty}" Margin="6" />
-          <ItemsControl ItemsSource="{Binding VisibleCards}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="local:RecommendationCard">
-                <local:RecommendationCardView />
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
+        <ItemsControl ItemsSource="{Binding VisibleCards}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="local:RecommendationCard">
+              <local:RecommendationCardView />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </ScrollViewer>
-    </suki:GlassCard>
+    </Grid>
   </Grid>
 </UserControl>

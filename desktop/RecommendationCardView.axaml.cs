@@ -6,7 +6,21 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class RecommendationCardView : UserControl
 {
-    public RecommendationCardView() => InitializeComponent();
+    public RecommendationCardView()
+    {
+        InitializeComponent();
+        SizeChanged += (_, e) =>
+        {
+            if (e.NewSize.Width == e.PreviousSize.Width) return;
+            bool narrow = e.NewSize.Width < 855;
+            Metrics.IsVisible = e.NewSize.Width >= 972;
+            Heading.ColumnDefinitions[0].Width = narrow ? GridLength.Star : new GridLength(226);
+            Heading.ColumnDefinitions[1].Width = narrow ? GridLength.Auto : GridLength.Star;
+            Grid.SetRow(Roster, narrow ? 1 : 0);
+            Grid.SetColumn(Roster, narrow ? 0 : 1);
+            Grid.SetColumnSpan(Roster, narrow ? 4 : 1);
+        };
+    }
 
     private void ImportLineup(object? sender, RoutedEventArgs e)
     {

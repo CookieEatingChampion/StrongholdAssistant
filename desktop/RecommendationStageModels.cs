@@ -11,7 +11,11 @@ public sealed record RecommendationStageData(string Name, int StartRound, int En
 public sealed record RecommendationUnitView(RecommendationUnitData Data, OperatorCard? Operator)
 {
     private static readonly string[] Ranks = ["", "Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ"];
+    public EquipmentCard[] Gear { get; init; } = [];
     public string Name => Data.Name;
+    public string Badge => Data.Elite > 0 ? $"精{Data.Elite}" : "";
+    public string SkillBadge => Data.Skill > 0 ? $"S{Data.Skill}" : "";
+    public Avalonia.Media.IBrush TierBrush => Operator?.RankColor ?? Avalonia.Media.Brushes.SlateGray;
     public Bitmap? Portrait => Operator?.Portrait;
     public bool HasPortrait => Portrait != null;
     public string PortraitFallback => Name.Length > 0 ? Name[..1] : "?";
@@ -31,6 +35,7 @@ public sealed record RecommendationStageView(string Name, string RoundLabel, str
     string GearNote, RecommendationUnitView[] Units, RecommendationUnitView[] Bench)
 {
     public bool HasBench => Bench.Length > 0;
+    public bool HasGuide => HasNote || HasGearNote;
     public bool HasNote => !string.IsNullOrWhiteSpace(Note);
     public bool HasGearNote => !string.IsNullOrWhiteSpace(GearNote);
 }
