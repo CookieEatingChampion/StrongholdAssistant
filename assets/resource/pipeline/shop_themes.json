@@ -1,0 +1,161 @@
+{
+    "originalRefresh": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/original/refresh.png"
+        ],
+        "roi": [
+            1128,
+            438,
+            40,
+            40
+        ],
+        "threshold": 0.72
+    },
+    "originalRound": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/original/round.png"
+        ],
+        "roi": [
+            444,
+            22,
+            33,
+            21
+        ],
+        "threshold": 0.74
+    },
+    "originalBattle": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/original/battle.png"
+        ],
+        "roi": [
+            582,
+            13,
+            29,
+            38
+        ],
+        "threshold": 0.75
+    },
+    "originalPrice": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/original/price.png",
+            "shop_themes/original/price_gray.png"
+        ],
+        "roi": [
+            507,
+            516,
+            41,
+            33
+        ],
+        "threshold": 0.58
+    },
+    "originalEquipment": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/original/equipment.png"
+        ],
+        "roi": [
+            454,
+            670,
+            27,
+            27
+        ],
+        "threshold": 0.81
+    },
+    "ursusRefresh": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/ursus/refresh.png"
+        ],
+        "roi": [
+            1128,
+            438,
+            40,
+            40
+        ],
+        "threshold": 0.72
+    },
+    "ursusRound": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/ursus/round.png"
+        ],
+        "roi": [
+            425,
+            22,
+            33,
+            21
+        ],
+        "threshold": 0.74
+    },
+    "ursusBattle": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/ursus/battle.png"
+        ],
+        "roi": [
+            582,
+            13,
+            29,
+            38
+        ],
+        "threshold": 0.75
+    },
+    "ursusPrice": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/ursus/price.png",
+            "shop_themes/ursus/price_gray.png"
+        ],
+        "roi": [
+            543,
+            511,
+            41,
+            33
+        ],
+        "threshold": 0.58
+    },
+    "ursusEquipment": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/ursus/equipment.png",
+            "shop_themes/ursus/equipment_frozen.png"
+        ],
+        "roi": [
+            454,
+            664,
+            27,
+            27
+        ],
+        "threshold": 0.81
+    },
+    "ursusTier": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/ursus/tier.png"
+        ],
+        "roi": [
+            456,
+            512,
+            20,
+            27
+        ],
+        "threshold": 0.55
+    },
+    "originalZheya": {
+        "recognition": "TemplateMatch",
+        "template": [
+            "shop_themes/original/zheya.png"
+        ],
+        "roi": [
+            642,
+            676,
+            32,
+            18
+        ],
+        "threshold": 0.69
+    }
+}

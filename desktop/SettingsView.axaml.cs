@@ -295,6 +295,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
 
     private void Restart(object? sender, RoutedEventArgs e)
     {
+        if (InstallOnExit && Ready) { InstallUpdate(sender, e); return; }
         try
         {
             var executable = Environment.ProcessPath ?? throw new InvalidOperationException("找不到启动路径");
@@ -306,34 +307,6 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             (TopLevel.GetTopLevel(this) as Window)?.Close();
         }
         catch (Exception error) { Status = $"重启失败 · {error.Message}"; }
-    }
-
-    private async void CheckUpdate(object? sender, RoutedEventArgs e)
-    {
-        if (CheckingUpdate) return;
-        CheckingUpdate = true;
-        _availableUpdate = null;
-        Changed(nameof(CanOpenUpdate));
-        UpdateStatus = "正在检查 GitHub Release…";
-        try
-        {
-            var release = await DesktopUpdate.CheckAsync();
-            if (release is null)
-                UpdateStatus = "尚无正式发布版本。";
-            else if (release.Version <= DesktopUpdate.CurrentVersion)
-                UpdateStatus = $"已是最新版本（{release.Tag}）。";
-            else
-            {
-                _availableUpdate = release;
-                Changed(nameof(CanOpenUpdate));
-                UpdateStatus = $"发现 {release.Tag}。下载后退出应用，解压替换旧版程序，并保留 config 文件夹。";
-            }
-        }
-        catch (Exception error)
-        {
-            UpdateStatus = $"检查更新失败：{error.Message}";
-        }
-        finally { CheckingUpdate = false; }
     }
 
     private void OpenUpdate(object? sender, RoutedEventArgs e)

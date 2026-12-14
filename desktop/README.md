@@ -15,10 +15,18 @@
 
 ## 本机配置
 
-源码版在项目根目录的 `config` 保存设置、偏好干员、自定义阵容和开局历史。Windows 分发版使用 `StrongholdAssistant.exe` 旁边的 `config`。设置页的「检查更新」查询 GitHub 最新正式 Release；发现新版后，「下载 Windows 桌面版」打开对应 ZIP 的下载地址。下载完成后退出应用，解压新版并将旧版 `config` 目录复制到新版程序旁，或者预先用环境变量 `STRONGHOLD_CONFIG_DIR` 指向共用目录。当前不会自动替换正在运行的程序。旧版设置和阵容会在首次读取时复制过来。
+源码版在项目根目录的 `config` 保存设置、偏好干员、自定义阵容和开局历史。Windows 分发版使用 `StrongholdAssistant.exe` 旁边的 `config`。旧版设置和阵容会在首次读取时复制过来。
 
 ## 构建
 
 在 PowerShell 运行 `desktop/build.ps1`。不指定版本时，分发包按时间戳写到 `desktop/dist`；发布版本可运行 `desktop/build.ps1 -Version v1.0.1`，生成带版本号的 Windows ZIP，并将相同版本写入桌面程序。旧 PySide6 工作台可从 `agent/legacy_desktop.py` 运行。
 
 推送 `v*` tag 后，GitHub Actions 会同时构建 Maa 的 Windows、macOS、Linux 各 x64/arm64 包，以及独立桌面版 Windows x64 包。桌面版与 Maa 包是不同的下载文件；请按自己的使用方式选择。
+
+## Windows 桌面版自动更新
+
+在「设置 → 应用更新」中调整，选项即时保存到 config/updates.json。发行包启动时检查 GitHub 最新正式版，运行期间默认每 6 小时检查一次，可改为每小时、每 12 小时、每天或仅手动。源码运行只提供手动检查及浏览器下载。
+
+默认在后台下载新版。下载可取消，网络中断后最多重试三次，服务器支持时可从上次进度继续。下载完成后先保存当前阵容，再点「安装并重启」。勾选「退出时自动安装」会在正常退出后安装，保持关闭；最小化到托盘不会安装。需要对应用目录有写权限，更新时请勿同时运行其他副本。
+
+更新程序校验 GitHub 提供的 SHA-256、压缩包路径、必需文件和程序集版本。替换失败时尝试恢复旧文件，失败详情和备份保存在应用目录下的 .stronghold-updates。配置、日志和模板继续使用原 config 目录。早于此功能的版本需先手动升级一次。

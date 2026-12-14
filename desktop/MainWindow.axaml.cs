@@ -57,6 +57,7 @@ public sealed partial class MainWindow : SukiWindow
                 _simulator.LoadSavedMapTemplates();
                 await Task.WhenAll(LoadWorkbenchAsync(), SettingsPage.LoadSettingsAsync());
                 SetupTray();
+                SettingsPage.StartUpdates();
                 if (!SettingsPage.Configured)
                 {
                     WorkspaceTabs.SelectedIndex = 3;
@@ -73,6 +74,7 @@ public sealed partial class MainWindow : SukiWindow
             _closed = true;
             _tray?.Dispose();
             _capture.Dispose();
+            SettingsPage.StopUpdates();
             OpeningPage.Dispose();
             _simulator.Dispose();
         };

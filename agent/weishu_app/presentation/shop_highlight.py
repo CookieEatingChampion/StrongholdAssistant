@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QWidget
 
 from ..domain.text import normalize
 from ..infrastructure import capture_devices
+from ..infrastructure.shop_themes import THEMES
 from ..infrastructure.shop_cards import ShopCard, ShopSlotTracker, locate_shop, identify_shop_operators, is_battle_frame
 from .widgets.game_window import GameWindow, locate_frame
 
@@ -71,6 +72,7 @@ class ShopHighlight(QObject):
                         for operator_id, name in operator_names.items()}
         self.operator_names = operator_names
         self.running = False
+        self._theme = None
         self._generation = 0
         self._working = False
         self._captured_generation = -1
@@ -122,6 +124,7 @@ class ShopHighlight(QObject):
 
     def set_running(self, enabled: bool) -> None:
         self.running = enabled
+        self._theme = None
         self.overlay.shop_scale = 1.
         self._shop_image = None
         self._pressed = None
@@ -316,6 +319,15 @@ class ShopHighlight(QObject):
         device, frame, shop, cards, scale = result
         self.frame_ready.emit(frame)
         now = monotonic()
+        if cards and cards[0].theme != self._theme:
+            self._theme = cards[0].theme
+            self._log.info("商店主题 %s", THEMES[self._theme])
+            self._reported_shop = self._candidate_shop = None
+            self._refresh_deadline = self._verify_at = 0.
+            self._refresh_changes.clear()
+            self._purchases.clear()
+            self._slots = ShopSlotTracker(include_equipment=self._slots.include_equipment)
+            self.overlay.hide()
         if cards and scale != self.overlay.shop_scale:
             self._log.info("商店布局 %d × %d，界面比例 %.0f%%，检测到 %d 个槽位",
                            frame.width(), frame.height(), scale * 100, len(cards))

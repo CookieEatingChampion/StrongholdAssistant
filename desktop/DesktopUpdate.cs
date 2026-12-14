@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace StrongholdAssistant.Desktop;
 
-internal sealed record DesktopRelease(Version Version, string Tag, Uri DownloadUrl);
+internal sealed record DesktopRelease(Version Version, string Tag, Uri DownloadUrl, string Hash, long Size);
 
 internal static class DesktopUpdate
 {
@@ -13,13 +13,23 @@ internal static class DesktopUpdate
 
     internal static Version CurrentVersion => typeof(App).Assembly.GetName().Version ?? new Version(0, 0);
 
-    internal static async Task<DesktopRelease?> CheckAsync()
+    internal static async Task<DesktopRelease?> CheckAsync(CancellationToken token = default)
     {
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         using var request = new HttpRequestMessage(HttpMethod.Get, LatestRelease);
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("StrongholdAssistant", CurrentVersion.ToString()));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+        {
+            if (response.Headers.TryGetValues("X-RateLimit-Reset", out var values) &&
+                long.TryParse(values.FirstOrDefault(), out var seconds))
+            {
+                var reset = DateTimeOffset.FromUnixTimeSeconds(seconds).ToLocalTime();
+                throw new HttpRequestException($"GitHub 限制了请求，请在 {reset:HH:mm} 后重试");
+            }
+            throw new HttpRequestException("GitHub 暂时拒绝请求，请稍后重试");
+        }
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
         response.EnsureSuccessStatusCode();
@@ -34,10 +44,87 @@ internal static class DesktopUpdate
             if (asset.GetProperty("name").GetString() != archive)
                 continue;
             var address = asset.GetProperty("browser_download_url").GetString();
-            if (Uri.TryCreate(address, UriKind.Absolute, out var url) &&
-                url.Scheme == Uri.UriSchemeHttps && url.Host == "github.com")
-                return new DesktopRelease(version, tag, url);
+            var expected = $"https://github.com/CookieEatingChampion/StrongholdAssistant/releases/download/{tag}/{archive}";
+            if (address != expected) throw new InvalidDataException("发布附件地址异常");
+            var size = asset.GetProperty("size").GetInt64();
+            var digest = asset.TryGetProperty("digest", out var field) ? field.GetString() : null;
+            if (size <= 0 || size > 1024L * 1024 * 1024 || digest is not { Length: 71 } ||
+                !digest.StartsWith("sha256:", StringComparison.Ordinal) || !digest[7..].All(Uri.IsHexDigit))
+                throw new InvalidDataException("发布附件缺少有效大小或 SHA-256");
+            return new DesktopRelease(version, tag, new Uri(expected), digest[7..].ToUpperInvariant(), size);
         }
         throw new InvalidOperationException($"{tag} 尚无 Windows 桌面版下载包，请稍后重试");
+    }
+
+    internal static async Task DownloadAsync(DesktopRelease release, IProgress<int> progress, CancellationToken token,
+        HttpMessageHandler? transport = null)
+    {
+        var folder = DesktopInstaller.Folder;
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, release.Hash + ".zip");
+        if (File.Exists(path))
+        {
+            try { using var cached = DesktopInstaller.Verified(path, release.Hash); return; }
+            catch (InvalidDataException) { File.Delete(path); }
+        }
+        var temp = path + ".part";
+        using var client = new HttpClient(transport ?? new HttpClientHandler()) { Timeout = TimeSpan.FromSeconds(45) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("StrongholdAssistant/" + CurrentVersion);
+        await using (var output = new FileStream(temp, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 131072, true))
+        {
+            if (output.Length > release.Size) output.SetLength(0);
+            output.Position = output.Length;
+            int last = -1, retries = 0;
+            byte[] buffer = new byte[131072];
+            while (output.Position < release.Size)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    using var request = new HttpRequestMessage(HttpMethod.Get, release.DownloadUrl);
+                    if (output.Position > 0)
+                        request.Headers.Range = new RangeHeaderValue(output.Position, null);
+                    using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                    response.EnsureSuccessStatusCode();
+                    if (response.StatusCode == HttpStatusCode.PartialContent)
+                    {
+                        var range = response.Content.Headers.ContentRange;
+                        if (range?.From != output.Position || range.Length != release.Size)
+                            throw new InvalidDataException("服务器返回的分段范围不匹配");
+                    }
+                    else if (output.Position > 0)
+                    {
+                        output.SetLength(0);
+                        output.Position = 0;
+                    }
+                    await using var input = await response.Content.ReadAsStreamAsync(timeout.Token);
+                    while (output.Position < release.Size)
+                    {
+                        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+                        var count = await input.ReadAsync(buffer, timeout.Token);
+                        if (count == 0) throw new EndOfStreamException("下载提前中断");
+                        if (output.Position + count > release.Size) throw new InvalidDataException("下载大小异常");
+                        await output.WriteAsync(buffer.AsMemory(0, count), token);
+                        int percent = (int)(output.Position * 100 / release.Size);
+                        if (percent != last) progress.Report(last = percent);
+                    }
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested && retries < 3 &&
+                    ex is IOException or HttpRequestException or OperationCanceledException)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1 << retries++), token);
+                }
+            }
+            output.Position = 0;
+            var digest = await System.Security.Cryptography.SHA256.HashDataAsync(output, token);
+            if (Convert.ToHexString(digest) != release.Hash)
+            {
+                output.SetLength(0);
+                throw new InvalidDataException("SHA-256 校验失败，已清除错误数据");
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        File.Move(temp, path, true);
     }
 }

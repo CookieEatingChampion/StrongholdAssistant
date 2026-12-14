@@ -13,6 +13,7 @@ from PySide6.QtGui import QImage
 from ..domain.text import normalize
 from .ban_image import _load_rgb
 from .ocr import RegionOcr
+from .shop_themes import matches_zheya, round_theme, shop_theme, themed_battle, themed_slots
 
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ _NAME_ALIASES = {"傑克": "杰克", "青积": "青枳", "罗比拉塔": "罗比
 class ShopCard:
     kind: str
     box: QRectF  # 相对截图宽高的坐标
+    theme: str = "closure"
 
 
 def _card_kind(badge) -> str | None:
@@ -55,6 +57,10 @@ def _shop_frame(image: QImage) -> QImage:
 def _name_roi(card: ShopCard, frame: QImage) -> tuple[int, int, int, int]:
     left = round(card.box.x() * frame.width())
     top = round(card.box.y() * frame.height())
+    if card.theme == "original":
+        return left + 29, 672, 110, 26
+    if card.theme == "ursus":
+        return left + 38, 661, 108, 28
     return left + 36, top + 153, 114, 28
 
 
@@ -64,6 +70,11 @@ def detect_shop_cards(image: QImage) -> list[ShopCard]:
     if image.isNull() or image.width() < image.height():
         return []
     frame = _shop_frame(image)
+    theme = shop_theme(frame)
+    if theme != "closure":
+        width = frame.width()
+        return [ShopCard(kind, QRectF(x / width, 511 / 720, 156 / width, 203 / 720), theme)
+                for x, kind in themed_slots(frame, theme)]
     # 只分析顶部阶数条与底部名称栏，跳过会播放流光的立绘。
     colors = np.concatenate((_load_rgb(frame.copy(0, 500, frame.width(), 40)),
                              _load_rgb(frame.copy(0, 652, frame.width(), 68))))
@@ -193,12 +204,32 @@ def _match_name(lines: list[dict], catalog: dict[str, str]) -> str | None:
 
 
 def read_round(image: QImage) -> int | None:
-    """回合数字位于顶部青色标签，横坐标相对游戏中心。"""
+    """按游戏中心定位回合标签，兼容三种主题与 PC 紧凑布局。"""
     if image.isNull() or image.width() < image.height():
         return None
     for factor in (1., .9):
         number = _read_round_badge(image, image.height() / 720 * factor)
         if number is not None:
+            return number
+    frame = _shop_frame(image)
+    for factor in (1., .9):
+        # PC 紧凑模式的顶部 HUD 相对屏幕中心缩放。
+        hud = frame.copy((frame.width() - round(480 * factor)) // 2, 0,
+                         round(480 * factor), round(72 * factor)).scaled(
+                             480, 72, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        theme = round_theme(hud)
+        if not theme:
+            continue
+        if theme == "ursus":
+            # 横向降采样消除数字底板的竖条纹。
+            badge = hud.copy(66, 24, 32, 18).scaled(16, 18, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        else:
+            badge = hud.copy(78, 21, 38, 24)
+            red, green, blue = _load_rgb(badge).transpose(2, 0, 1)
+            if ((red > 100) & (abs(red - blue) < 25) & (abs(red - green) < 25)).mean() < .30:
+                continue
+        number = _round_number(badge.scaled(32, 25, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
+        if number:
             return number
     return None
 
@@ -209,7 +240,11 @@ def _read_round_badge(image: QImage, scale: float) -> int | None:
     red, green, blue = _load_rgb(badge).transpose(2, 0, 1)
     if ((green > 135) & (blue > 150) & (green > red + 70)).mean() < .24:
         return None
-    for line in RegionOcr(badge).read((0, 0, 32, 25), only_rec=True):
+    return _round_number(badge) or _round_number(badge.copy(2, 1, 28, 23))
+
+
+def _round_number(badge: QImage) -> int | None:
+    for line in RegionOcr(badge).read((0, 0, badge.width(), badge.height()), only_rec=True):
         text = line["text"].strip()
         if line["score"] >= .85 and re.fullmatch(r"[1-9][0-9]?", text):
             return int(text)
@@ -260,9 +295,18 @@ def identify_shop_operators(image: QImage, cards: list[ShopCard],
         x, y, w, h = _name_roi(card, frame)
         # 仅保留文字，去掉名称栏上下边缘，避开流光装饰。
         label = frame.copy(x, y + 2, w, h - 4)
-        reader = RegionOcr(label.convertToFormat(QImage.Format_Grayscale8))
+        label = label.convertToFormat(QImage.Format_Grayscale8)
+        if card.theme != "closure":
+            label.invertPixels()
+        reader = RegionOcr(label)
         roi = (0, 0, w, h - 4)
-        operator_id = _match_name(reader.read(roi, only_rec=True), catalog)
+        lines = reader.read(roi, only_rec=True)
+        operator_id = _match_name(lines, catalog)
+        # 终端冻结渐变下“折桠”的末字可能被吞掉，复核完整字形。
+        if (operator_id is None and card.theme == "original" and len(lines) == 1
+                and lines[0]["text"].strip() == "折" and lines[0]["score"] >= .90
+                and "折桠" in catalog and matches_zheya(frame, round(card.box.x() * frame.width()))):
+            operator_id = catalog["折桠"]
         # 短名称右侧的流光和装饰可能被当成额外字符。
         if operator_id is None and _name_signature(frame, card)[:, 44:90].sum() <= 24:
             short = reader.read((1, 0, 42, h - 4), only_rec=True)
@@ -284,6 +328,8 @@ def is_battle_frame(image: QImage) -> bool:
     frame = _shop_frame(image)
     if frame.isNull() or frame.width() < 900:
         return False
+    if themed_battle(frame):
+        return True
     width = frame.width()
     roi = (round(width * .47), 18, round(width * .11), 65)
     lines = RegionOcr(frame).read(roi)
@@ -297,6 +343,8 @@ def _name_signature(frame: QImage, card: ShopCard) -> NDArray:
 
     x, y, w, h = _name_roi(card, frame)
     gray = _load_rgb(frame.copy(x, y, w - 12, h))[:, :, 1]
+    if card.theme != "closure":
+        gray = 255 - gray
     # 每行用相对亮度提取文字，减轻资金不足和冻结渐变对比较的影响。
     ink = np.maximum(np.percentile(gray, 72, axis=1, keepdims=True) - gray, 0)
     return ink >= max(9, np.percentile(ink, 95) * .40)
@@ -421,7 +469,7 @@ class ShopSlotTracker:
                 continue
             x, y, w, h = _name_roi(slot.card, frame)
             label = _load_rgb(frame.copy(x, y, w, h))[:, :, 1]
-            if (slot.operator_id and (label > 84).mean() > .60 and slot.name.sum() >= 28
+            if (slot.card.theme == "closure" and slot.operator_id and (label > 84).mean() > .60 and slot.name.sum() >= 28
                     and any(_same_name(n, _name_signature(frame, slot.card))
                             for n in (slot.known_names or [slot.name]))):
                 slot.misses = 0

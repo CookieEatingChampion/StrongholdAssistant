@@ -452,7 +452,15 @@
     </TabItem>
     <TabItem Header="开局分析"><local:OpeningView x:Name="OpeningPage" /></TabItem>
     <TabItem Header="阵容推荐"><local:RecommendationTemplate x:Name="RecommendationPage" /></TabItem>
-    <TabItem Header="设置"><local:SettingsView x:Name="SettingsPage" /></TabItem>
+    <TabItem>
+      <TabItem.Header>
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <TextBlock Text="设置"/>
+          <Border Background="#D34535" CornerRadius="4" Width="8" Height="8" VerticalAlignment="Center"
+                  IsVisible="{Binding #SettingsPage.HasUpdate}" ToolTip.Tip="有新版本"/>
+        </StackPanel>
+      </TabItem.Header>
+      <local:SettingsView x:Name="SettingsPage" /></TabItem>
   </TabControl>
     <suki:GlassCard Grid.Column="1" x:Name="LogPanel" IsOpaque="True" Width="228"
                     IsVisible="{Binding #LogToggle.IsChecked}" Margin="0,42,12,12" Padding="10">

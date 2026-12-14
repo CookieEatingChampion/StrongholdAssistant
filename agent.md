@@ -14,7 +14,7 @@
 
 | 功能块 | 主要位置 | 职责与注意点 |
 | --- | --- | --- |
-| 桌面入口、导航与日志 | `desktop/Program.cs`、`App.axaml.cs`、`MainWindow.axaml*`、`MainWindow.Logs.cs`、`DesktopUpdate.cs` | 默认窗口、页面切换、运行日志、托盘、Release 更新检查与交互事件。XAML 与同名后台代码要同步。 |
+| 桌面入口、导航与日志 | `desktop/Program.cs`、`App.axaml.cs`、`MainWindow.axaml*`、`MainWindow.Logs.cs`、`DesktopUpdate.cs` | 默认窗口、页面切换、运行日志、托盘、Release 定时检查和安装见 SettingsView.Updates.cs、DesktopInstaller.cs。桌面包更新用 GitHub 资产 SHA-256 校验，安装时保留 config，修改后运行 dotnet run --project tests/DesktopUpdateTests。XAML 与同名后台代码要同步。 |
 | 阵容模拟、棋盘与装备 | `desktop/SimulatorViewModel*.cs`、`BoardModels.cs`、`MainWindow.BoardInteraction.cs`、`DragGhostGuide.cs`、`DeploymentGuide.cs` | 简易模式与完整地图、放置/换位、朝向、精锐、装备、盟约筛选和叠层结果。完整地图默认选择「无限制站位」；部署仍需检查地块、占用及干员的地面/高台条件。场上的悬停提示展示当前精锐状态对应的特质；拖动干员时由 `DragGhostGuide` 绘制跟随指针的虚影。 |
 | 阵容和地图模板 | `desktop/SavedLineupStore.cs`、`SavedMapTemplateStore.cs`、`SimulatorViewModel.Lineups.cs`、`SimulatorViewModel.MapTemplates.cs` | 简易阵容与完整地图模板分别存放。地图模板记录相对位置、朝向和精锐状态；预览以鼠标所在格为模板中心，放置前支持 Ctrl+R 顺时针旋转、Ctrl+F 左右翻转并同步干员朝向；预览虚影与实际一键放置应使用同一套合法性判断。 |
 | 坚雷分队特性 | `desktop/SimulatorViewModel.Jianlei.cs`、`JianleiDragGuide.cs`、`agent/weishu_app/domain/stacking.py` | 默认回合数为 10，拖放后只作用于一个目标；重新指定目标时替换旧目标。数值计算以 Python 规则为准。 |
@@ -36,6 +36,7 @@
 
 ## 开发规范
 
+- 商店根据刷新图标自动区分卫戍协议终端、乌萨斯齐心团和可露希尔。新主题的 Maa 特征放在 `assets/resource/image/shop_themes/<主题>/`，识别节点放在 `assets/resource/pipeline/shop_themes.json`。桌面端由 `shop_themes.py` 在 720 高的画面上匹配，商品 ROI 相对参考槽位平移。调试原图和测试切片只能留在 `debug/`。
 - Python 使用 UTF-8、现有类型标注与模块分层；C# 沿用可空引用类型、异步调用和 ViewModel 的属性通知方式。新增命名和 JSON 字段遵循相邻代码风格，避免无关格式化。
 - 规则逻辑尽量写成可独立验证的函数；UI 事件只负责输入、状态和调用。异步任务不得阻塞 UI，窗口关闭后应释放图片、进程、截图连接和事件订阅。
 - 路径通过 `infrastructure/paths.py`、`GameBridge` 或项目根定位，兼容源码运行与 Windows 分发包。不要写死开发者机器的绝对路径。
