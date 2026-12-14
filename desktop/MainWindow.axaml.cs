@@ -60,7 +60,7 @@ public sealed partial class MainWindow : SukiWindow
                 SettingsPage.StartUpdates();
                 if (!SettingsPage.Configured)
                 {
-                    WorkspaceTabs.SelectedIndex = 3;
+                    WorkspaceTabs.SelectedItem = SettingsTab;
                     SettingsPage.ShowStartupIssue(string.IsNullOrWhiteSpace(SettingsPage.Status)
                         ? "首次使用，请先在设备选择中选择并保存截图设备。OCR 正在后台预加载。"
                         : $"读取设备设置失败：{SettingsPage.Status}");
@@ -76,6 +76,7 @@ public sealed partial class MainWindow : SukiWindow
             _capture.Dispose();
             SettingsPage.StopUpdates();
             OpeningPage.Dispose();
+            ScenePage.Dispose();
             _simulator.Dispose();
         };
         BindBoardInteraction();
@@ -95,7 +96,7 @@ public sealed partial class MainWindow : SukiWindow
             if (!warmup.Connected)
             {
                 SettingsPage.ShowStartupIssue($"未能连接 {device.Name}：{warmup.DeviceError}。请检查设备并使用截图测试。");
-                WorkspaceTabs.SelectedIndex = 3;
+                WorkspaceTabs.SelectedItem = SettingsTab;
             }
             else
                 AppendLog("启动预加载", $"已连接 {device.Name}，后续截图复用此连接");
@@ -107,7 +108,7 @@ public sealed partial class MainWindow : SukiWindow
             if (connect && SettingsPage.Selected.Id == device.Id)
             {
                 SettingsPage.ShowStartupIssue($"设备预连接失败：{error.Message}。请在设置中检查设备。");
-                WorkspaceTabs.SelectedIndex = 3;
+                WorkspaceTabs.SelectedItem = SettingsTab;
             }
         }
     }
@@ -469,6 +470,7 @@ public sealed partial class MainWindow : SukiWindow
             RecommendationPage.AttachCatalog(catalog, _simulator);
             await OpeningPage.InitializeCatalogAsync(catalog, _simulator, SettingsPage);
             SettingsPage.AttachCatalog(catalog, _simulator);
+            ScenePage.Attach(_simulator, SettingsPage);
             _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
         }
         else

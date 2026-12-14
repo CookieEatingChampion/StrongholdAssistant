@@ -36,6 +36,7 @@
 
 ## 开发规范
 
+- 独立场面分析页的快捷截图归档在 config/agnet-analysis/，不进入版本库。场面识别由 `desktop/runtime_services.py` 调用 `agent/weishu_app/application/scene_analysis.py`，读取 `assets/resource/pipeline/scene.json`。对外只提供受控纯文本。战斗小人素材及派生索引保留在 `debug/spine/`，校正样本保留在 config/scene/。battle_units.py 负责站位和候选，低置信度保留待确认。scene_advisor.py 只读本地阵容库，不转发原图、路径或 OCR 原文。生成方法和验证范围见 `docs/scene.md`。
 - 商店根据刷新图标自动区分卫戍协议终端、乌萨斯齐心团和可露希尔。新主题的 Maa 特征放在 `assets/resource/image/shop_themes/<主题>/`，识别节点放在 `assets/resource/pipeline/shop_themes.json`。桌面端由 `shop_themes.py` 在 720 高的画面上匹配，商品 ROI 相对参考槽位平移。调试原图和测试切片只能留在 `debug/`。
 - Python 使用 UTF-8、现有类型标注与模块分层；C# 沿用可空引用类型、异步调用和 ViewModel 的属性通知方式。新增命名和 JSON 字段遵循相邻代码风格，避免无关格式化。
 - 规则逻辑尽量写成可独立验证的函数；UI 事件只负责输入、状态和调用。异步任务不得阻塞 UI，窗口关闭后应释放图片、进程、截图连接和事件订阅。

@@ -14,7 +14,8 @@ THEMES = {"original": "卫戍协议终端", "ursus": "乌萨斯齐心团", "clos
 
 @lru_cache(maxsize=1)
 def _nodes():
-    return json.loads((RESOURCE / "pipeline/shop_themes.json").read_text(encoding="utf-8"))
+    return {key: value for file in ("shop_themes", "scene")
+            for key, value in json.loads((RESOURCE / "pipeline" / (file + ".json")).read_text(encoding="utf-8")).items()}
 
 
 def _gray(image):
@@ -35,6 +36,10 @@ def _template(path: str):
 
 
 def _matches(frame: QImage, name: str, dx: int = 0) -> bool:
+    return match_score(frame, name, dx) >= _nodes()[name]["threshold"]
+
+
+def match_score(frame: QImage, name: str, dx: int = 0) -> float:
     """匹配小范围内的亮度相关性，允许缩放取整造成的偏移。"""
     import numpy as np
 
@@ -42,7 +47,8 @@ def _matches(frame: QImage, name: str, dx: int = 0) -> bool:
     x, y, w, h = node["roi"]
     x += dx
     if x < 0 or x + w > frame.width():
-        return False
+        return 0.
+    best = 0.
     pixels = _gray(frame.copy(x, y, w, h))
     for path in node["template"]:
         ref = _template(path)
@@ -51,9 +57,8 @@ def _matches(frame: QImage, name: str, dx: int = 0) -> bool:
         centered = windows - windows.mean(axis=axis, keepdims=True)
         norms = np.sqrt(np.einsum("ijkl,ijkl->ij", centered, centered))
         scores = np.einsum("ijkl,kl->ij", centered, ref) / np.maximum(norms, 1.)
-        if scores.max() >= node["threshold"]:
-            return True
-    return False
+        best = max(best, float(scores.max()))
+    return best
 
 
 def shop_theme(frame: QImage) -> str:

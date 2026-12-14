@@ -70,6 +70,18 @@ def record(game, request: dict) -> None:
 
 def handle_runtime(game, request: dict):
     match request["action"]:
+        case "sceneContext":
+            from weishu_app.application.scene_advisor import advisor_text
+            return advisor_text(game, request)
+        case "scene" | "sceneReview" | "sceneConfirm":
+            from weishu_app.application.scene_analysis import review_scene, remember_scene, scene_text
+            image = QImage(request["file"])
+            if image.isNull():
+                raise ValueError("无法读取场面截图")
+            if request["action"] == "sceneConfirm":
+                return remember_scene(game, image, request)
+            result = review_scene(game, image)
+            return result if request["action"] == "sceneReview" else scene_text(result)
         case "recognize":
             image = QImage(request["file"])
             if image.isNull():

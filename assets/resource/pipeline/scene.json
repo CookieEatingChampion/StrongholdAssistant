@@ -1,0 +1,373 @@
+{
+    "SceneGold": {
+        "recognition": "OCR",
+        "roi": [
+            1180,
+            513,
+            48,
+            29
+        ],
+        "only_rec": true
+    },
+    "SceneGoldInner": {
+        "recognition": "OCR",
+        "roi": [
+            1187,
+            517,
+            32,
+            22
+        ],
+        "only_rec": true
+    },
+    "SceneRefreshCost": {
+        "recognition": "OCR",
+        "roi": [
+            1185,
+            420,
+            19,
+            24
+        ],
+        "only_rec": true
+    },
+    "SceneRemaining": {
+        "recognition": "OCR",
+        "roi": [
+            1184,
+            379,
+            89,
+            27
+        ],
+        "only_rec": true
+    },
+    "SceneUpgradeCost": {
+        "recognition": "OCR",
+        "roi": [
+            213,
+            521,
+            24,
+            24
+        ],
+        "only_rec": true
+    },
+    "SceneUpgradeLabel": {
+        "recognition": "OCR",
+        "roi": [
+            180,
+            633,
+            90,
+            55
+        ],
+        "only_rec": true
+    },
+    "SceneClosurePrice": {
+        "recognition": "OCR",
+        "roi": [
+            1041,
+            517,
+            24,
+            23
+        ],
+        "only_rec": true
+    },
+    "SceneOriginalPrice": {
+        "recognition": "OCR",
+        "roi": [
+            1001,
+            520,
+            24,
+            23
+        ],
+        "only_rec": true
+    },
+    "SceneUrsusPrice": {
+        "recognition": "OCR",
+        "roi": [
+            1037,
+            515,
+            24,
+            23
+        ],
+        "only_rec": true
+    },
+    "SceneBondCount": {
+        "recognition": "OCR",
+        "roi": [
+            623,
+            97,
+            34,
+            18
+        ],
+        "only_rec": true
+    },
+    "SceneBonds": {
+        "recognition": "OCR",
+        "roi": [
+            150,
+            56,
+            980,
+            84
+        ],
+        "only_rec": false
+    },
+    "SceneClosureFrozen": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            980,
+            434,
+            44,
+            44
+        ],
+        "template": [
+            "scene/ClosureFrozen.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneClosureNormal": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            980,
+            434,
+            44,
+            44
+        ],
+        "template": [
+            "scene/ClosureNormal.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneClosureCollapsed": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            1142,
+            646,
+            112,
+            37
+        ],
+        "template": [
+            "scene/ClosureCollapsed.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneClosureLevel3": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            204,
+            572,
+            42,
+            29
+        ],
+        "template": [
+            "scene/ClosureLevel3.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneOriginalFrozen": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            980,
+            434,
+            44,
+            44
+        ],
+        "template": [
+            "scene/OriginalFrozen.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneOriginalNormal": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            980,
+            434,
+            44,
+            44
+        ],
+        "template": [
+            "scene/OriginalNormal.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneOriginalCollapsed": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            1142,
+            646,
+            112,
+            37
+        ],
+        "template": [
+            "scene/OriginalCollapsed.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneOriginalLevel3": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            196,
+            584,
+            58,
+            47
+        ],
+        "template": [
+            "scene/OriginalLevel3.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneUrsusFrozen": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            980,
+            434,
+            44,
+            44
+        ],
+        "template": [
+            "scene/UrsusFrozen.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneUrsusNormal": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            980,
+            434,
+            44,
+            44
+        ],
+        "template": [
+            "scene/UrsusNormal.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneUrsusCollapsed": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            1142,
+            646,
+            112,
+            37
+        ],
+        "template": [
+            "scene/UrsusCollapsed.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneUrsusLevel3": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            196,
+            578,
+            58,
+            40
+        ],
+        "template": [
+            "scene/UrsusLevel3.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneOriginalLevel6": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            196,
+            584,
+            58,
+            47
+        ],
+        "template": [
+            "scene/OriginalLevel6.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneClosureLevel4": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            204,
+            572,
+            42,
+            29
+        ],
+        "template": [
+            "scene/ClosureLevel4.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneUrsusLevel1": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            196,
+            578,
+            58,
+            40
+        ],
+        "template": [
+            "scene/UrsusLevel1.png"
+        ],
+        "threshold": 0.72
+    },
+    "SceneUpgradeInner": {
+        "recognition": "OCR",
+        "roi": [
+            215,
+            521,
+            21,
+            22
+        ],
+        "only_rec": true
+    },
+    "SceneClosureLevel1": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            204,
+            572,
+            42,
+            29
+        ],
+        "template": [
+            "scene/ClosureLevel1.png"
+        ],
+        "threshold": 0.8
+    },
+    "SceneOriginalZero": {
+        "recognition": "TemplateMatch",
+        "roi": [
+            1188,
+            515,
+            22,
+            24
+        ],
+        "template": [
+            "scene/OriginalZero.png"
+        ],
+        "threshold": 0.8
+    },
+    "SceneClosureNumeral": {
+        "recognition": "OCR",
+        "roi": [
+            195,
+            577,
+            60,
+            13
+        ],
+        "only_rec": true
+    },
+    "SceneOriginalNumeral": {
+        "recognition": "OCR",
+        "roi": [
+            195,
+            589,
+            60,
+            34
+        ],
+        "only_rec": true
+    },
+    "SceneUrsusNumeral": {
+        "recognition": "OCR",
+        "roi": [
+            195,
+            585,
+            60,
+            23
+        ],
+        "only_rec": true
+    }
+}

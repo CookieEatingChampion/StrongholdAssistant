@@ -41,7 +41,7 @@ class ShopThemes(unittest.TestCase):
         for node in _nodes().values():
             x, y, w, h = node["roi"]
             self.assertTrue(0 <= x < x + w <= 1280 and 0 <= y < y + h <= 720)
-            for path in node["template"]:
+            for path in node.get("template", []):
                 image = QImage(str(RESOURCE / "image" / path))
                 self.assertFalse(image.isNull(), path)
                 self.assertTrue(image.width() <= w and image.height() <= h)

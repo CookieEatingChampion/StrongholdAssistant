@@ -1,0 +1,27 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:suki="https://github.com/kikipoulet/SukiUI"
+             x:Class="StrongholdAssistant.Desktop.SceneView">
+  <Grid RowDefinitions="Auto,*" Margin="12" RowSpacing="10">
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+      <StackPanel Orientation="Horizontal" Spacing="6" Name="Actions" IsEnabled="False">
+        <Button Content="快捷截图" Click="CaptureScene"/>
+        <Button Content="导入截图" Click="ImportScene"/>
+        <Button Content="重新识别" Name="Retry" Click="RetryScene" IsEnabled="False"/>
+      </StackPanel>
+      <TextBlock Grid.Column="1" Name="Feedback" VerticalAlignment="Center" TextWrapping="Wrap"
+                 Text="快捷截图会在本机保存原图和识别结果"/>
+      <Button Grid.Column="2" Content="打开归档" Click="OpenArchive"/>
+    </Grid>
+    <suki:GlassCard Grid.Row="1" Padding="12">
+      <ContentControl Name="Results" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="460">
+          <TextBlock Text="场面分析" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
+          <TextBlock Text="在准备阶段截取完整游戏画面，核对场上和备战区干员后，可导入模拟器或生成顾问文本。"
+                     TextWrapping="Wrap" TextAlignment="Center"/>
+          <TextBlock Text="手动导入的图片不会自动归档" Opacity="0.7" HorizontalAlignment="Center"/>
+        </StackPanel>
+      </ContentControl>
+    </suki:GlassCard>
+  </Grid>
+</UserControl>

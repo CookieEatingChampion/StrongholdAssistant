@@ -56,7 +56,8 @@ class Game(GameData):
         for fn in sorted(os.listdir(md)):
             if not fn.endswith(".json") or fn == "index.json":
                 continue
-            m = json.load(open(os.path.join(md, fn), encoding="utf-8"))
+            with open(os.path.join(md, fn), encoding="utf-8") as stream:
+                m = json.load(stream)
             stage_order.append((m["stageId"], m["名称"]))
             for b in m.get("场地", []):
                 if b["场地"] != 1:          # 只保留场地1

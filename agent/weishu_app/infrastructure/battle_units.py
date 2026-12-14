@@ -1,0 +1,277 @@
+"""准备阶段棋盘定位和透明小人匹配，所有输入和标签保留在本机。"""
+
+
+from dataclasses import dataclass
+from functools import lru_cache
+import json
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtGui import QImage
+
+from .ban_image import _load_rgb
+from .paths import DATA, INSTALL_DIR, config_dir
+
+
+@lru_cache(maxsize=1)
+def season():
+    return json.loads((Path(DATA) / "operators.json").read_text(encoding="utf-8"))["season"]
+
+
+def index_path():
+    return Path(INSTALL_DIR) / "debug" / "spine" / season() / "features.npz"
+
+
+@dataclass(frozen=True)
+class Spot:
+    row: int  # -1 表示备战区
+    col: int
+    x: int    # 720 高画面中的脚底中心
+    y: int
+    tier: int
+    size: int
+    badge_x: int
+    badge_y: int
+    strength: float
+
+
+def _grid(width, collapsed, factor):
+    # 相机收起商店时会重新取景。阶数牌在角色脚点的左上方。
+    if collapsed:
+        rows = [(148, 78), (210, 82), (279, 86), (353, 90)]
+    else:
+        rows = [(103, 65.5), (156, 68), (212, 70), (273, 73.5)]
+    for row, (top, pitch) in enumerate(rows):
+        for col in range(1, 8):
+            foot = width / 2 + (col - 3 if collapsed else col - 3.5) * pitch
+            y = top + (98 if collapsed else 90)
+            yield row, col, round(foot), y, round(foot - 31 * factor), round(top + 90 * (1-factor))
+    for col in range(10):
+        x = width / 2 + (col - 5.5) * (97 if collapsed else 81)
+        y = 611 if collapsed else 495
+        yield -1, col, round(x), y, round(x - 33 * factor), round(y - 98 * factor)
+
+
+def _symbols():
+    # 阶数只用于缩小候选范围，不代表精锐。斜线为 IV、V、VI。
+    masks = np.zeros((6, 21, 21), 'f')
+    for y in range(4,17):
+        d = round((y - 4) / 3)
+        for i, xs in enumerate(((10,), (7,13), (4,10,16), (3,8+d,18-d),
+                                (5+d,15-d), (2+d,12-d,17))):
+            for x in xs:
+                masks[i,y,x-1:x+2] = 1
+    a = masks.reshape(6,-1)
+    a -= a.mean(axis=1,keepdims=True)
+    return a / np.linalg.norm(a, axis=1, keepdims=True)
+
+
+_SYMBOLS = _symbols()
+
+
+def _badge(gray, x, y, delta):
+    from numpy.lib.stride_tricks import sliding_window_view
+    if x < 15 or x + 15 >= gray.shape[1]:
+        return 0., 0, 0, 0
+    windows = sliding_window_view(gray[y-13-delta:y+14,x-15:x+16], (21,21))
+    samples = windows.reshape(-1,441).astype('f')
+    samples -= samples.mean(1,keepdims=True)
+    norms = np.maximum(np.linalg.norm(samples,axis=1),300)
+    scores = (samples @ _SYMBOLS.T) / norms[:,None]
+    i,t = np.unravel_index(scores.argmax(), scores.shape)
+    return float(scores[i,t]), int(t+1), int(i%11-5), int(i//11-3-delta)
+
+
+def locate_spots(rgb, collapsed=False, factor=1.):
+    gray = rgb.mean(2)
+    for row, col, x, y, bx, by in _grid(rgb.shape[1], collapsed, factor):
+        if x < 53 or x + 53 >= gray.shape[1]:
+            continue
+        delta = 5 if row < 0 else 21
+        quality, tier, dx, dy = _badge(gray, bx, by, delta)
+        # 顶部盟约可能遮挡一阶数字，按预期位置复核残留的竖笔和暗底。
+        if quality < .72 and row == 0 and not collapsed:
+            patch = gray[by-7:by+8,bx-5:bx+8]
+            if patch.shape == (15,13):
+                best = max(range(2,10), key=lambda k: patch[2:13,k:k+2].mean())
+                if (patch[2:13,best:best+2].mean() > 70 and
+                        patch[2:13,best+2:best+4].mean() < 46 and
+                        patch[2:13,best:best+2].std() < 26):
+                    quality, tier, dx, dy = .73, 1, best-5, 0
+        if quality < .72:
+            if row != 0 or col not in (2,3,4,5) or collapsed:
+                continue
+            # 顶部图标覆盖徽标时，另用全阶模型检索，仅强匹配可补位。
+            body = gray[y-50:y-3, x-21:x+21]
+            if (np.abs(np.diff(body, axis=1)) > 32).mean() < .10:
+                continue
+            tier, dx, dy = 0, 0, 0
+        size = (95 if row < 0 else 85) if collapsed else (82 if row < 0 else 72 + 2*row)
+        yield Spot(row, col, x, y + min(dy+2, 0), tier, size, bx+dx, by+dy, quality)
+
+
+class Gallery:
+    """将带脚底锚点的软掩膜投影到统一采样网格，批量计算加权相关性。"""
+    def __init__(self, game, path):
+        self.game = game
+        with np.load(path, allow_pickle=False) as archive:
+            self.ids = [p.split('/')[0] for p in archive['paths']]
+            self.boxes = archive['boxes']
+            self.features = archive['rgba']
+        self.cache = {}
+
+    def bank(self, tier):
+        if tier in self.cache:
+            return self.cache[tier]
+        # 两个相位、正背面和镜像参与初筛。
+        idx = [i for i, key in enumerate(self.ids) if i % (4 if tier else 16) < 2 and key in self.game.operators
+               and (not tier or self.game.operators[key].tier == tier)]
+        if not idx:
+            return None
+        x0,y0,x1,y1 = self.boxes[idx].T
+        scale = 48 / np.maximum(x1-x0, y1-y0)
+        step = (208-y0) * scale / 20
+        anchor = (128-(x0+x1)/2)*scale+23.5
+        bottom = 47-(y1-208)*scale
+        y,x = np.mgrid[-19:0,-8:9]
+        u = np.rint(anchor[:,None]+x.ravel()*step[:,None]).astype(int)
+        v = np.rint(bottom[:,None]+y.ravel()*step[:,None]).astype(int)
+        data = self.features[np.array(idx)[:,None],v.clip(0,47),u.clip(0,47)].astype('f')
+        mask = ((u>=0)&(u<48)&(v>=0)&(v<48)&(data[:,:,3]>190)).astype('f')
+        w = mask / np.maximum(mask.sum(1,keepdims=True),1)
+        rgb = data[:,:,:3]*255/np.maximum(1,data[:,:,3:])
+        rgb -= rgb.mean(2,keepdims=True)*.25
+        mean = (rgb*w[:,:,None]).sum(1)
+        ref = rgb-mean[:,None,:]
+        norm = np.sqrt((ref**2*w[:,:,None]).sum((1,2)))
+        self.cache[tier] = (idx, mean, norm, (ref*w[:,:,None]).reshape(len(idx),-1).T.copy(), w.T.copy())
+        return self.cache[tier]
+
+    def rank(self, image, spot):
+        group = self.bank(spot.tier)
+        if group is None:
+            return []
+        idx, mean, norm, ref, w = group
+        y,x = np.mgrid[-19:0,-8:9]
+        h,dy,dx = np.mgrid[.78:1.46:.04,-6:9:2,-6:7:2] if spot.tier else np.mgrid[.8:1.32:.05,-4:6:2,-4:6:2]
+        u = np.rint(spot.x+dx.ravel()[:,None]+x.ravel()*h.ravel()[:,None]*spot.size/20).astype(int)
+        v = np.rint(spot.y+dy.ravel()[:,None]+y.ravel()*h.ravel()[:,None]*spot.size/20).astype(int)
+        rgb = image[v.clip(0,image.shape[0]-1),u.clip(0,image.shape[1]-1)]
+        rgb = rgb-rgb.mean(2,keepdims=True)*.25
+        m = np.stack([rgb[:,:,i]@w for i in range(3)],axis=-1)
+        sigma = np.sqrt(np.maximum(1,(rgb**2).sum(2)@w-(m*m).sum(2)))
+        corr = (rgb.reshape(len(u),-1)@ref)/np.maximum(400,sigma*norm)
+        scores = (corr-np.linalg.norm(m-mean,axis=-1)*.002).max(0)
+        best = {}
+        for key, value in zip(idx, scores):
+            name = self.game.operators[self.ids[key]].name
+            best[name] = max(best.get(name,0.),float(value))
+        ranked = sorted(best.items(), key=lambda pair:-pair[1])[:3]
+        if not spot.tier and ranked and .47 <= ranked[0][1] < .60:
+            # 粗检索仅用一帧；可疑位置再用相应阶数的多帧模型验证。
+            from dataclasses import replace
+            tier = next(op.tier for op in self.game.operators.values() if op.name == ranked[0][0])
+            for name, value in self.rank(image, replace(spot, tier=tier)):
+                best[name] = max(best.get(name, 0.), value)
+            ranked = sorted(best.items(), key=lambda pair:-pair[1])[:3]
+        return ranked
+
+def _similarity(a, b):
+    a = a.astype('f') - a.mean(dtype='f')
+    b = b.astype('f') - b.mean(dtype='f')
+    return float(np.sum(a*b) / max(1., np.linalg.norm(a) * np.linalg.norm(b)))
+
+
+def _descriptor(rgb, spot):
+    # 脚底上方的主体用于身份复核。状态特征仅取阶数右侧的标识区域。
+    x, y, size = spot.x, spot.y, spot.size
+    body = rgb[y-size:y, x-22:x+22]
+    bx, by = spot.badge_x, spot.badge_y
+    marker = rgb[by-10:by+10,bx+14:bx+62]
+    return body[np.linspace(0,len(body)-1,32).astype(int),::2].astype('uint8'), marker.astype('uint8')
+
+
+def _status(marker, references):
+    # 同一阶数必须有正反例，且两类特征可以分开。没有样本时绝不推断普通。
+    support = {True: -1., False: -1.}
+    for elite, ref in references:
+        if elite is None or marker.shape != ref.shape:
+            continue
+        support[elite] = max(support[elite], _similarity(marker, ref))
+    best = max(support, key=support.get)
+    if (min(support.values()) > -1 and support[best] >= .94
+            and support[best] - support[not best] > .18 and marker.std() > 20):
+        return best
+    return None
+
+
+def _examples():
+    path = config_dir() / 'scene' / season()
+    for file in sorted(path.glob('*.npz'), key=lambda p: p.stat().st_mtime, reverse=True)[:500]:
+        try:
+            with np.load(file, allow_pickle=False) as data:
+                value = int(data['elite'])
+                yield str(data['name']), data['body'], data['marker'], None if value < 0 else bool(value)
+        except (OSError, KeyError, ValueError):
+            continue
+
+
+def _available(game):
+    path = index_path()
+    if not path.is_file():
+        return None
+    return Gallery(game, path)
+
+
+def read_units(game, frame, *, collapsed=False, factor=1.):
+    gallery = _available(game)
+    examples = list(_examples())
+    tiers = {op.name: op.tier for op in game.operators.values()}
+    rgb = _load_rgb(frame).astype('f')
+    results = []
+    for spot in locate_spots(rgb, collapsed, factor):
+        body, marker = _descriptor(rgb, spot)
+        scores = dict(gallery.rank(rgb, spot)) if gallery else {}
+        for name, ref, _, _ in examples:
+            if name in tiers and (not spot.tier or tiers[name] == spot.tier):
+                value = _similarity(body, ref)
+                if value >= .86:
+                    scores[name] = max(scores.get(name, 0.), value)
+        ranked = sorted(scores.items(), key=lambda item: -item[1])[:3]
+        key, score = ranked[0] if ranked else ('', 0.)
+        gap = score - (ranked[1][1] if len(ranked)>1 else 0.)
+        confirmed = score >= .60 and gap >= .12
+        if not spot.tier and not confirmed:
+            continue
+        elite = _status(marker, [(e,m) for n,_,m,e in examples if n == key]) if confirmed and spot.tier else None
+        results.append(dict(row=spot.row, col=spot.col, x=spot.x, y=spot.y, size=spot.size,
+                            badgeX=spot.badge_x, badgeY=spot.badge_y, tier=spot.tier,
+                            name=key if confirmed else '', elite=elite,
+                            candidates=[dict(name=n, score=round(s,3)) for n,s in ranked]))
+    return results, gallery is not None
+
+
+def save_corrections(game, frame, corrections, *, collapsed=False, factor=1.):
+    """仅用户显式确认时保存两块小样本。坐标必须在本帧的棋盘或备战区内。"""
+    from hashlib import sha256
+    from uuid import uuid4
+
+    folder = config_dir() / 'scene' / season()
+    names = {op.name for op in game.operators.values()}
+    rgb = _load_rgb(frame).astype('f')
+    spots = {(s.row,s.col):s for s in locate_spots(rgb,collapsed,factor)}
+    entries = []
+    for item in corrections:
+        spot = spots.get((item['row'],item['col']))
+        name, elite = item['name'], item.get('elite')
+        if spot is None or name not in names or (elite is not None and type(elite) is not bool):
+            raise ValueError("请重新识别并检查干员或位置")
+        body, marker = _descriptor(rgb,spot)
+        digest = sha256(body.tobytes()+marker.tobytes()).hexdigest()
+        entries.append((folder/(digest+'.npz'), name, body, marker, elite if spot.tier else None))
+    folder.mkdir(parents=True,exist_ok=True)
+    for path, name, body, marker, elite in entries:
+        tmp = folder/(uuid4().hex+'.npz')
+        np.savez_compressed(tmp, name=name, body=body, marker=marker, elite=-1 if elite is None else int(elite))
+        tmp.replace(path)
+    return len(entries)
