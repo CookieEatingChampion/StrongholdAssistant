@@ -281,10 +281,9 @@ def main() -> int:
         cell = (single_lane.row0 + row - 1, single_lane.col0 + col - 1)
         assert not board.place(melee.charId, *cell)
         assert board.place(ranged.charId, *cell)
-    for row, col in ((4, 2), (2, 4)):
-        assert single_lane.view[row - 1][col - 1] == "o"
-        assert not board.place(ranged.charId, single_lane.row0 + row - 1, single_lane.col0 + col - 1)
-    print("单路图：四处高台与两处禁放格 ✓")
+    assert single_lane.view[3][1] == "." and board.place(melee.charId, 4, 3)
+    assert single_lane.view[1][3] == "o" and not board.place(ranged.charId, 2, 5)
+    print("单路图：蓝门右侧可部署，四处高台与一处禁放格 ✓")
 
     print("自检通过 ✓")
     return 0

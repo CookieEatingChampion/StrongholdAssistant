@@ -2,6 +2,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -29,6 +30,19 @@ loading.GetAwaiter().GetResult();
 if (sim.Error.Length > 0) throw new Exception(sim.Error);
 sim.Board = sim.Boards.Single(b => b.Id == "act3autochess_m11");
 OperatorCard Card(string name) => sim.VisibleOperators.Single(o => o.Name == name);
+sim.MainFilter = "莱塔尼亚";
+if (sim.VisibleOperatorGroups.Count != 1 || sim.VisibleOperatorGroups[0].HasTier ||
+    sim.VisibleOperators.Select(o => o.Tier).Distinct().Count() < 2) throw new Exception("筛选结果仍分阶");
+sim.MainFilter = sim.MainChoices[0];
+var demo = sim.Slots.Single(s => s.Row == 2 && s.Col == 3);
+sim.Place(Card("空弦"), demo);
+sim.EquipTransfer(sim.VisibleTransfers.Single(t => t.Item.Grant == "灵巧"), demo);
+sim.EquipTransfer(sim.VisibleTransfers.Single(t => t.Item.Grant == "莱塔尼亚"), demo);
+if (demo.LeftEquipment?.Name != "变形同构体" || demo.RightEquipment?.Grant != "莱塔尼亚")
+    throw new Exception("替换组合失败");
+sim.Unequip(demo);
+if (demo.HasEquipment) throw new Exception("组合卸下不完整");
+sim.Clear();
 var roster = new (string Name, int Row, int Col, string Dir)[] {
     ("Mon3tr",1,6,"right"), ("凛御银灰",1,7,"down"), ("空弦",2,3,"right"),
     ("华法琳",2,5,"right"), ("佩佩",2,7,"right"), ("阿米娅",3,6,"up")
@@ -119,17 +133,28 @@ Until(() => !sim.ShowUpdating);
 if (sim.StackSummary.Replace(" · ", "\n") != summary || combos.Sum(t => t.Count) != remaining - assigned)
     throw new Exception("叠层上限或库存与预览不一致");
 foreach (var combo in combos) combo.Count = 0;
-inventory = Inventory();
+string RosterAndGear() => string.Join("|", sim.Slots.Concat(sim.Bench).Where(s => s.Occupied)
+    .Select(s => $"{s.Operator!.Name},{s.Elite}," + (s.LeftEquipment?.Name == "变形同构体" ? "" : s.EquipmentLabel)).Order());
+var carried = RosterAndGear();
 preview = new PlacementPreview();
 preview.Attach(sim);
 win = new Window { Width = 1220, Height = 610, Content = preview };
 win.Show();
+if (sim.VisibleTransfers.Sum(t => t.Total) != assigned) throw new Exception("未计入已穿戴转职");
+buttons = Get<ItemsControl>("Transfers").GetVisualDescendants().OfType<Button>()
+    .Where(b => b.DataContext is TransferOption row && row == sim.VisibleTransfers.First(t => t.Total > 0)).ToArray();
+Adjust("+");
+Generate(8);
+if (!Get<TextBlock>("Stock").Text!.EndsWith($"/ {assigned + 1} 组")) throw new Exception("重复计算穿戴库存");
+Adjust("−");
 Generate(8);
 Click("Apply");
-if (Inventory() != inventory || sim.Slots.Count(s => s.Occupied) != 8 ||
+if (RosterAndGear() != carried || combos.Sum(t => t.Count) +
+    sim.Slots.Count(s => s.LeftEquipment?.Name == "变形同构体") != assigned || sim.Slots.Count(s => s.Occupied) != 8 ||
     sim.Bench.Count(s => s.Occupied) != 2 || sim.Slots.Any(s => s.HasSummon))
     throw new Exception("从九人切换回八人时未正确回收干员或清理召唤物");
 Until(() => !sim.ShowUpdating);
+foreach (var combo in combos) combo.Count = 0;
 Console.WriteLine($"站位预览、原图对照与应用通过。{sim.StackSummary}");
 sim.Clear();
 foreach (var p in new (string Name, int R, int C, bool Elite, string Dir)[] {
@@ -172,7 +197,26 @@ var mainWindow = new MainWindow(sim, false);
 mainWindow.Show();
 Dispatcher.UIThread.RunJobs();
 using var mainFrame = mainWindow.CaptureRenderedFrame();
-if (args.Length > 0) mainFrame!.Save(Path.Combine(Path.GetDirectoryName(args[0])!, "board-106.png"));
+if (args.Length > 0) mainFrame!.Save(Path.Combine(Path.GetDirectoryName(args[0])!, "board-107.png"));
+var tiles = mainWindow.GetVisualDescendants().OfType<Button>().ToArray();
+var transfer = tiles.First(b => b.DataContext is TransferOption);
+var occupied = tiles.First(b => b.DataContext is BoardSlot { Occupied: true, Bench: false } && b.Classes.Contains("slot"));
+Point Center(Button button) => button.TranslatePoint(new Point(button.Bounds.Width/2, button.Bounds.Height/2), mainWindow)!.Value;
+mainWindow.MouseDown(Center(transfer), MouseButton.Left);
+mainWindow.MouseMove(Center(occupied), RawInputModifiers.LeftMouseButton);
+mainWindow.MouseUp(Center(occupied), MouseButton.Left);
+var recipient = (BoardSlot)occupied.DataContext!;
+if (recipient.RightEquipment?.Grant != ((TransferOption)transfer.DataContext!).Item.Grant)
+    throw new Exception("转职拖放失败");
+sim.Unequip(recipient);
+var pool = tiles.First(b => b.Classes.Contains("operator"));
+var emptyBench = tiles.First(b => b.Classes.Contains("slot") && b.DataContext is BoardSlot { Bench:true, Occupied:false });
+var near = Center(emptyBench) - new Vector(0, emptyBench.Bounds.Height/2 + 8);
+mainWindow.MouseDown(Center(pool), MouseButton.Left);
+mainWindow.MouseMove(near, RawInputModifiers.LeftMouseButton);
+mainWindow.MouseUp(near, MouseButton.Left);
+if (((BoardSlot)emptyBench.DataContext!).Operator != pool.DataContext) throw new Exception("备战区吸附失败");
+sim.Remove((BoardSlot)emptyBench.DataContext!);
 mainWindow.Hide();
 var pinned = sim.Slots.First(s => s.Occupied);
 var owner = pinned.Operator;
@@ -189,7 +233,8 @@ Get<ComboBox>("TargetBond").SelectedItem = "精准";
 Get<ComboBox>("Priority").SelectedItem = "远见优先";
 Get<CheckBox>("LockTeam").IsChecked = true;
 Get<CheckBox>("PinUnit").IsChecked = true;
-Get<CheckBox>("Reassign").IsChecked = true;
+if (Get<CheckBox>("Reassign").IsChecked != true || sim.VisibleTransfers.Sum(t => t.Total) != 1)
+    throw new Exception("重分配默认值或库存错误");
 Generate(8);
 Console.WriteLine(Get<TextBlock>("Status").Text);
 if (!Get<TextBlock>("Status").Text!.Contains("精准") || !Get<TextBlock>("Status").Text!.Contains("远见优先"))

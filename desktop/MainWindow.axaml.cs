@@ -204,6 +204,12 @@ public sealed partial class MainWindow : SukiWindow
     {
         if (_simulator.Inspected is { } slot) _simulator.Unequip(slot);
     }
+    private void ApplyTransfer(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TransferOption pair } && _simulator.Inspected is { } slot)
+            _simulator.EquipTransfer(pair, slot);
+    }
+
     private async void ApplyEquipment(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: EquipmentCard equipment } && _simulator.Inspected is { } slot)

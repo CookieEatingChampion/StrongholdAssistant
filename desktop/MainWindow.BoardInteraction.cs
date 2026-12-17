@@ -19,6 +19,17 @@ public sealed partial class MainWindow
     private Point _jianleiOrigin;
     private bool _jianleiDragged;
 
+    private void PlaceOperatorTip(object? sender, PointerEventArgs e)
+    {
+        if (sender is not Button button || ToolTip.GetTip(button) is not TextBlock tip ||
+            Screens.ScreenFromVisual(button) is not { } screen) return;
+        tip.Measure(new Size(tip.MaxWidth, double.PositiveInfinity));
+        var bottom = button.PointToScreen(new Point(0, button.Bounds.Height));
+        var space = screen.WorkingArea.Bottom - bottom.Y;
+        ToolTip.SetPlacement(button, space < (tip.DesiredSize.Height + 30) * RenderScaling
+            ? PlacementMode.Top : PlacementMode.Bottom);
+    }
+
     private void BindBoardInteraction()
     {
         AddHandler(PointerPressedEvent, BeginPointer, RoutingStrategies.Tunnel);
@@ -94,6 +105,7 @@ public sealed partial class MainWindow
             OperatorCard { Banned: false } card when button.Classes.Contains("operator") => card,
             BoardSlot { Occupied: true } slot => slot,
             EquipmentCard equipment => equipment,
+            TransferOption pair => pair,
             _ => null
         };
         if (item != null)
@@ -138,12 +150,13 @@ public sealed partial class MainWindow
             var offset = point.Position - press.Origin;
             if (Math.Max(Math.Abs(offset.X), Math.Abs(offset.Y)) < 6)
                 return;
+            CacheTargets(press.Item);
             _dragPointer = e.Pointer;
             e.Pointer.Capture(this);
         }
         var target = ValidTarget(press.Item, point.Position);
         UpdateDropButton(target);
-        UpdateDragGhost(press.Item, e.GetPosition(DragGhost), target != null);
+        UpdateDragGhost(press.Item, e.GetPosition(RootGrid), target != null);
         e.Handled = true;
     }
 
@@ -185,7 +198,9 @@ public sealed partial class MainWindow
         e.Handled = true;
         if (target?.DataContext is BoardSlot slot)
         {
-            if (press.Item is EquipmentCard equipment)
+            if (press.Item is TransferOption pair)
+                _simulator.EquipTransfer(pair, slot);
+            else if (press.Item is EquipmentCard equipment)
                 await ApplyEquipmentAsync(equipment, slot);
             else if (_simulator.BeginDeployment(press.Item, slot) && _simulator.ChoosingFacing)
                 DrawDirectionGuide();
@@ -216,29 +231,64 @@ public sealed partial class MainWindow
         pointer?.Capture(null);
     }
 
+    private readonly List<(Button Button, Rect Bounds)> _targets = new();
+
+    private void CacheTargets(object item)
+    {
+        _targets.Clear();
+        foreach (var surface in new[] { BoardSurface, BenchSurface })
+        {
+            Control clip = surface == BoardSurface ? BoardScroll : BenchSurface;
+            if (clip.TranslatePoint(default, this) is not { } origin) continue;
+            var viewport = new Rect(origin, clip.Bounds.Size);
+            foreach (var button in surface.GetVisualDescendants().OfType<Button>())
+            {
+                if (button.DataContext is not BoardSlot slot || !button.Classes.Contains("slot") ||
+                    button.TranslatePoint(default, this) is not { } top) continue;
+                var rect = viewport.Intersect(new Rect(top, button.Bounds.Size));
+                if (rect.Width <= 0 || rect.Height <= 0) continue;
+                bool valid = item switch
+                {
+                    OperatorCard card => _simulator.CanPlace(card, slot),
+                    BoardSlot source => _simulator.CanMove(source, slot),
+                    EquipmentCard or TransferOption => _simulator.CanEquip(slot),
+                    _ => false
+                };
+                if (valid) _targets.Add((button, rect));
+            }
+        }
+    }
+
     private Button? ValidTarget(object item, Point position)
     {
-        var button = FindButton(this.InputHitTest(position));
-        if (button?.DataContext is not BoardSlot slot)
-            return null;
-        return item switch
+        Button? nearest = null;
+        var best = 13d * 13;
+        foreach (var (button, rect) in _targets)
         {
-            OperatorCard card when _simulator.CanPlace(card, slot) => button,
-            BoardSlot source when _simulator.CanMove(source, slot) => button,
-            EquipmentCard when _simulator.CanEquip(slot) => button,
-            _ => null
-        };
+            if (rect.Contains(position)) return button;
+            double dx = position.X - Math.Clamp(position.X, rect.Left, rect.Right);
+            double dy = position.Y - Math.Clamp(position.Y, rect.Top, rect.Bottom);
+            double distance = dx * dx + dy * dy;
+            if (distance >= best || button.DataContext == item) continue;
+            nearest = button;
+            best = distance;
+        }
+        return nearest;
     }
 
     private void UpdateDragGhost(object item, Point position, bool valid) =>
         DragGhost.Update(item switch
         {
             OperatorCard card => card.Portrait,
+            TransferOption pair => pair.Item.Icon,
+            EquipmentCard equipment => equipment.Icon,
             BoardSlot { Operator: { } op } => op.Portrait,
             _ => null
         }, item switch
         {
             OperatorCard card => card.Name,
+            TransferOption pair => "转职 · " + pair.Item.Grant,
+            EquipmentCard equipment => equipment.Name,
             BoardSlot { Unit: { } unit } => unit.Elite ? $"{unit.Operator.Name} · 精锐" : unit.Operator.Name,
             _ => null
         }, position, valid);
@@ -256,6 +306,7 @@ public sealed partial class MainWindow
     {
         _press = null;
         _dragPointer = null;
+        _targets.Clear();
         UpdateDropButton(null);
         DragGhost.Reset();
     }

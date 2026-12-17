@@ -31,7 +31,7 @@ class Problem:
         if priority not in (None, "投资人", "远见", "奇迹"):
             raise ValueError("未知优先盟约")
         self.priority = priority
-        self.stock = check_inventory(game, inventory)
+        self.stock = dict(sorted(check_inventory(game, inventory).items()))
         self.cap, self.locked, self.pin = cap, locked, pin
         self.old = {i for i, p in enumerate(units) if not p.bench}
         self.buff = next(((i, buff[1]) for i in self.old if buff and
@@ -91,7 +91,7 @@ class Problem:
             if 0 < len(self.old) <= self.cap:
                 yield tuple(sorted(self.old))
             return
-        order = sorted(range(len(self.units)), key=lambda i: (i not in self.old, -self.units[i].elite, -self.ops[i].tier))
+        order = sorted(range(len(self.units)), key=lambda i: (-self.units[i].elite, -self.ops[i].tier))
         for size in range(min(self.cap, len(order), len(self.cells)), max(0, len(order)-BENCH_SIZE-1), -1):
             for ids in combinations(order, size):
                 if self.pin is None or self.pin in ids:
@@ -100,13 +100,12 @@ class Problem:
     def seed(self, ids):
         free = set(self.cells)
         state = []
-        for i in sorted(ids, key=lambda k: (k != self.pin, not self.ops[k].is_melee, k not in self.old)):
-            p = self.units[i]
+        for i in sorted(ids, key=lambda k: (k != self.pin, not self.ops[k].is_melee)):
             valid = free.intersection(self.allowed[i])
             if not valid:
                 return ()
-            r, c = min(valid, key=lambda k: (k != (p.row, p.col), not self.cells[k], k))
-            state.append((i, r, c, p.dir, None))
+            r, c = min(valid, key=lambda k: (not self.cells[k], k))
+            state.append((i, r, c, "right", None))
             free.remove((r, c))
         return tuple(sorted(state))
 
@@ -139,13 +138,13 @@ class Problem:
             if not self.locked:
                 if len(state) > max(1, len(self.units)-BENCH_SIZE):
                     yield state[:j] + state[j+1:]
-                for u in remaining:
+                for u in sorted(remaining):
                     if (r, c) in self.allowed[u]:
                         yield change((u, r, c, d, item if item in self.items[u] else None))
                     if len(state) < self.cap:
                         pos = next((cell for cell in self.allowed[u] if cell not in occupied), None)
                         if pos:
-                            yield tuple(sorted(state + ((u, *pos, self.units[u].dir, None),)))
+                            yield tuple(sorted(state + ((u, *pos, "right", None),)))
             for x, y in self.allowed[i]:
                 k = occupied.get((x, y))
                 if k is None:
@@ -156,18 +155,19 @@ class Problem:
                     copy[j], copy[k] = (i, x, y, d, item), (u, r, c, face, other)
                     yield tuple(copy)
 
-    def improve(self, until):
+    def improve(self, steps):
         rng = Random(42)
         current = self.best
-        while monotonic() < until:
+        while steps > 0:
             neighbors = list(self.variants(current, rng))
             if not neighbors:
                 break
             rng.shuffle(neighbors)
             winner = current
             for candidate in neighbors:
-                if monotonic() >= until:
+                if steps <= 0:
                     return
+                steps -= 1
                 if self.score(candidate) > self.score(winner):
                     winner = candidate
             if winner != current:
@@ -195,6 +195,13 @@ def solve(game, stage, units, cap=8, inventory=None, buff=None, target=None,
     start = monotonic()
     if seconds not in (1, 3, 10, 60) or cap not in (8, 9):
         raise ValueError("无效搜索预算或人数上限")
+    # 原坐标只用于锁定、副本增益及结果回填。不让拖放顺序改变搜索路径。
+    def key(p):
+        cell = (p.row, p.col)
+        return (p.charId, p.elite, tuple(p.equips), -1 if p.sale_price is None else p.sale_price,
+                locked and p.bench, bool(not p.bench and buff and cell == buff[0]),
+                bool(not p.bench and pin and cell == (pin["row"], pin["col"])))
+    units = sorted(units, key=key)
     pinned = None
     if pin:
         pinned = next((i for i,p in enumerate(units) if not p.bench and
@@ -213,7 +220,7 @@ def solve(game, stage, units, cap=8, inventory=None, buff=None, target=None,
                 break
         if not problem.best:
             raise ValueError("华法琳被不符合强力击条件的干员包围，请调整站位")
-    problem.improve(start + seconds * (.95 if seconds == 1 else .36))
+    problem.improve(1200 if seconds == 1 else seconds * 1300)
     proof, bound, method = False, None, "局部搜索"
     if seconds > 1:
         try:
@@ -221,10 +228,9 @@ def solve(game, stage, units, cap=8, inventory=None, buff=None, target=None,
         except ImportError:
             method = "未安装精确求解器"
         else:
-            proof, bound = optimize(problem, start + seconds)
+            proof, bound = optimize(problem, float("inf"), limit=seconds * 2)
             method = "CP-SAT"
-        if not proof:
-            problem.improve(start + seconds)
+
     result = problem.result()
     score = problem.value[0]
     if priority:

@@ -19,7 +19,7 @@
       <ComboBox Name="Budget" Width="144" Margin="0,0,14,0"/>
       <CheckBox Name="LockTeam" Content="锁定上场阵容" Margin="0,0,14,0"/>
       <CheckBox Name="PinUnit" Content="固定选中干员" Margin="0,0,14,0" ToolTip.Tip="固定在原格，仍可调整朝向"/>
-      <CheckBox Name="Reassign" Content="重分配已穿戴转职" ToolTip.Tip="回收完整转职组合，未用的组合返还库存。其他装备保持原样"/>
+      <CheckBox Name="Reassign" IsChecked="True" Content="重分配已穿戴转职" ToolTip.Tip="回收完整转职组合，未用的组合返还库存。其他装备保持原样"/>
     </WrapPanel>
     </StackPanel>
     <Border Grid.Row="1" Grid.RowSpan="2" CornerRadius="12" Padding="12" Background="{DynamicResource AssistantTile}">
@@ -63,7 +63,7 @@
           <TextBlock Text="转职组合" FontSize="17" FontWeight="Bold"/>
           <TextBlock Grid.Column="1" Name="Stock" VerticalAlignment="Center"/>
         </Grid>
-        <TextBlock Grid.Row="1" Text="只填未装备的组数 · 每组占两个装备格" FontSize="12" Opacity=".8"/>
+        <TextBlock Grid.Row="1" Text="总数含已穿戴 · 加减调整备用组数" FontSize="12" Opacity=".8"/>
         <ScrollViewer Grid.Row="2">
           <ItemsControl Name="Transfers">
             <ItemsControl.ItemTemplate>
@@ -79,7 +79,7 @@
                       <TextBlock Text="{Binding Item.Name}" FontSize="11" Opacity=".75"/>
                     </StackPanel>
                     <Button Grid.Column="4" Content="−" Padding="0" Width="27" Height="27" Click="RemovePair"/>
-                    <TextBlock Grid.Column="5" Text="{Binding Count}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold"/>
+                    <TextBlock Grid.Column="5" Text="{Binding Total}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold"/>
                     <Button Grid.Column="6" Content="+" Padding="0" Width="27" Height="27" Click="AddPair"/>
                   </Grid>
                 </StackPanel>

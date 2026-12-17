@@ -16,13 +16,13 @@ public sealed partial class PlacementPreview : UserControl
     {
         _simulator = simulator;
         Tiles.Tag = simulator.Columns;
-        Transfers.ItemsSource = simulator.TransferOptions.Where(t => t.Item.Grant != "维多利亚" ||
-            t.Item.Name == "维式重锤").ToArray();
+        simulator.RefreshTransfers();
+        Transfers.ItemsSource = simulator.VisibleTransfers;
         Priority.ItemsSource = new[] { "无额外优先", "投资人优先", "远见优先", "奇迹优先" };
         Priority.SelectedIndex = 0;
         Mode.ItemsSource = new[] { "AlphaArk", "极限叠层", "均衡站位" };
         Mode.SelectedIndex = 0;
-        Budget.ItemsSource = new[] { "快速 1 秒", "标准 3 秒", "深度 10 秒", "极限 60 秒" };
+        Budget.ItemsSource = new[] { "快速", "标准", "深度", "极限" };
         Budget.SelectedIndex = 1;
         TargetBond.ItemsSource = new[] { "全部盟约" }.Concat(simulator.Catalog!.Bonds
             .Select(b => b.Name).Where(n => n is not ("独行" or "协防" or "协防干员" or "调和"))).ToArray();
@@ -56,9 +56,14 @@ public sealed partial class PlacementPreview : UserControl
     private void ChangePair(object? sender, int change)
     {
         if (sender is not Button { DataContext: TransferOption pair } || !Run.IsEnabled) return;
-        int before = pair.Count;
-        pair.Count += change;
-        if (before != pair.Count) Reset();
+        if (_simulator is not { } simulator || change > 0 && pair.Total >= 99) return;
+        var source = change < 0 && pair.Count == 0
+            ? simulator.TransferOptions.FirstOrDefault(t => t.Item.Grant == pair.Item.Grant && t.Count > 0)
+            : pair;
+        if (source == null) return;
+        source.Count += change;
+        simulator.RefreshTransfers();
+        Reset();
     }
 
     private void Reset()
@@ -78,10 +83,11 @@ public sealed partial class PlacementPreview : UserControl
         if (_simulator is not { } simulator) return;
         bool proposed = _plan != null && Compare.IsChecked != true;
         var slots = proposed ? _plan!.Preview.Slots : simulator.Slots;
-        var count = simulator.TransferOptions.Sum(t => t.Count);
-        var used = proposed ? _plan!.Result.Moves.Count(m => m.Transfer != null) : 0;
-        if (proposed) count = _plan!.Inventory.Values.Sum();
-        Stock.Text = proposed ? $"已分配 {used} / {count} 组" : $"可用 {count} 组";
+        var count = simulator.VisibleTransfers.Sum(t => t.Total);
+        var worn = count - simulator.TransferOptions.Sum(t => t.Count);
+        var used = proposed ? _plan!.Result.Moves.Count(m => m.Transfer != null) +
+            (_plan.Reassign ? 0 : worn) : worn;
+        Stock.Text = $"已分配 {used} / {count} 组";
         var evaluation = proposed ? _plan!.Evaluation : simulator.LastEvaluation;
         Bonds.ItemsSource = simulator.ProgressFor(evaluation);
         StackLimit.ItemsSource = SimulatorViewModel.LinesFor(evaluation);
@@ -107,7 +113,7 @@ public sealed partial class PlacementPreview : UserControl
                 new[] { 1, 3, 10, 60 }[Budget.SelectedIndex],
                 stack && TargetBond.SelectedIndex > 0 ? TargetBond.SelectedItem as string : null,
                 stack && LockTeam.IsChecked == true, stack && PinUnit.IsChecked == true ? simulator.Inspected : null,
-                stack && Reassign.IsChecked == true,
+                !stack || Reassign.IsChecked == true,
                 stack && Priority.SelectedIndex > 0 ? ((string)Priority.SelectedItem!)[..^2] : null);
             _plan = await simulator.GeneratePlacementAsync(Personnel.IsChecked == true, !stack && Summons.IsChecked == true, search, running.Token);
             Compare.IsEnabled = true;

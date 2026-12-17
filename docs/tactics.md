@@ -15,7 +15,7 @@
 - 地图模板同时记录备战席干员的槽位、精锐和朝向。放置时优先还原原槽位，冲突时使用其他空位，再收纳无法部署的棋盘干员。空间不足则不写入任何副本。旧模板按没有备战席条目处理。
 
 - 极限叠层不需要 AlphaArk 服务。可选合计或指定盟约、锁定上场名单、固定当前选中副本的位置、回收已穿戴的完整转职参与分配。其他装备不移动。非锁定模式允许少上场。上限按当前规则静态计算，未确定的最高盟约归属不计分。不优化战斗与召唤物。
-- 快速档只运行局部搜索。标准、深度、极限档在局部搜索后调用 OR-Tools CP-SAT，时间预算分别为 3、10、60 秒，启动和界面复核另计。按上场组合与转职分配分别求上界。只有覆盖全部组合且上界与主目标复算值一致时才标记已证明最优。指定盟约时证明范围仅为该盟约。
+- 快速档只运行局部搜索。标准、深度、极限档在局部搜索后调用 OR-Tools CP-SAT，使用固定候选数、单线程确定性求解预算及固定随机种子。档位代表计算量，实际用时取决于阵容和机器。未锁定时忽略起始站位和朝向，同版本同档位、同阵容与库存及相同目标下可复现。锁定名单、固定格子、精锐状态、坚雷增益归属和禁止重分配会改变条件。按上场组合与转职分配分别求上界。只有覆盖全部组合且上界与主目标复算值一致时才标记已证明最优。指定盟约时证明范围仅为该盟约。
 - 均衡模式保留 AlphaArk 推荐及最多三个其他高叠层候选，以同批次模型评分与确定叠层的归一化值等权比较。该模式和原版均需要本地服务。
 - 在仓库根目录用项目 Python 运行 `tools/stack_teacher.py --generate 48` 生成已证明最优的训练样本。使用 AlphaArk 的 PyTorch 环境运行 `tools/stack_teacher.py --train 4`，最后用项目 Python 运行 `tools/stack_teacher.py --evaluate`。样本、验证指标与实验权重保存在 debug/stack-teacher 下，重复运行会更新这些实验文件。保持原版权重不变。
 
@@ -23,21 +23,18 @@
 
 左侧显示当前棋盘或推荐棋盘的本回合叠层上限与盟约人数。勾选「查看原站位」时，棋盘、备战席和左侧数据一起切换。上限按可重复触发事件打满计算，未知最高层数的效果单独列出。
 
-右侧按主盟约、副盟约和目录顺序列出变形同构体与可授予盟约的装备。每次点加号增加一整组，只登记尚未装备的组合。维多利亚只显示维式重锤一行。库存按地图在当前会话内保留，调整数量后需要重新生成。取消不会扣减，应用时只扣实际穿戴的组数。手动卸装后如需再分配，请自行补回库存。
+右侧按主盟约、副盟约和目录顺序列出变形同构体与可授予盟约的装备。主棋盘可将整组拖到干员身上，也可选中干员后点击组合。更换、卸下按整组处理，不覆盖无关装备。预览显示场上、备战席及备用的总数，加减号只增减备用组。维式重锤的不同版本合并计数，分配时保留实际道具。默认可重分配已穿戴组合，极限叠层可取消勾选锁定原穿戴者。应用时未分配的组合保留在本地图的会话库存。
 
 AlphaArk 的站位接口返回位置与朝向。助手先在选人时估计可补齐的盟约，再把预分配的装备、有效盟约和人数传入模型。存在可用组合时，本地对候选布局重新搜索分配，勾选召唤物时优先容纳更多召唤物，随后依次比较确定的叠层上限总和、激活数量和节省的转职组数。仅为两格均空且没有对应原生盟约的上场干员新增装备。搜索保留有限数量的分支，不保证全局最优，也不模拟实际战斗触发次数。
 
 ## 本地站位服务
 
-本机源码目录下已放好可选运行文件。服务未启动时在项目根目录单独运行下列命令，保持终端打开，结束时按 Ctrl+C。
+站位生成器和评分器原作者为 [Archettto](https://github.com/Archettto)，来自 [AlphaArk 固定版本](https://github.com/Archettto/alpha-ark/tree/832e8b46e581e0ad26911746934d6c0d6ba3df75)。上游源码采用 GPL-3.0-or-later，[v0.3.0 权重](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.0) 采用 CC BY-NC 4.0，仅限非商业用途。游戏数据及衍生表归原权利人所有，参见[上游声明](https://github.com/Archettto/alpha-ark/blob/main/NOTICE.md)。
 
-```powershell
-..\Stronghold-RL\.venv\Scripts\python.exe -B tools/start_alpha_ark.py
-```
-
-服务使用 CPU，只监听 127.0.0.1:8850。启动脚本先校验两份权重。客户端请求超时 4 秒，站位模式 a、16 个采样、种子 42。没有可用服务时不影响其他功能。
-
-换机器需另行准备 [AlphaArk 源码](https://github.com/Archettto/alpha-ark/tree/832e8b46e581e0ad26911746934d6c0d6ba3df75)、Python、NumPy 和 PyTorch。默认目录为 debug/alpha-ark，也可设置 ALPHA_ARK_HOME。保留 training、engine/tables_v3_1_1.json 和 data/versions/act3autochess-v3_1_1。版本数据可在独立 AlphaArk 检出目录运行 `git apply --whitespace=nowarn --include="data/versions/*" data/sp-data.patch` 生成。将 [v0.3.0 发布页](https://github.com/Archettto/alpha-ark/releases/tag/v0.3.0) 的 placement-v0.1.0.pt、placement-scorer-v0.1.0.pt 放到 AlphaArk 根目录，文件名前加 verified-。代码、数据、权重保留在本机忽略目录，不纳入桌面包。权重限非商业使用，参见[上游声明](https://github.com/Archettto/alpha-ark/blob/main/NOTICE.md)。
+1. 极限叠层可直接离线使用。AlphaArk 和均衡站位需要本地模型服务。
+2. 在 Windows 安装 64 位 Python 3.11–3.13。双击发行包或源码目录中的 `tools/AlphaArk.cmd`。首次运行从 GitHub 下载固定版本源码与两份权重并校验 SHA-256，在独立虚拟环境安装 NumPy 和 CPU PyTorch。缓存位于 `%LOCALAPPDATA%/StrongholdAssistant/AlphaArk`。
+3. 看到 `serving on 127.0.0.1:8850` 后保持窗口打开，结束时按 Ctrl+C。下次仍用同一入口，已验证的文件可复用。服务使用模式 a、16 个采样、种子 42。客户端请求超时 4 秒。
+4. 发行包自带 `assets/data/alpha_placement_v311.json`，由 `tools/build_placement_data.py` 从 AlphaArk V3_1_1 导出客户端所需的干员、装备、路线及召唤物字段。开发者也可通过 `ALPHA_ARK_HOME` 指定完整的本地数据目录并用已安装依赖的 Python 执行 `tools/start_alpha_ark.py`。
 
 ## 复核样例
 

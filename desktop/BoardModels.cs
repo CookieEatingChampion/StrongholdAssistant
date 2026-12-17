@@ -108,6 +108,7 @@ public sealed record EquipmentGroup(int Tier, EquipmentCard[] Items)
 
 public sealed record OperatorTierGroup(int Tier, OperatorCard[] Items)
 {
+    public bool HasTier => Tier > 0;
     public string Label => $"{Tier} 阶";
 }
 

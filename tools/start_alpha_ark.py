@@ -9,13 +9,15 @@ ROOT = Path(__file__).resolve().parents[1]
 HOME = Path(os.environ.get("ALPHA_ARK_HOME", ROOT / "debug/alpha-ark")).resolve()
 
 
+WEIGHTS = {
+    "placement-v0.1.0.pt": "137889334e32c96b2c5f6e82a3cedc6b6600778ccf8b012e2b3cdd3ab75a93e3",
+    "placement-scorer-v0.1.0.pt": "554dba3c8ffb33b0ad1f213b6f7b8313c8a0bdd89970c0b4758463195257364a",
+}
+
+
 def command(port=8850):
-    generator = HOME / 'verified-placement-v0.1.0.pt'
-    scorer = HOME / 'verified-placement-scorer-v0.1.0.pt'
-    for path, digest in (
-        (generator, '137889334e32c96b2c5f6e82a3cedc6b6600778ccf8b012e2b3cdd3ab75a93e3'),
-        (scorer, '554dba3c8ffb33b0ad1f213b6f7b8313c8a0bdd89970c0b4758463195257364a'),
-    ):
+    generator, scorer = (HOME / ("verified-" + name) for name in WEIGHTS)
+    for path, digest in zip((generator, scorer), WEIGHTS.values()):
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f"权重校验失败 {path.name}")
     env = dict(os.environ, ECON_VERSION='act3autochess@V3_1_1',

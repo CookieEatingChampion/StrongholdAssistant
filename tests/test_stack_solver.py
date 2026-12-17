@@ -3,7 +3,7 @@ from itertools import permutations, product
 from time import monotonic
 
 from weishu_app.application.stack_exact import fixed, optimize
-from weishu_app.application.stack_solver import DIRECTIONS, Problem
+from weishu_app.application.stack_solver import DIRECTIONS, Problem, solve
 from weishu_app.domain.models import Placement
 from weishu_app.domain.stacking import warfarin_facing
 from weishu_app.infrastructure.game_catalog import Game
@@ -73,6 +73,21 @@ class ExactTests(unittest.TestCase):
                         for cells in permutations(p.allowed[0]) for dirs in product(*choices))
             self.assertEqual((value, bound), (brute, brute))
             self.assertGreater(value[0], 0)
+
+    def test_single_lane_reproducible(self):
+        field = self.game.fields["act3autochess_m03", 1]
+        self.assertEqual((field.matrix[4][3], field.view[3][1]), (".", "."))
+        names = "Mon3tr 霍尔海雅 华法琳 空弦 纯烬艾雅法拉 佩佩 薇薇安娜 华法琳 艾雅法拉".split()
+        cells = [(2,6), (2,7), (3,4), (3,5), (3,6), (3,7), (4,4), (4,5), (-1,3)]
+        def run(order, face):
+            units = [Placement(self.ids[names[i]], r, c, elite=i < 7, dir=face,
+                               bench=r < 0, slot=c) for i, (r,c) in zip(order, cells)]
+            result = solve(self.game, "act3autochess_m03", units, inventory={"莱塔尼亚小鼓": 2})
+            self.assertEqual(sum(bool(m["transfer"]) for m in result["moves"]), 2)
+            return result["score"], result["trials"]
+        first = run(range(9), "right")
+        self.assertGreaterEqual(first[0], 832)
+        self.assertEqual(first, run([0, 8, 3, 2, 5, 4, 7, 6, 1], "down"))
 
     def test_power_strike(self):
         for name in ("空弦", "隐德来希", "锏", "霍尔海雅"):

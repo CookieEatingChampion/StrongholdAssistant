@@ -30,6 +30,12 @@ $argsForWorker = @('-B', '-m', 'PyInstaller', '--noconfirm', '--distpath', $pack
 & $python @argsForWorker
 if ($LASTEXITCODE -ne 0) { throw 'Python 运行时打包失败' }
 
+$serviceTools = Join-Path $pack 'tools'
+[void][IO.Directory]::CreateDirectory($serviceTools)
+foreach ($script in @('AlphaArk.cmd', 'setup_alpha_ark.py', 'start_alpha_ark.py')) {
+    Copy-Item -LiteralPath (Join-Path $root "tools/$script") -Destination $serviceTools
+}
+Copy-Item -LiteralPath (Join-Path $root 'docs/tactics.md') -Destination $serviceTools
 $exe = Join-Path $pack 'StrongholdAssistant.exe'
 Move-Item -LiteralPath (Join-Path $pack 'StrongholdAssistant.Desktop.exe') -Destination $exe -Force
 foreach ($file in @($exe, (Join-Path $pack 'coreclr.dll'),

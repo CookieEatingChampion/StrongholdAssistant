@@ -2,6 +2,10 @@
 
 基于 [MaaPracticeBoilerplate](https://github.com/MaaXYZ/MaaPracticeBoilerplate) 的卫戍协议辅助项目。默认桌面程序位于 `desktop/`，MaaFramework 配置位于 `assets/`，共用 Python 业务逻辑位于 `agent/weishu_app/`。
 
+## 站位与叠层
+
+极限叠层可离线使用。AlphaArk 与均衡站位使用 [Archettto 的 AlphaArk](https://github.com/Archettto/alpha-ark)。发行包附带站位映射数据。新电脑安装 64 位 Python 3.11–3.13 后，双击 `tools/AlphaArk.cmd` 同步并启动本地服务。模型权重仅限非商业用途，详见[安装与署名](docs/tactics.md#本地站位服务)。
+
 ## 目录
 
 ```text

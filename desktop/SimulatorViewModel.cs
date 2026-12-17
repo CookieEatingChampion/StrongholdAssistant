@@ -112,6 +112,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             ClearJianleiTarget();
             StopFollowing();
             Set(ref _board, value);
+            Notify(nameof(VisibleTransfers));
             if (value.Id != "simple")
                 _lastMap = value.Id;
             Notify(nameof(ModeButton));
@@ -206,6 +207,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             EquipmentGroups = Equipment.GroupBy(item => item.Tier).OrderBy(group => group.Key)
                 .Select(group => new EquipmentGroup(group.Key, group.ToArray())).ToArray();
             Notify(nameof(EquipmentGroups));
+            Notify(nameof(VisibleTransfers));
             foreach (var draft in _drafts.Values)
                 foreach (var slot in draft.Slots.Concat(draft.Bench))
                     slot.ShowName = ShowOperatorNames;
@@ -339,7 +341,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     {
         if (slot.Unit is not { Equips.Length: > 0 } unit)
             return;
-        slot.Unit = unit with { Equips = unit.Equips[..^1] };
+        slot.Unit = unit with { Equips = PairOf(unit) != null ? [] : unit.Equips[..^1] };
         BoardChanged();
     }
 
@@ -523,7 +525,12 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             (MainFilter == MainChoices[0] || op.Main.Contains(MainFilter)) &&
             (SubFilter == SubChoices[0] || op.Sub.Contains(SubFilter)) &&
             (!OnlyPreferred || op.Preferred) && (!HideBanned || !op.Banned)).ToArray();
-        VisibleOperatorGroups = _visible.GroupBy(op => op.Tier)
+        var filtered = term.Length > 0 || tier > 0 || OnlyPreferred ||
+                       MainFilter != MainChoices[0] || SubFilter != SubChoices[0];
+        if (filtered) _visible = _visible.OrderBy(op => op.Name, StringComparer.Ordinal).ToArray();
+        VisibleOperatorGroups = filtered
+            ? (_visible.Count == 0 ? [] : [new OperatorTierGroup(0, _visible.ToArray())])
+            : _visible.GroupBy(op => op.Tier)
             .OrderBy(group => group.Key)
             .Select(group => new OperatorTierGroup(group.Key, group.ToArray())).ToArray();
         Notify(nameof(VisibleOperators));

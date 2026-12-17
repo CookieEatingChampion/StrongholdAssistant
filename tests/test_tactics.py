@@ -10,7 +10,7 @@ from weishu_app.domain.models import Placement
 from weishu_app.domain.stacking import turn_stack_upper_bound
 from weishu_app.infrastructure.game_catalog import Game
 from weishu_app.infrastructure.alpha_ark import (
-    build_catalog, placement_moves, query, resolve_piece, select_lineup, summon_markers,
+    build_catalog, placement_moves, query, resolve_piece, select_lineup, summon_markers, suggest,
 )
 
 
@@ -24,6 +24,14 @@ class Tactics(unittest.TestCase):
         board = {(0, i): Placement(self.ids[n], 0, i) for i, n in enumerate(names)}
         bench = [Placement(self.ids[n], -1, i, bench=True, slot=i) for i, n in enumerate(reserve)]
         return turn_stack_upper_bound(self.game, board, bench)
+
+    @patch.dict("os.environ", ALPHA_ARK_HOME="debug/test-no-local-alpha-ark")
+    @patch("weishu_app.infrastructure.alpha_ark.query", return_value=([[1, "11,5", "DOWN"]], []))
+    def test_bundled_placement_catalog(self, service):
+        units = [Placement(self.ids["渡桥"], 2, 5, elite=True)]
+        result = suggest(self.game, "act3autochess_m11", units, summons=True)
+        self.assertEqual(result["summons"][0]["name"], "樱桃三号")
+        service.assert_called_once()
 
     def test_support_and_highest(self):
         core = ["泡泡", "莎草", "卡涅利安"]

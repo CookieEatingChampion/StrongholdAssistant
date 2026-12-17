@@ -5,7 +5,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
-from .paths import INSTALL_DIR
+from .paths import DATA, INSTALL_DIR
 from ..domain.models import BENCH_SIZE
 from ..domain.stacking import warfarin_facing
 from ..application.transfer_planner import arrange, check_inventory
@@ -48,7 +48,7 @@ def query(state, alternatives=False, rating=False):
             raise ValueError("站位服务没有接受当前局面")
         result = json.loads(response.read(65536))
     except (OSError, http.client.HTTPException) as exc:
-        raise ValueError("未连接到本地 AlphaArk，请先启动 tools/start_alpha_ark.py") from exc
+        raise ValueError("请先运行 tools\\AlphaArk.cmd 启动本地服务，或切换到离线极限叠层") from exc
     finally:
         client.close()
     if not isinstance(result, dict) or result.get("fallback") or result.get("error"):
@@ -182,10 +182,18 @@ def suggest(game, stage, units, personnel=False, summons=False, transfers=None, 
         raise ValueError("请先选择普通地图，并在场上或备战席放置干员")
     home = Path(os.environ.get("ALPHA_ARK_HOME", Path(INSTALL_DIR) / "debug/alpha-ark"))
     data = home / "data/versions/act3autochess-v3_1_1"
+    tables_file = home / "engine/tables_v3_1_1.json"
+    files = [data / (name + ".json") for name in ("chess", "items", "stages", "tokens")]
+    bundled = None
+    if not all(path.is_file() for path in [tables_file, *files]):
+        bundled = json.loads((Path(DATA) / "alpha_placement_v311.json").read_text(encoding="utf-8"))
+
     def read(key):
-        return json.loads((data / (key + ".json")).read_text(encoding="utf-8"))
-    if not (data / "chess.json").is_file():
-        raise ValueError("缺少本地 AlphaArk V3_1_1 数据")
+        if bundled is not None:
+            return bundled[key]
+        path = tables_file if key == "tables" else data / (key + ".json")
+        return json.loads(path.read_text(encoding="utf-8"))
+
     terrain = read("stages").get(stage)
     if not terrain or not terrain["active"]:
         raise ValueError("AlphaArk 尚未支持这张地图")
@@ -255,7 +263,7 @@ def suggest(game, stage, units, personnel=False, summons=False, transfers=None, 
     moves, markers, total = [], [], 0
     best, seen = None, set()
     if summons:
-        tables = json.loads((home / "engine/tables_v3_1_1.json").read_text(encoding="utf-8"))
+        tables = read("tables")
         tokens = read("tokens")
     # 部分先锋在模型中可站高台。先校验本地限制，最后再尝试服务返回的初始布局。
     for candidate in [plan, *candidates[1:], *candidates[:1]]:

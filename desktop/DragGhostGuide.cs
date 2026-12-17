@@ -16,8 +16,8 @@ public sealed class DragGhostGuide : Control
     private static readonly IBrush InvalidFrame = Brush.Parse("#D65A52");
     private Bitmap? _portrait;
     private string _caption = "";
-    private Point? _position;
-    private Vector _motion = new(1, 1);
+    private readonly TranslateTransform _offset = new();
+    public DragGhostGuide() => RenderTransform = _offset;
     private bool _valid = true;
 
     public void Update(Bitmap? portrait, string? caption, Point? position, bool valid)
@@ -27,42 +27,28 @@ public sealed class DragGhostGuide : Control
             Reset();
             return;
         }
-        if (_position is { } previous && previous != position.Value)
-        {
-            var delta = position.Value - previous;
-            var length = Math.Sqrt(delta.X * delta.X + delta.Y * delta.Y);
-            if (length > .5)
-                _motion = new Vector(delta.X / length, delta.Y / length);
-        }
+        _offset.X = position.Value.X;
+        _offset.Y = position.Value.Y;
+        if (_portrait == portrait && _caption == caption && _valid == valid) return;
         _portrait = portrait;
         _caption = caption ?? "";
-        _position = position;
         _valid = valid;
         InvalidateVisual();
     }
 
     public void Reset()
     {
-        if (_position == null && _portrait == null)
-            return;
-        _position = null;
+        if (_portrait == null) return;
         _portrait = null;
         _caption = "";
-        _motion = new Vector(1, 1);
         InvalidateVisual();
     }
 
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        if (_position is not { } position || _portrait is not { } portrait)
-            return;
-
-        for (var index = 3; index >= 1; index--)
-        {
-            var echo = position - new Vector(_motion.X * 9 * index, _motion.Y * 9 * index);
-            DrawPortrait(context, portrait, echo, PortraitSize - index * 1.5, null, .06 + (3 - index) * .035);
-        }
+        if (_portrait is not { } portrait) return;
+        var position = new Point(0, 0);
         DrawPortrait(context, portrait, position, PortraitSize,
             _valid ? ValidFrame : InvalidFrame, .82);
         DrawCaption(context, position);

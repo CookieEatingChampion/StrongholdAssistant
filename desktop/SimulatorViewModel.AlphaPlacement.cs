@@ -15,7 +15,18 @@ public sealed class TransferOption(EquipmentCard orb, EquipmentCard item, string
     public string Heading { get; } = heading;
     public bool HasHeading => Heading.Length > 0;
     private int _count;
-    public int Count { get => _count; set => Set(ref _count, Math.Clamp(value, 0, 99)); }
+    public int Count
+    {
+        get => _count;
+        set { if (Set(ref _count, Math.Clamp(value, 0, 99))) Notify(nameof(Total)); }
+    }
+    public int Included { get; private set; }
+    public int Total => Count + Included;
+    internal void Include(int n)
+    {
+        Included = n;
+        Notify(nameof(Total));
+    }
 }
 
 public sealed partial class SimulatorViewModel
@@ -40,6 +51,36 @@ public sealed partial class SimulatorViewModel
             }
             return _transferOptions[Board.Id] = rows.ToArray();
         }
+    }
+
+    public TransferOption[] VisibleTransfers => Equipment.Count == 0 ? [] :
+        TransferOptions.Where(t => t.Item.Grant != "维多利亚" || t.Item.Name == "维式重锤").ToArray();
+
+    internal void RefreshTransfers()
+    {
+        // 同一盟约的不同锤子合并显示，实际分配仍保留各道具名称。
+        var stock = Inventory(true);
+        foreach (var row in VisibleTransfers)
+            row.Include(TransferOptions.Where(t => t.Item.Grant == row.Item.Grant)
+                .Sum(t => stock.GetValueOrDefault(t.Item.Name)) - row.Count);
+    }
+
+    public void EquipTransfer(TransferOption pair, BoardSlot slot)
+    {
+        if (!CanEquip(slot) || slot.Unit is not { } unit) return;
+        if (unit.Operator.Main.Concat(unit.Operator.Sub).Contains(pair.Item.Grant))
+        {
+            Notice = $"已拥有{pair.Item.Grant}盟约";
+            return;
+        }
+        if (PairOf(unit) == null && unit.Equips.Any(e => e != pair.Orb && e != pair.Item))
+        {
+            Notice = "请先卸下其他装备";
+            return;
+        }
+        slot.Unit = unit with { Equips = [pair.Orb, pair.Item] };
+        Inspect(slot);
+        BoardChanged();
     }
 
     private static EquipmentCard? PairOf(Unit? unit) =>
@@ -130,7 +171,7 @@ public sealed partial class SimulatorViewModel
                 action = "alphaPlacement", stage, units, personnel, summons, transfers, squadBuff,
                 search.Mode, search.Seconds, search.Target, search.Locked, search.Priority,
                 pin = search.Pin is { } pinned ? new { pinned.Row, pinned.Col } : null
-            }, search.Seconds + 22, cancel);
+            }, search.Seconds * 5 + 22, cancel);
         if (!string.IsNullOrEmpty(result.Error))
             throw new InvalidOperationException(result.Error);
         var layout = ResolveMoves(revision, stage, cap, result, transfers, search.Reassign);

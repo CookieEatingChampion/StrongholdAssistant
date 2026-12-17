@@ -9,7 +9,7 @@
                  UseLayoutRounding="True" TextOptions.BaselinePixelAlignment="Aligned"
                  TextOptions.TextRenderingMode="Antialias" TransparencyLevelHint="None"
                  FontFamily="{DynamicResource DefaultFontFamily}" FontSize="{DynamicResource AssistantFont13}"
-                 Width="1358" Height="738" MinWidth="1152" MinHeight="655"
+                 Width="1380" Height="756" MinWidth="1152" MinHeight="655"
                  WindowStartupLocation="CenterScreen" BackgroundStyle="Flat"
                  BackgroundAnimationEnabled="False" LogoDoubleTapClosesWindow="False">
   <suki:SukiWindow.LogoContent>
@@ -189,7 +189,7 @@
   <Grid x:Name="RootGrid" ColumnDefinitions="*,Auto">
   <TabControl x:Name="WorkspaceTabs" SelectionChanged="LeaveBoardTab">
     <TabItem Header="阵容模拟">
-  <Grid RowDefinitions="Auto,Auto,8.4*,3.2*" RowSpacing="8" Margin="12,9,12,11">
+  <Grid RowDefinitions="Auto,Auto,8*,3.65*" RowSpacing="8" Margin="12,9,12,11">
     <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
       <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
         <TextBlock Text="阵容模拟" FontSize="{DynamicResource AssistantFont20}" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -336,7 +336,7 @@
           </Grid>
           <StackPanel Grid.Row="2" Spacing="2">
             <TextBlock Text="备战区" FontSize="{DynamicResource AssistantFont11}" Classes="muted" />
-            <ItemsControl ItemsSource="{Binding Bench}" ItemTemplate="{StaticResource BoardTile}" Classes="bench">
+            <ItemsControl x:Name="BenchSurface" ItemsSource="{Binding Bench}" ItemTemplate="{StaticResource BoardTile}" Classes="bench">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="10" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             </ItemsControl>
           </StackPanel>
@@ -377,6 +377,28 @@
             <TextBlock Text="{Binding ShopStatus}" Classes="muted" FontSize="{DynamicResource AssistantFont11}" TextWrapping="Wrap" />
           </StackPanel>
           <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="6">
+              <TextBlock Text="转职组合" FontWeight="Bold" />
+              <ItemsControl ItemsSource="{Binding VisibleTransfers}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="local:TransferOption">
+                    <Button Theme="{StaticResource TileButton}" Classes="equipment" Cursor="Hand"
+                            Width="93" Margin="0,0,4,4" Click="ApplyTransfer"
+                            AutomationProperties.Name="{Binding Item.Grant}" ToolTip.Tip="{Binding Item.Details}">
+                      <StackPanel Margin="2,3">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                          <Image Source="{Binding Orb.Icon}" Width="26" Height="26"/>
+                          <TextBlock Text="+" VerticalAlignment="Center"/>
+                          <Image Source="{Binding Item.Icon}" Width="26" Height="26"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Item.Grant}" FontSize="11" HorizontalAlignment="Center"/>
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="普通道具" FontWeight="Bold" />
             <ItemsControl ItemsSource="{Binding EquipmentGroups}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="local:EquipmentGroup">
@@ -404,12 +426,13 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            </StackPanel>
           </ScrollViewer>
         </Grid>
       </suki:GlassCard>
     </Grid>
 
-    <suki:GlassCard Grid.Row="3" x:Name="PoolCard" MinHeight="138" IsOpaque="True" Padding="9">
+    <suki:GlassCard Grid.Row="3" x:Name="PoolCard" MinHeight="180" IsOpaque="True" Padding="7">
       <Grid RowDefinitions="Auto,*" RowSpacing="5">
         <WrapPanel>
           <TextBlock Classes="section" Text="干员池" VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -429,18 +452,21 @@
             <ItemsControl ItemsSource="{Binding VisibleOperatorGroups}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="local:OperatorTierGroup">
-                  <StackPanel Margin="0,0,0,6">
-                    <TextBlock Text="{Binding Label}" Classes="muted" FontSize="{DynamicResource AssistantFont11}" Margin="0,0,0,3" />
+                  <StackPanel>
+                    <TextBlock Text="{Binding Label}" IsVisible="{Binding HasTier}" Classes="muted" FontSize="10" />
                 <ItemsControl ItemsSource="{Binding Items}">
                   <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="local:OperatorCard">
-                      <Grid Width="57" Height="53" Margin="0,0,4,4">
+                      <Grid Width="51" Height="44" Margin="0,0,3,2">
                         <Button Theme="{StaticResource TileButton}" Classes="operator" Classes.selected="{Binding Selected}"
                                 Classes.banned="{Binding Banned}" Click="ChooseOperator" DoubleTapped="QuickDeployOperator"
-                                AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{Binding Details}" Cursor="Hand">
+                                AutomationProperties.Name="{Binding Name}" PointerEntered="PlaceOperatorTip" ToolTip.Placement="Bottom" Cursor="Hand">
+                          <ToolTip.Tip>
+                            <TextBlock Text="{Binding Details}" TextWrapping="Wrap" MaxWidth="330" IsHitTestVisible="False" />
+                          </ToolTip.Tip>
                           <Grid RowDefinitions="*,Auto">
-                            <Image Source="{Binding Portrait}" Width="36" Height="36" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                            <Image Source="{Binding Portrait}" MaxWidth="35" MaxHeight="35" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <Border Background="{Binding RankColor}" CornerRadius="3" Padding="2,0" Margin="3"
                                     HorizontalAlignment="Left" VerticalAlignment="Top">
                               <TextBlock Text="{Binding Rank}" Classes="rank" FontSize="{DynamicResource AssistantFont10}" />

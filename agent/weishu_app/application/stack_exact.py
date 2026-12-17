@@ -31,11 +31,27 @@ def signature(state):
 def configurations(problem):
     first = problem.best
     yield first
+    # 先精修同阵容中仅移动一组转职的方案，再枚举其余组合。
+    seen = {signature(first)}
+    alternatives = []
+    for j, (_, _, _, _, item) in enumerate(first):
+        if not item:
+            continue
+        for k, (uid, _, _, _, other) in enumerate(first):
+            if other or item not in problem.items[uid]:
+                continue
+            changed = list(first)
+            changed[j] = (*first[j][:4], None)
+            changed[k] = (*first[k][:4], item)
+            alternatives.append(tuple(changed))
+    for candidate in sorted(alternatives, key=problem.score, reverse=True):
+        seen.add(signature(candidate))
+        yield candidate
     for ids in problem.groups():
         seed = problem.seed(ids)
         if seed:
             for state in assignments(problem, seed):
-                if signature(state) != signature(first):
+                if signature(state) not in seen:
                     yield state
 
 
@@ -159,15 +175,17 @@ def fixed(problem, state, deadline):
             args.append(var)
         reward = tuple(variable(sorted({v[j] for v in values})) for j in (0, 1))
         reduced = {tuple(row[idx] for idx in columns) + row[-1] for row in table}
-        model.add_allowed_assignments([*args, *reward], list(reduced))
+        model.add_allowed_assignments([*args, *reward], sorted(reduced))
         terms.append(reward)
     # 本组合次目标的可达上界加一，保证任何一层优先盟约都不能被次目标抵消。
     model.maximize(sum(primary * scale + secondary for primary, secondary in terms))
     solver = cp_model.CpSolver()
-    solver.parameters.num_workers = 2
+    solver.parameters.num_workers = 1
+    solver.parameters.max_deterministic_time = 0.15
     if monotonic() >= deadline:
         return None, None, False
-    solver.parameters.max_time_in_seconds = deadline - monotonic()
+    if deadline != float("inf"):
+        solver.parameters.max_time_in_seconds = max(0, deadline - monotonic())
     status = solver.solve(model)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None, None, False
@@ -182,10 +200,10 @@ def fixed(problem, state, deadline):
     return value, unpack(solver.best_objective_bound), status == cp_model.OPTIMAL
 
 
-def optimize(problem, deadline):
+def optimize(problem, deadline, limit=None):
     bound = (0, 0) if problem.priority else 0
-    for state in configurations(problem):
-        if monotonic() >= deadline:
+    for index, state in enumerate(configurations(problem)):
+        if (limit is not None and index >= limit) or monotonic() >= deadline:
             return False, None
         _, upper, _ = fixed(problem, state, deadline)
         if upper is None:
