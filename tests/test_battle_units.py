@@ -18,6 +18,24 @@ ROOT = Path(__file__).resolve().parents[1]/'debug/screenshot/shop-themes'
 
 
 class UnitTests(unittest.TestCase):
+    def test_shifted_sample_and_conflicting_badge(self):
+        game = Game()
+        op = next(iter(game.operators.values()))
+        body = np.random.default_rng(12).integers(256, size=(32, 22, 3), dtype=np.uint8)
+        marker = np.zeros((20, 48, 3), dtype=np.uint8)
+        shifted = np.roll(body, (2, -1), axis=(0, 1))
+        self.assertLess(vision._similarity(shifted, body), .86)
+        for tier in (op.tier, op.tier % 6 + 1):
+            spot = vision.Spot(0, 1, 90, 100, tier, 72, 60, 10, .75)
+            with (patch.object(vision, '_available', return_value=None),
+                  patch.object(vision, '_examples', return_value=[(op.name, body, marker, None)]),
+                  patch.object(vision, 'locate_spots', return_value=[spot]),
+                  patch.object(vision, '_load_rgb', return_value=body),
+                  patch.object(vision, '_descriptor', return_value=(shifted, marker))):
+                units, _ = vision.read_units(game, None)
+            self.assertEqual(units[0]['candidates'][0]['name'], op.name)
+            self.assertEqual(units[0]['name'], op.name if tier == op.tier else '')
+
     def test_badge_symbols(self):
         for index, template in enumerate(vision._SYMBOLS):
             a = np.full((720,1280),25.,dtype='f')
@@ -51,6 +69,16 @@ class UnitTests(unittest.TestCase):
 
     def test_blank(self):
         self.assertEqual(list(vision.locate_spots(np.zeros((720,1280,3),'f'))),[])
+
+    @unittest.skipUnless((ROOT/'closure/closure-shop-glow.png').exists() and vision.index_path().exists(),
+                         "requires local replay assets")
+    def test_tactical_glow_replay(self):
+        with patch.object(vision, '_examples', return_value=[]):
+            r = review_scene(Game(), QImage(str(ROOT/'closure/closure-shop-glow.png')), tactical=True)
+        self.assertTrue(any("金币：11" in line for line in r["economy"]))
+        by_cell = {(u["row"], u["col"]): u["name"] for u in r["units"]}
+        self.assertEqual(by_cell[1, 6], "摆渡人")
+        self.assertIn("待确认", r["advice"])
 
     @unittest.skipUnless((ROOT/'ursus/ursus-shop-glow.png').exists() and vision.index_path().exists(),
                          "requires local replay assets")

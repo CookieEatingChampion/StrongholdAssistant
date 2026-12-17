@@ -88,12 +88,14 @@ public sealed class EquipmentCard : ObservableState
         Name = data.Name;
         Tier = data.Tier;
         Icon = OperatorCard.ReadIcon(data.Icon);
+        Grant = data.Grant;
         Details = string.IsNullOrEmpty(data.Grant)
             ? $"{Name}\n{data.Effect}" : $"{Name}\n{data.Effect}\n与变形同构体搭配可获得{data.Grant}";
     }
 
     public string Name { get; }
     public int Tier { get; }
+    public string? Grant { get; }
     public string Details { get; }
     public Bitmap? Icon { get; }
     public bool MissingIcon => Icon == null;
@@ -186,12 +188,27 @@ public sealed class BoardSlot : ObservableState
     public string Label => Bench ? $"备战位 {Index + 1}" : $"第 {Row + 1} 行第 {Col + 1} 格";
     public string Description => Operator is { } op
         ? $"{Label} · {op.Name}{(HasEquipment ? $" · {EquipmentLabel}" : "")}\n{TraitLabel}"
-        : $"{Label} · {TileName}";
+        : $"{Label} · {TileName}{(HasSummon ? $"\n召唤物建议 · {Summon}" : "")}";
     public OperatorCard? Operator => Unit?.Operator;
     public bool Occupied => Unit != null;
     public bool Empty => Unit == null;
     public bool HasTerrain => TileColor != null;
-    public bool ShowPlus => Empty && Deployable;
+    private string? _summon;
+    public string? Summon
+    {
+        get => _summon;
+        internal set
+        {
+            if (_summon == value) return;
+            _summon = value;
+            Notify(nameof(Summon));
+            Notify(nameof(HasSummon));
+            Notify(nameof(ShowPlus));
+            Notify(nameof(Description));
+        }
+    }
+    public bool HasSummon => Summon != null;
+    public bool ShowPlus => Empty && Deployable && !HasSummon;
     public bool HasEquipment => Unit is { Equips.Length: > 0 };
     public string EquipmentLabel => Unit is { } unit ? string.Join("、", unit.Equips.Select(item => item.Name)) : "";
     public bool Elite => Unit?.Elite ?? false;
@@ -265,8 +282,11 @@ internal sealed record BoardDraft(BoardSlot[] Slots, BoardSlot[] Bench, int Colu
     }
 }
 
-public sealed class BondProgress(string name, string kind, int count, int need)
+public sealed record StackLine(string Label, string Hint);
+
+public sealed class BondProgress(string name, string kind, int count, int need, string? hint = null)
 {
+    public string Hint => hint ?? Name;
     public string Name { get; } = name;
     public string Kind { get; } = kind;
     public string CountLabel => $"{count} / {need}";

@@ -17,7 +17,8 @@ internal sealed record GameCatalog(OperatorData[] Operators, BondDefinition[] Bo
     EquipmentData[] Equipment, string[] Preferred, BossData[] Bosses, TrainingData[] Training);
 internal sealed record PlacementData(string CharId, int Row, int Col, bool Bench, int Slot,
     bool Elite, string Direction, string[] Equips, int? SalePrice);
-internal sealed record BoardEvaluation(Dictionary<string, int> Counts, Dictionary<string, int> Totals, string[] Details);
+internal sealed record BoardEvaluation(Dictionary<string, int> Counts, Dictionary<string, int> Totals, string[] Details,
+    string[]? Pending = null, Dictionary<string, string[]>? ByBond = null);
 internal sealed record SquadBuffData(int Row, int Col, int Rounds);
 
 internal static class GameBridge
@@ -109,7 +110,7 @@ internal static class GameBridge
         return start;
     }
 
-    internal static async Task<T> RunAsync<T>(object request, int seconds = 15)
+    internal static async Task<T> RunAsync<T>(object request, int seconds = 15, CancellationToken cancel = default)
     {
         using var process = Process.Start(Worker()) ??
             throw new InvalidOperationException("无法启动游戏数据服务。");
@@ -119,7 +120,13 @@ internal static class GameBridge
         {
             await process.StandardInput.WriteAsync(JsonSerializer.Serialize(request, JsonOptions));
             process.StandardInput.Close();
-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(seconds));
+            await process.WaitForExitAsync(cancel).WaitAsync(TimeSpan.FromSeconds(seconds));
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+            throw;
         }
         catch (TimeoutException)
         {

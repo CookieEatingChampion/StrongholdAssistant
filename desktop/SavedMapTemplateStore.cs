@@ -5,7 +5,7 @@ namespace StrongholdAssistant.Desktop;
 public sealed record SavedMapTemplateUnit(string OperatorId, int RowOffset, int ColOffset,
     string Direction, bool Elite);
 public sealed record SavedMapTemplate(Guid Id, string Name, DateTimeOffset SavedAt,
-    SavedMapTemplateUnit[] Units);
+    SavedMapTemplateUnit[] Units, SavedMapTemplateUnit[]? Bench = null);
 
 internal static class SavedMapTemplateStore
 {

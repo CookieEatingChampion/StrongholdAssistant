@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import urllib.parse
 import urllib.request
@@ -56,7 +57,14 @@ def main() -> int:
     os.makedirs(OUT, exist_ok=True)
     todo = []
     for o in ops:
-        p = os.path.join(OUT, o["charId"] + ".png")
+        p = os.path.join(OUT, o.get("formId", o["charId"]) + ".png")
+        if o.get("formId"):
+            # 同名的默认头像是术师，医疗形态使用本地复刻版资源。
+            if not os.path.isfile(p):
+                source = os.environ.get("SP_REPO", os.path.join(ROOT, "..", "Stronghold-RL", "Stronghold-Protocol"))
+                shutil.copyfile(os.path.join(source, "public", "assets", "char", "avatar",
+                                             o["formId"] + "_2.png"), p)
+            continue
         if not (os.path.exists(p) and os.path.getsize(p) > 500):
             todo.append(o)
     print(f"待下载 {len(todo)} / {len(ops)}")

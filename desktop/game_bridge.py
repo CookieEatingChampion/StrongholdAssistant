@@ -78,8 +78,29 @@ def evaluate(game: Game, request: dict) -> dict:
     squad_buff = None
     if buff and (buff["row"], buff["col"]) in board:
         squad_buff = ((buff["row"], buff["col"]), max(0, int(buff["rounds"])))
+    if request.get("action") == "alphaPlacement":
+        from weishu_app.infrastructure.alpha_ark import suggest
+        try:
+            if request.get("mode") == "stack":
+                from weishu_app.application.stack_solver import solve
+                return solve(game, request["stage"], [*board.values(), *bench],
+                             9 if request.get("personnel") else 8, request.get("transfers"),
+                             squad_buff, request.get("target"), request.get("seconds", 3),
+                             request.get("locked", False), request.get("pin"), request.get("priority"))
+            if "turn" in request:
+                raise ValueError("选人规则已更新，请重启助手后重新生成")
+            return suggest(game, request["stage"], [*board.values(), *bench],
+                           request.get("personnel", False), request.get("summons", False),
+                           request.get("transfers"), squad_buff, balanced=request.get("mode") == "balanced")
+        except (ValueError, OSError) as error:
+            return {"moves": [], "error": str(error)}
     stack = turn_stack_upper_bound(game, board, bench, squad_buff) if request["full"] else {}
+    by_bond = {}
+    for detail in stack.get("details", []):
+        by_bond.setdefault(detail["bond"], []).append(describe(detail))
     return {"counts": game.bond_counts(board, bench), "totals": stack.get("totals", {}),
+            "byBond": by_bond,
+            "pending": stack.get("pending", []),
             "details": [describe(d) for d in stack.get("details", [])]}
 
 
@@ -87,7 +108,7 @@ def handle(game: Game, request: dict):
     match request["action"]:
         case "catalog":
             return catalog(game)
-        case "evaluate":
+        case "evaluate" | "alphaPlacement":
             return evaluate(game, request)
         case "recommendations":
             from recommendation_bridge import recommendation_cards

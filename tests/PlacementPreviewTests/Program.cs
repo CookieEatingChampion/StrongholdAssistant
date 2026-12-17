@@ -1,0 +1,230 @@
+// Integration test with the local AlphaArk service running on port 8850.
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using StrongholdAssistant.Desktop;
+
+Environment.SetEnvironmentVariable("STRONGHOLD_CONFIG_DIR", Path.Combine(AppContext.BaseDirectory,"test-config", Guid.NewGuid().ToString("N")));
+AppBuilder.Configure<App>().UseSkia()
+    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+    .SetupWithoutStarting();
+
+void Until(Func<bool> done)
+{
+    var end = DateTime.UtcNow.AddSeconds(30);
+    while (!done())
+    {
+        if (DateTime.UtcNow > end) throw new TimeoutException();
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(10);
+    }
+}
+using var sim = new SimulatorViewModel();
+var loading = sim.LoadAsync();
+Until(() => loading.IsCompleted);
+loading.GetAwaiter().GetResult();
+if (sim.Error.Length > 0) throw new Exception(sim.Error);
+sim.Board = sim.Boards.Single(b => b.Id == "act3autochess_m11");
+OperatorCard Card(string name) => sim.VisibleOperators.Single(o => o.Name == name);
+var roster = new (string Name, int Row, int Col, string Dir)[] {
+    ("Mon3tr",1,6,"right"), ("凛御银灰",1,7,"down"), ("空弦",2,3,"right"),
+    ("华法琳",2,5,"right"), ("佩佩",2,7,"right"), ("阿米娅",3,6,"up")
+};
+foreach (var p in roster)
+{
+    var slot = sim.Slots.Single(s => s.Row == p.Row && s.Col == p.Col);
+    sim.Place(Card(p.Name), slot);
+    if (p.Name != "空弦") sim.ToggleElite(slot);
+    sim.Face(slot, p.Dir);
+}
+sim.Place(Card("渡桥"), sim.Bench[1]);
+sim.Equip(sim.Equipment.First(), sim.Slots.First(s => s.Occupied));
+string State(IEnumerable<BoardSlot> cells) => string.Join("|", cells.Where(s => s.Occupied)
+    .Select(s => $"{s.Index},{s.Row},{s.Col},{s.Operator!.Name},{s.Elite},{s.Facing},{s.EquipmentLabel}"));
+string Inventory() => string.Join("|", sim.Slots.Concat(sim.Bench).Where(s => s.Occupied)
+    .Select(s => $"{s.Operator!.Name},{s.Elite},{s.EquipmentLabel}").Order());
+var before = State(sim.Slots);
+var preview = new PlacementPreview();
+preview.Attach(sim);
+var win = new Window { Width = 1220, Height = 610, Content = preview };
+win.Show();
+T Get<T>(string name) where T : Control => preview.FindControl<T>(name)!;
+void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+string Display() => State(Get<ItemsControl>("Tiles").ItemsSource!.Cast<BoardSlot>());
+Get<CheckBox>("Summons").IsChecked = true;
+IEnumerable<BoardSlot> Cells(string key) => Get<ItemsControl>(key).ItemsSource!.Cast<BoardSlot>();
+void Generate(int count)
+{
+    Click("Run");
+    Until(() => Get<Button>("Run").IsEnabled);
+    if (!Get<Button>("Apply").IsEnabled) throw new Exception(Get<TextBlock>("Status").Text);
+    if (Cells("Tiles").Count(s => s.Occupied) != count) throw new Exception("上场人数错误");
+}
+Generate(7);
+if (!Cells("Tiles").Any(s => s.Operator?.Name == "渡桥") || !Cells("Tiles").Any(s => s.HasSummon))
+    throw new Exception("备战上场或召唤物缺失");
+Get<CheckBox>("Summons").IsChecked = false;
+if (Get<Button>("Apply").IsEnabled) throw new Exception("旧方案仍可应用");
+sim.Place(Card("夜莺"), sim.Bench[2]);
+sim.Place(Card("温蒂"), sim.Bench[3]);
+sim.Place(Card("伺夜"), sim.Bench[4]);
+var inventory = Inventory();
+Generate(8);
+if (Cells("Tiles").Any(s => s.HasSummon)) throw new Exception("未关闭召唤物");
+var buttons = Get<ItemsControl>("Transfers").GetVisualDescendants().OfType<Button>()
+    .Where(b => b.DataContext == sim.TransferOptions[0]).ToArray();
+void Adjust(string sign) => buttons.First(b => b.Content?.ToString() == sign).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+Adjust("+");
+if (sim.TransferOptions[0].Count != 1 || Get<Button>("Apply").IsEnabled)
+    throw new Exception("转职数量更改未清除旧方案");
+Adjust("−");
+if (sim.TransferOptions[0].Count != 0) throw new Exception("转职数量减少失败");
+Get<CheckBox>("Personnel").IsChecked = true;
+Get<CheckBox>("Summons").IsChecked = true;
+var combos = sim.TransferOptions;
+if (combos.Length != sim.Equipment.Count(e => !string.IsNullOrEmpty(e.Grant)) ||
+    combos.First().Heading != "主盟约" || combos.Count(t => t.HasHeading) != 2)
+    throw new Exception("转职列表不完整");
+combos.Single(t => t.Item.Grant == "精准").Count = 2;
+combos.Single(t => t.Item.Grant == "奥术").Count = 2;
+combos.Single(t => t.Item.Grant == "灵巧").Count = 1;
+Generate(9);
+var remaining = combos.Sum(t => t.Count);
+var assigned = Cells("Tiles").Count(s => s.LeftEquipment?.Name == "变形同构体");
+string Summary() => string.Join("\n", Get<ItemsControl>("StackLimit").ItemsSource!.Cast<StackLine>().Select(x => x.Label));
+var summary = Summary();
+if (Get<ItemsControl>("Transfers").ItemsSource!.Cast<TransferOption>().Count(t => t.Item.Grant == "维多利亚") != 1)
+    throw new Exception("维式组合重复");
+if (assigned == 0 || string.IsNullOrEmpty(summary) || Inventory() != inventory)
+    throw new Exception("转职或上限预览异常");
+var reserve = State(Cells("Reserve"));
+var markers = Cells("Tiles").Where(s => s.HasSummon).Select(s => (s.Index, s.Summon)).ToArray();
+if (markers.Length == 0 || Cells("Reserve").Count(s => s.Occupied) != 1) throw new Exception("备战席或召唤物错误");
+Dispatcher.UIThread.RunJobs();
+using var bitmap = win.CaptureRenderedFrame();
+if (args.Length > 0) bitmap!.Save(args[0]);
+var after = Display();
+if (State(sim.Slots) != before || after == before) throw new Exception("预览状态错误");
+Get<CheckBox>("Compare").IsChecked = true;
+if (Display() != before || Get<Button>("Apply").IsEnabled) throw new Exception("对照失败");
+Get<CheckBox>("Compare").IsChecked = false;
+Click("Apply");
+if (win.IsVisible || State(sim.Slots) != after || State(sim.Bench) != reserve ||
+    !markers.SequenceEqual(sim.Slots.Where(s => s.HasSummon).Select(s => (s.Index, s.Summon))))
+    throw new Exception("应用与预览不一致");
+Until(() => !sim.ShowUpdating);
+if (sim.StackSummary.Replace(" · ", "\n") != summary || combos.Sum(t => t.Count) != remaining - assigned)
+    throw new Exception("叠层上限或库存与预览不一致");
+foreach (var combo in combos) combo.Count = 0;
+inventory = Inventory();
+preview = new PlacementPreview();
+preview.Attach(sim);
+win = new Window { Width = 1220, Height = 610, Content = preview };
+win.Show();
+Generate(8);
+Click("Apply");
+if (Inventory() != inventory || sim.Slots.Count(s => s.Occupied) != 8 ||
+    sim.Bench.Count(s => s.Occupied) != 2 || sim.Slots.Any(s => s.HasSummon))
+    throw new Exception("从九人切换回八人时未正确回收干员或清理召唤物");
+Until(() => !sim.ShowUpdating);
+Console.WriteLine($"站位预览、原图对照与应用通过。{sim.StackSummary}");
+sim.Clear();
+foreach (var p in new (string Name, int R, int C, bool Elite, string Dir)[] {
+    ("空弦",1,4,false,"down"), ("阿米娅",1,5,true,"down"), ("霍尔海雅",2,4,false,"right"),
+    ("佩佩",2,5,true,"right"), ("华法琳",3,4,true,"up"), ("薇薇安娜",4,3,false,"down"),
+    ("凛御银灰",4,4,true,"left"), ("Mon3tr",4,7,true,"right") })
+{
+    var slot = sim.Slots.Single(s => s.Row == p.R && s.Col == p.C);
+    sim.Place(Card(p.Name), slot);
+    if (p.Elite) sim.ToggleElite(slot);
+    sim.Face(slot, p.Dir);
+}
+sim.Place(Card("渡桥"), sim.Bench[1]);
+Until(() => !sim.ShowUpdating);
+Console.WriteLine(sim.StackSummary);
+preview = new PlacementPreview();
+preview.Attach(sim);
+win = new Window { Width = 1220, Height = 650, Content = preview };
+win.Show();
+Get<ComboBox>("Mode").SelectedIndex = 1;
+Get<ComboBox>("Budget").SelectedIndex = 2;
+Get<CheckBox>("LockTeam").IsChecked = true;
+Generate(8);
+Console.WriteLine(Get<TextBlock>("Status").Text);
+Console.WriteLine(Summary());
+if (Summary().Contains("→") || !Get<TextBlock>("Status").Text!.Contains("合计 459")) throw new Exception("极限站位不符");
+if (!Get<ItemsControl>("StackLimit").ItemsSource!.Cast<StackLine>().Any(s => s.Hint.Contains("→")))
+    throw new Exception("叠层明细缺失");
+var bonds = Get<ItemsControl>("Bonds").ItemsSource!.Cast<BondProgress>().ToArray();
+if (!bonds.SequenceEqual(bonds.OrderByDescending(b => b.Active).ThenByDescending(b => b.Kind == "主盟约")))
+    throw new Exception("盟约排序错误");
+Dispatcher.UIThread.RunJobs();
+using var stacked = win.CaptureRenderedFrame();
+if (args.Length > 0) stacked!.Save(Path.Combine(Path.GetDirectoryName(args[0])!, "stack-proof.png"));
+var solution = Display();
+Click("Apply");
+Until(() => !sim.ShowUpdating);
+if (State(sim.Slots) != solution) throw new Exception("叠层应用不符");
+var mainWindow = new MainWindow(sim, false);
+mainWindow.Show();
+Dispatcher.UIThread.RunJobs();
+using var mainFrame = mainWindow.CaptureRenderedFrame();
+if (args.Length > 0) mainFrame!.Save(Path.Combine(Path.GetDirectoryName(args[0])!, "board-106.png"));
+mainWindow.Hide();
+var pinned = sim.Slots.First(s => s.Occupied);
+var owner = pinned.Operator;
+sim.Equip(sim.Equipment.Single(e => e.Name == "变形同构体"), pinned);
+sim.Equip(sim.Equipment.Single(e => e.Name == "精准狙击镜"), pinned);
+Until(() => !sim.ShowUpdating);
+preview = new PlacementPreview();
+preview.Attach(sim);
+win = new Window { Width = 1220, Height = 650, Content = preview };
+win.Show();
+Get<ComboBox>("Mode").SelectedIndex = 1;
+Get<ComboBox>("Budget").SelectedIndex = 0;
+Get<ComboBox>("TargetBond").SelectedItem = "精准";
+Get<ComboBox>("Priority").SelectedItem = "远见优先";
+Get<CheckBox>("LockTeam").IsChecked = true;
+Get<CheckBox>("PinUnit").IsChecked = true;
+Get<CheckBox>("Reassign").IsChecked = true;
+Generate(8);
+Console.WriteLine(Get<TextBlock>("Status").Text);
+if (!Get<TextBlock>("Status").Text!.Contains("精准") || !Get<TextBlock>("Status").Text!.Contains("远见优先"))
+    throw new Exception("目标错误");
+Click("Apply");
+Until(() => !sim.ShowUpdating);
+if (pinned.Operator != owner || combos.Sum(t => t.Count) +
+    sim.Slots.Count(s => s.LeftEquipment?.Name == "变形同构体") != 1) throw new Exception("锁定或重分配失败");
+sim.Clear();
+var anchor = sim.Slots.Single(s => s.Row == 2 && s.Col == 4);
+sim.Place(Card("空弦"), anchor);
+sim.Place(Card("渡桥"), sim.Bench[3]);
+sim.ToggleElite(sim.Bench[3]);
+sim.SaveMapTemplate("预留备战席");
+sim.Clear();
+sim.LoadSavedMapTemplates();
+sim.StartMapTemplatePlacement();
+if (sim.Bench[3].GhostOperator?.Name != "渡桥") throw new Exception("备战席预览缺失");
+sim.CancelMapTemplatePlacement();
+if (sim.Bench.Any(s => s.Occupied || s.HasGhost)) throw new Exception("取消模板后仍有残留");
+sim.StartMapTemplatePlacement();
+sim.RotateMapTemplate();
+sim.PlaceMapTemplate(anchor);
+if (sim.Bench[3].Operator?.Name != "渡桥" || !sim.Bench[3].Elite || anchor.Operator?.Name != "空弦")
+    throw new Exception("模板还原异常");
+sim.StartMapTemplatePlacement();
+sim.PlaceMapTemplate(anchor);
+if (sim.Bench[0].Operator?.Name != "渡桥" || sim.Bench[1].Operator?.Name != "空弦")
+    throw new Exception("备战席预留顺序异常");
+foreach (var slot in sim.Bench.Where(s => s.Empty)) sim.Place(Card("空弦"), slot);
+var full = Inventory();
+sim.StartMapTemplatePlacement();
+sim.PlaceMapTemplate(anchor);
+if (Inventory() != full || !sim.IsPlacingMapTemplate) throw new Exception("容量不足必须整体取消");
+sim.CancelMapTemplatePlacement();
+Until(() => !sim.ShowUpdating);
+Console.WriteLine("模板保存、备战席预留和容量校验通过。");
+mainWindow.Close();

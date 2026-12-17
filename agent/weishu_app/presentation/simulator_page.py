@@ -374,6 +374,7 @@ class SimulatorPage(QWidget):
         lines.extend(f"{bond} +{value}" for bond, value in stack["totals"].items())
         if not stack["totals"]:
             lines.append("当前无可确定的叠层效果")
+        lines.extend(stack["pending"])
         self.stack_summary.setText("\n".join(lines))
         def describe(d: dict) -> str:
             formula = str(d["base"])

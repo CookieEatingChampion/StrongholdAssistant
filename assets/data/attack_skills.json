@@ -1,0 +1,884 @@
+{
+  "char_1042_phatm2": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ]
+    ]
+  },
+  "char_1047_halo2": {
+    "base": [
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        -1
+      ]
+    ],
+    "elite": [
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        -1
+      ]
+    ]
+  },
+  "char_129_bluep": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ]
+    ]
+  },
+  "char_140_whitew": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        37,
+        -1
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        27,
+        15
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        33,
+        -1
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        24,
+        17
+      ]
+    ]
+  },
+  "char_171_bldsk": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ]
+  },
+  "char_185_frncat": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        5,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        5,
+        0
+      ]
+    ]
+  },
+  "char_188_helage": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ]
+  },
+  "char_219_meteo": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ]
+  },
+  "char_264_f12yin": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ]
+  },
+  "char_291_aglina": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        10,
+        25
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        10,
+        30
+      ]
+    ]
+  },
+  "char_293_thorns": {
+    "base": [
+      [
+        3,
+        "INCREASE_WHEN_ATTACK",
+        15,
+        30
+      ]
+    ],
+    "elite": [
+      [
+        3,
+        "INCREASE_WHEN_ATTACK",
+        15,
+        30
+      ]
+    ]
+  },
+  "char_308_swire": {
+    "base": [
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        55,
+        18
+      ]
+    ],
+    "elite": [
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        50,
+        21
+      ]
+    ]
+  },
+  "char_332_archet": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        13,
+        0
+      ],
+      [
+        3,
+        "INCREASE_WHEN_ATTACK",
+        37,
+        20
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        12,
+        0
+      ],
+      [
+        3,
+        "INCREASE_WHEN_ATTACK",
+        34,
+        20
+      ]
+    ]
+  },
+  "char_347_jaksel": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ]
+  },
+  "char_350_surtr": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ]
+  },
+  "char_367_swllow": {
+    "base": [
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        37,
+        16
+      ]
+    ],
+    "elite": [
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        34,
+        17
+      ]
+    ]
+  },
+  "char_391_rosmon": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ]
+  },
+  "char_4009_irene": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        6,
+        0
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        11,
+        0
+      ],
+      [
+        3,
+        "INCREASE_WHEN_ATTACK",
+        32,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        5,
+        0
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        10,
+        0
+      ],
+      [
+        3,
+        "INCREASE_WHEN_ATTACK",
+        30,
+        0
+      ]
+    ]
+  },
+  "char_4010_etlchi": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ]
+  },
+  "char_4016_kazema": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ]
+    ]
+  },
+  "char_4027_heyak": {
+    "base": [
+      [
+        1,
+        "INCREASE_WITH_TIME",
+        8,
+        -1
+      ],
+      [
+        2,
+        "INCREASE_WITH_TIME",
+        36,
+        16
+      ],
+      [
+        3,
+        "INCREASE_WITH_TIME",
+        67,
+        45
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WITH_TIME",
+        8,
+        -1
+      ],
+      [
+        2,
+        "INCREASE_WITH_TIME",
+        32,
+        16
+      ],
+      [
+        3,
+        "INCREASE_WITH_TIME",
+        64,
+        45
+      ]
+    ]
+  },
+  "char_4037_demetr": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ]
+  },
+  "char_4055_bgsnow": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        29,
+        -1
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        25,
+        -1
+      ]
+    ]
+  },
+  "char_4066_highmo": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ]
+  },
+  "char_4078_bdhkgt": {
+    "base": [
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        15,
+        15
+      ]
+    ],
+    "elite": [
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        12,
+        15
+      ]
+    ]
+  },
+  "char_4082_qiubai": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        5,
+        -1
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        13,
+        5
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        5,
+        -1
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        12,
+        5
+      ]
+    ]
+  },
+  "char_4088_hodrer": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ]
+    ]
+  },
+  "char_4116_blkkgt": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        6,
+        0
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        15,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        5,
+        0
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        12,
+        0
+      ]
+    ]
+  },
+  "char_4151_tinman": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        7,
+        -1
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        6,
+        -1
+      ]
+    ]
+  },
+  "char_4166_varkis": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        5,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ]
+  },
+  "char_4177_brigid": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        -1
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        31,
+        25
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        28,
+        25
+      ]
+    ]
+  },
+  "char_4179_monstr": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        5,
+        -1
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        15,
+        30
+      ],
+      [
+        3,
+        "INCREASE_WHEN_ATTACK",
+        15,
+        25
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ],
+      [
+        2,
+        "INCREASE_WHEN_ATTACK",
+        15,
+        30
+      ],
+      [
+        3,
+        "INCREASE_WHEN_ATTACK",
+        15,
+        25
+      ]
+    ]
+  },
+  "char_4193_lemuen": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        11,
+        -1
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        10,
+        -1
+      ]
+    ]
+  },
+  "char_4204_mantra": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        -1
+      ]
+    ]
+  },
+  "char_4211_snhunt": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        0
+      ]
+    ]
+  },
+  "char_4230_mcnist": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        11,
+        -1
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        9,
+        -1
+      ]
+    ]
+  },
+  "char_4231_clemnt": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ]
+  },
+  "char_4245_alga": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        -1
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        4,
+        -1
+      ]
+    ]
+  },
+  "char_485_pallas": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        3,
+        0
+      ]
+    ]
+  },
+  "char_616_pithst": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        20,
+        30
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        17,
+        30
+      ]
+    ]
+  },
+  "char_618_acrbot": {
+    "base": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        21,
+        20
+      ]
+    ],
+    "elite": [
+      [
+        1,
+        "INCREASE_WHEN_ATTACK",
+        18,
+        20
+      ]
+    ]
+  }
+}

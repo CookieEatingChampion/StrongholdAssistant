@@ -44,13 +44,13 @@ def main() -> int:
 
     stat = {"phase": 0, "skill": 0, "fallback": 0}
     for op in doc["operators"]:
-        char = chars.get(op["charId"]) or {}
-        rid = None
+        char = chars.get(op.get("formId", op["charId"])) or {}
+        rid = "3-3" if op.get("formId") == "char_1037_amiya3" else None
+        src = "phase"
         phases = char.get("phases") or []
         if phases and phases[-1].get("rangeId"):
             rid = phases[-1]["rangeId"]
-            src = "phase"
-        else:
+        elif not rid:
             lv = (skills.get(op.get("技能ID")) or {}).get("levels") or []
             if lv and lv[0].get("rangeId"):
                 rid = lv[0]["rangeId"]

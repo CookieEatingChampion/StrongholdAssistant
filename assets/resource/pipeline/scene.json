@@ -92,22 +92,12 @@
     "SceneBondCount": {
         "recognition": "OCR",
         "roi": [
-            623,
-            97,
-            34,
-            18
+            624,
+            99,
+            32,
+            16
         ],
         "only_rec": true
-    },
-    "SceneBonds": {
-        "recognition": "OCR",
-        "roi": [
-            150,
-            56,
-            980,
-            84
-        ],
-        "only_rec": false
     },
     "SceneClosureFrozen": {
         "recognition": "TemplateMatch",
@@ -369,5 +359,45 @@
             23
         ],
         "only_rec": true
+    },
+    "SceneBondName": {
+        "recognition": "OCR",
+        "roi": [
+            604,
+            115,
+            72,
+            19
+        ],
+        "only_rec": true
+    },
+    "SceneBondShortName": {
+        "recognition": "OCR",
+        "roi": [
+            620,
+            115,
+            40,
+            18
+        ],
+        "only_rec": true
+    },
+    "SceneBondIcon": {
+        "recognition": "ColorMatch",
+        "roi": [
+            629,
+            79,
+            22,
+            17
+        ],
+        "lower": [
+            0,
+            65,
+            65
+        ],
+        "upper": [
+            179,
+            255,
+            255
+        ],
+        "method": 40
     }
 }

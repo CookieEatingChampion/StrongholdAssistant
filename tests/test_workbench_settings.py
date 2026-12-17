@@ -29,7 +29,7 @@ def test_shared_screenshots() -> None:
     pc_reader = Mock(return_value=frame)
     with patch.object(capture_devices, "CAPTURE_SESSION", session), patch.object(
         adb_capture, "connect_ldplayer", side_effect=[(frame, ldplayer_reader), (frame, renewed_reader)]
-    ) as ldplayer, patch.object(capture_devices, "_connect_pc", return_value=(frame, pc_reader)) as pc:
+    ) as ldplayer, patch.object(capture_devices, "_connect_pc", return_value=(frame, pc_reader, 7)) as pc:
         assert capture_devices.capture_arknights(CaptureDevice.LDPLAYER, require_game=False) is frame
         ldplayer.assert_called_once_with(require_game=False, continuous=True)
         assert session.capture(CaptureDevice.LDPLAYER, log_reuse=True) is frame
@@ -45,10 +45,16 @@ def test_shared_screenshots() -> None:
         assert ldplayer.call_count == 2
         assert session.capture(CaptureDevice.PC) is frame
         assert capture_devices.capture_arknights(CaptureDevice.PC, wait_for_foreground=True) is frame
-        pc.assert_called_once_with(wait_for_foreground=False)
+        pc.assert_called_once_with(wait_for_foreground=False, pc_hwnd=None)
         pc_reader.assert_called_once_with(True, True)
+        assert session.capture(CaptureDevice.PC, pc_hwnd=7) is frame
+        assert pc.call_count == 1
+        pc.return_value = (frame, pc_reader, 8)
+        assert session.capture(CaptureDevice.PC, pc_hwnd=8) is frame
+        assert pc.call_count == 2
+        pc.assert_called_with(wait_for_foreground=False, pc_hwnd=8)
         session.close("test finished")
-        assert session._reader is None
+        assert session._reader is None and session._pc_hwnd is None
 
 
 def main() -> None:

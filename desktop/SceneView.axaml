@@ -6,6 +6,7 @@
     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
       <StackPanel Orientation="Horizontal" Spacing="6" Name="Actions" IsEnabled="False">
         <Button Content="快捷截图" Click="CaptureScene"/>
+        <Button Content="置顶顾问" Click="OpenAdvisor"/>
         <Button Content="导入截图" Click="ImportScene"/>
         <Button Content="重新识别" Name="Retry" Click="RetryScene" IsEnabled="False"/>
       </StackPanel>
@@ -17,7 +18,7 @@
       <ContentControl Name="Results" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="460">
           <TextBlock Text="场面分析" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
-          <TextBlock Text="在准备阶段截取完整游戏画面，核对场上和备战区干员后，可导入模拟器或生成顾问文本。"
+          <TextBlock Text="在准备阶段截取完整游戏画面，查看顶部盟约激活状态和层数，核对场上与备战区干员后可导入模拟器。"
                      TextWrapping="Wrap" TextAlignment="Center"/>
           <TextBlock Text="手动导入的图片不会自动归档" Opacity="0.7" HorizontalAlignment="Center"/>
         </StackPanel>

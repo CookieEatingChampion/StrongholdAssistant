@@ -259,6 +259,13 @@ def build_operators(season, chars, skills, bonds, core) -> list[dict]:
         if not char:
             continue
 
+        # 保留商店 charId 作为阵容和偏好的稳定键。医疗阿米娅不在常规干员表中。
+        form = {}
+        if entry["charId"] == "char_002_amiya" and entry.get("defaultUniEquipId") == "uniequip_002_amiya3":
+            form = {"formId": "char_1037_amiya3"}
+            char = {**char, "profession": "MEDIC",
+                    "skills": [{"skillId": "skchr_amiya3_1"}, {"skillId": "skchr_amiya3_2"}]}
+
         bond_ids = info.get("bondIds") or []
         detail = [{
             "盟约": bonds[b]["盟约"],
@@ -286,6 +293,7 @@ def build_operators(season, chars, skills, bonds, core) -> list[dict]:
         rows.append({
             "chessId": chess_id,
             "charId": entry["charId"],
+            **form,
             "干员": char["name"],
             "英文名": char.get("appellation"),
             "职业": TROOP.get(char.get("profession"), char.get("profession")),

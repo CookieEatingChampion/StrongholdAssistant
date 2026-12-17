@@ -56,7 +56,8 @@ def capture_pc(*, wait_for_foreground: bool = False) -> QImage:
     return capture_arknights(CaptureDevice.PC, wait_for_foreground=wait_for_foreground)
 
 
-def _connect_pc(*, wait_for_foreground: bool = False) -> tuple[QImage, CaptureReader]:
+def _connect_pc(*, wait_for_foreground: bool = False,
+                pc_hwnd: int | None = None) -> tuple[QImage, CaptureReader, int]:
     if sys.platform != "win32":
         raise RuntimeError("明日方舟 PC 端截图需要 Windows")
     prepare_maa()
@@ -65,6 +66,8 @@ def _connect_pc(*, wait_for_foreground: bool = False) -> tuple[QImage, CaptureRe
     from maa.toolkit import Toolkit
 
     windows = _pc_windows(Toolkit.find_desktop_windows())
+    if pc_hwnd is not None:
+        windows = [window for window in windows if window.hwnd == pc_hwnd]
     if not windows:
         raise RuntimeError("未找到明日方舟 PC 游戏窗口，请先启动 Windows 客户端并进入游戏")
 
@@ -73,7 +76,7 @@ def _connect_pc(*, wait_for_foreground: bool = False) -> tuple[QImage, CaptureRe
     is_window.restype = wintypes.BOOL
 
     def grab(hwnd: int, method: MaaWin32ScreencapMethodEnum, *,
-             foreground_only: bool = False) -> tuple[QImage, CaptureReader]:
+             foreground_only: bool = False) -> tuple[QImage, CaptureReader, int]:
         controller = Win32Controller(
             hwnd, screencap_method=method,
             mouse_method=MaaWin32InputMethodEnum.Null,
@@ -95,7 +98,7 @@ def _connect_pc(*, wait_for_foreground: bool = False) -> tuple[QImage, CaptureRe
 
         frame = read(False, False)
         _LOG.info("PC 游戏窗口已连接 · %s · %d × %d", method.name, frame.width(), frame.height())
-        return frame, read
+        return frame, read, hwnd
 
     errors = []
     for window in windows:
@@ -126,12 +129,16 @@ class CaptureSession:
     def __init__(self) -> None:
         self._device: CaptureDevice | None = None
         self._reader: CaptureReader | None = None
+        self._pc_hwnd: int | None = None
 
     def capture(self, device: CaptureDevice, *, require_game: bool = True,
-                wait_for_foreground: bool = False, log_reuse: bool = False) -> QImage:
+                wait_for_foreground: bool = False, log_reuse: bool = False,
+                pc_hwnd: int | None = None) -> QImage:
         with _CAPTURE_LOCK:
             if self._reader is not None and self._device != device:
                 self._release("截图设备已切换")
+            if device == CaptureDevice.PC and pc_hwnd is not None and self._pc_hwnd != pc_hwnd:
+                self._release("PC 游戏窗口已切换")
             if self._reader is not None:
                 try:
                     frame = self._reader(require_game, wait_for_foreground)
@@ -151,7 +158,8 @@ class CaptureSession:
             elif device == CaptureDevice.LDPLAYER:
                 frame, self._reader = adb_capture.connect_ldplayer(require_game=require_game, continuous=True)
             else:
-                frame, self._reader = _connect_pc(wait_for_foreground=wait_for_foreground)
+                frame, self._reader, self._pc_hwnd = _connect_pc(
+                    wait_for_foreground=wait_for_foreground, pc_hwnd=pc_hwnd)
             return frame
 
     def _release(self, reason: str) -> None:
@@ -159,6 +167,7 @@ class CaptureSession:
             return
         device = self._device
         self._reader = None
+        self._pc_hwnd = None
         self._device = None
         _LOG.info("已释放 %s 截图控制器 · %s", DEVICE_LABELS[device], reason)
 

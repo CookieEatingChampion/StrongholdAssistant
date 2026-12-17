@@ -9,7 +9,8 @@ const json = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const { operators, season } = json(path.join(root, 'assets/data/operators.json'));
 const { chars } = json(path.join(source, 'data/assets.json'));
 const out = path.join(root, 'debug', 'spine', season);
-const limit = Number(process.argv[3] || operators.length);
+const retryMissing = process.argv[3] === '--missing';
+const limit = retryMissing ? operators.length : Number(process.argv[3] || operators.length);
 const views = ['front', 'back'];
 const frames = 8;
 
@@ -79,7 +80,14 @@ async function main() {
   const report = {season, frames, size:256, anchor:[128,208], rendered:[], missing:[], errors:[]};
   try {
     let page;
-    const selected = operators.slice(0,limit);
+    if (retryMissing) {
+      const prior = json(path.join(out,'manifest.json'));
+      if (prior.season !== season || prior.frames !== frames || prior.errors.length)
+        throw Error('素材清单不兼容，请完整生成');
+      report.rendered.push(...prior.rendered);
+    }
+    const done = new Set(report.rendered);
+    const selected = operators.slice(0,limit).filter(op => views.some(view => !done.has(op.charId+'/'+view)));
     for (const [index,op] of selected.entries()) {
       if (index % 8 === 0) {
         if (page) await page.close();
@@ -87,13 +95,15 @@ async function main() {
         await setup(page);
       }
       const id = op.charId;
-      if (!/^char_\w+$/.test(id)) throw Error(id);
+      const model = op.formId || id;
+      if (![id,model].every(k => /^char_\w+$/.test(k))) throw Error(id);
       for (const view of views) {
-        const entry = chars[id]?.spine?.[view];
+        const entry = chars[model]?.spine?.[view];
         const key = id + '/' + view;
+        if (done.has(key)) continue;
         if (!entry?.skel) { report.missing.push(key); continue; }
         try {
-          const directoryIn = path.join(source,'public/assets/spine/op',key);
+          const directoryIn = path.join(source,'public/assets/spine/op',model,view);
           const read = (name,encoding) => fs.readFileSync(path.join(directoryIn,path.basename(name)),encoding);
           const images = await page.evaluate(render, {
             anims:entry.anims, skel:read(entry.skel,'base64'), atlas:read(entry.atlas,'utf8'),
@@ -112,7 +122,7 @@ async function main() {
       }
     }
     fs.mkdirSync(out, {recursive:true});
-    fs.writeFileSync(path.join(out,limit < operators.length ? 'preview.json' : 'manifest.json'),
+    fs.writeFileSync(path.join(out,limit < operators.length || report.errors.length ? 'preview.json' : 'manifest.json'),
       JSON.stringify(report,null,2));
     console.log('Rendered', report.rendered.length, 'missing',report.missing.length,'errors',report.errors.length);
     if (report.errors.length) process.exitCode=1;

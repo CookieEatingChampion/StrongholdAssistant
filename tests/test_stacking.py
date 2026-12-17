@@ -101,8 +101,7 @@ def main() -> None:
     board2.update({(4, i): Placement(op.charId, 4, i)
                    for i, op in enumerate(support)})
     details = turn_stack_upper_bound(game, board2)["details"]
-    assert next(d["amount"] for d in details if d["source"].startswith("华法琳")
-                and d["bond"] == "萨尔贡") == 14  # 7 基础 + 7 次额外
+    assert not any(d["source"].startswith("华法琳") for d in details)  # 艾丝黛尔没有强力击
     assert next(d["amount"] for d in details if d["source"] == "艾丝黛尔"
                 and d["bond"] == "萨尔贡") == 4   # 3 基础 + 1 次额外
 
@@ -133,7 +132,7 @@ def main() -> None:
     assert [d["amount"] for d in away_details
             if d["bond"] == "精准" and "霍尔海雅" in d["source"]] == [8, 7]
 
-    # 薇薇安娜的 +7 先加到上限，Mon3tr 的 +30% 最后乘算。
+    # 薇薇安娜固定提供 +7/+14，受益者自己的百分比增益最后乘算。
     black = Placement(names["黑键"], 1, 1)
     vivi = Placement(names["薇薇安娜"], 0, 1)
     monster = Placement(names["Mon3tr"], 1, 2)
@@ -144,6 +143,25 @@ def main() -> None:
     detail = next(d for d in turn_stack_upper_bound(game, board3)["details"]
                   if d["source"] == "黑键" and d["bond"] == "莱塔尼亚")
     assert (detail["base"], detail["flat"], detail["multiplier"], detail["amount"]) == (14, 7, 1.3, 27)
+
+    def black_cap(board, target):
+        result = turn_stack_upper_bound(game, board, squad_buff=(target, 10))
+        return next(d["amount"] for d in result["details"]
+                    if d["source"] == "黑键" and d["bond"] == "莱塔尼亚")
+
+    assert black_cap(board3, (0, 1)) == 27  # 坚雷给薇薇安娜
+    assert black_cap(board3, (1, 1)) == 40  # 坚雷给黑键
+    elite_board = {**board3, (0, 1): Placement(vivi.charId, 0, 1, elite=True),
+                   (1, 2): Placement(monster.charId, 1, 2, elite=True)}
+    assert black_cap(elite_board, (0, 1)) == 44
+    assert black_cap(elite_board, (1, 1)) == 60
+    only_vivi = {k: v for k, v in board3.items() if k != (1, 2)}
+    del only_vivi[(1, 1)]
+    only_vivi[(2, 1)] = Placement(black.charId, 2, 1)
+    only_vivi[(0, 2)] = Placement(monster.charId, 0, 2)
+    assert black_cap(only_vivi, (0, 1)) == 21
+    only_vivi[(0, 1)] = elite_board[(0, 1)]
+    assert black_cap(only_vivi, (0, 1)) == 28
     silver = Placement(names["凛御银灰"], 0, 0, dir="down")
     snow = Placement(names["初雪"], 1, 0)
     assert _modifiers(game, (1, 0), {(0, 0): silver, (1, 0): snow})[1] == 0.75
@@ -272,6 +290,22 @@ def main() -> None:
     thorns_board[(0, 0)].elite = True
     assert {d["bond"]: d["amount"] for d in turn_stack_upper_bound(
         game, thorns_board)["details"] if d["source"] == "棘刺（精锐）"} == {"伊比利亚": 32, "奥术": 32}
+    single = {(0, i): Placement(names[name], 0, i)
+              for i, name in enumerate(("泡泡", "莎草", "卡涅利安"))}
+    base_report = turn_stack_upper_bound(game, single)
+    assert base_report["active"] == ["萨尔贡"]
+    for name, amount in (("夏栎", 1), ("星源", 2)):
+        for elite in (False, True):
+            bonus = amount * (2 if elite else 1)
+            for reserve in (False, True):
+                unit = Placement(names[name], -1 if reserve else 0, 3, elite=elite, bench=reserve)
+                report = (turn_stack_upper_bound(game, single, [unit]) if reserve else
+                          turn_stack_upper_bound(game, {**single, (0, 3): unit}))
+                assert report["totals"]["萨尔贡"] == base_report["totals"]["萨尔贡"] + bonus
+    pair = {(0, i): Placement(names[n], 0, i) for i, n in enumerate(("夏栎", "星源"))}
+    ambiguous = turn_stack_upper_bound(game, {**single, (0, 3): pair[0, 0], (0, 4): pair[0, 1]})
+    assert len(ambiguous["active"]) > 1
+    assert not any(d["source"] in ("夏栎", "星源") for d in ambiguous["details"])
     print("同构体与单回合叠层测试通过")
 
 

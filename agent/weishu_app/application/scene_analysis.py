@@ -1,11 +1,12 @@
 """单帧场面分析。只将受控字段转换为文本，不转发截图或自由 OCR 原文。"""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import re
 from unicodedata import normalize as unicode_normalize
 
 from PySide6.QtGui import QImage
 
 from ..domain.text import normalize
+from ..domain.stacking import ACTIVATION_ONLY
 from ..infrastructure.ocr import RegionOcr
 from ..infrastructure.shop_cards import (
     _shop_frame, identify_shop_operators, is_battle_frame, locate_shop, read_round,
@@ -97,18 +98,97 @@ def _level(frame, reader, theme, first):
     return None, None
 
 
+@dataclass(frozen=True)
+class VisibleBond:
+    name: str
+    active: bool | None
+    stacks: int | None
+
+    def label(self):
+        state = {True: "已激活", False: "未激活", None: "状态待确认"}[self.active]
+        if self.name in ACTIVATION_ONLY:
+            return f"{self.name} · {state}"
+        count = "层数待确认" if self.stacks is None else f"{self.stacks} 层"
+        return f"{self.name} · {state} · {count}"
+
+
+def _activation(icon):
+    # 图标内圈的着色与外圈进度无关。灰色图标也可能已有层数。
+    import numpy as np
+    if not icon.size or np.ptp(icon) < 15:
+        return None
+    chroma = np.ptp(icon, axis=2)
+    _, min_sat, min_value = _nodes()["SceneBondIcon"]["lower"]
+    value = icon.max(axis=2).astype(float)
+    saturation = chroma * 255.0 / np.maximum(value, 1)
+    if ((saturation >= min_sat) & (value >= min_value)).mean() >= .2:
+        return True
+    if (chroma < 25).mean() >= .85:
+        return False
+    return None
+
+
+def _bond_grid(reader, center):
+    """按左上圆弧定位盟约。奇数个居中，偶数个偏半格，紧凑布局缩放 90%。"""
+    import numpy as np
+    theta = np.linspace(3.4, 4.55, 13)
+    candidates = []
+    for scale in (1., .9):
+        y = np.rint((88 + 23.6*np.sin(theta))*scale).astype(int)
+        dx = np.rint(23.6*np.cos(theta)*scale).astype(int)
+        for parity in (0, 1):
+            xs = []
+            for i in range(-12 + parity, 13, 2):
+                x = center + round(i * 40 * scale)
+                if not 38 <= x <= reader.image.shape[1]-38:
+                    continue
+                arc = reader.image[y, x+dx]
+                if (arc.max(axis=1) > 115).mean() >= .6:
+                    xs.append(x)
+            candidates.append((len(xs), scale, xs))
+    _, scale, xs = max(candidates)
+    return scale, xs
+
+
+def _bond_count(reader, roi):
+    x, y, w, h = roi
+    # 宽框识别多位数，窄框复核易与 O 混淆的单个零。
+    for width in (w, round(w*.56)):
+        box = (x+(w-width)//2, y, width, h)
+        lines = reader.read(box, only_rec=True)
+        if len(lines) != 1:
+            continue
+        raw = unicode_normalize("NFKC", lines[0]["text"]).strip()
+        score = lines[0]["score"]
+        if re.fullmatch(r"[0-9]{1,3}", raw) and score >= .70:
+            return int(raw)
+        if width < w and raw in ("O", "o", "0") and score >= .32:
+            return 0
+    return None
+
+
 def _bonds(game, frame):
     reader = RegionOcr(frame)
     names = {item.name for item in game.bonds}
+    scale, centers = _bond_grid(reader, frame.width()//2)
     found = {}
-    for row in _ocr(reader, "Bonds", frame.width() // 2 - 640):
-        name = row["text"].strip()
-        if name not in names or row["score"] < .7:
-            continue
-        x, y, w, _ = row["box"]
-        if 106 <= y <= 126:
-            found[name] = _number(reader, "BondCount", x + w // 2 - 640, maximum=999)
-    return found
+    for center in centers:
+        def roi(key):
+            x, y, w, h = _nodes()["SceneBond" + key]["roi"]
+            return (center + round((x-640)*scale), round(y*scale), round(w*scale), round(h*scale))
+
+        for key in ("Name", "ShortName"):
+            rows = reader.read(roi(key), only_rec=True)
+            if len(rows) != 1 or rows[0]["score"] < .7:
+                continue
+            name = rows[0]["text"].strip()
+            if name in names:
+                x, y, w, h = roi("Icon")
+                active = _activation(reader.image[y:y+h, x:x+w])
+                stacks = None if name in ACTIVATION_ONLY else _bond_count(reader, roi("Count"))
+                found[name] = VisibleBond(name, active, stacks)
+                break
+    return tuple(found.values())
 
 
 def _value(number):
@@ -129,11 +209,11 @@ class Scene:
     cards: tuple = ()
     bonds: tuple = ()
 
-    def text(self) -> str:
+    def text(self, *, detailed=True) -> str:
         lines = [f"阶段：{self.phase}　回合：{_value(self.turn)}"]
         if self.theme:
             lines.append("主题：" + THEMES[self.theme])
-        if self.phase == "准备 · 商店展开":
+        if detailed and self.phase == "准备 · 商店展开":
             upgrade = "已满级" if self.level == 6 else _value(self.upgrade)
             freeze = {True: "已冻结", False: "未冻结", None: "待确认"}[self.frozen]
             lines.extend([f"金币：{_value(self.gold)}　等级：{_value(self.level)}　可放置：{_value(self.remaining)}",
@@ -143,7 +223,9 @@ class Scene:
             if not self.cards:
                 lines.append("未识别到商品，请核对空位或遮挡")
         if self.bonds:
-            lines.append("可见盟约及层数：" + "、".join(f"{n} {_value(v)}" for n, v in self.bonds))
+            lines.extend(b.label() for b in self.bonds)
+        elif not detailed:
+            lines.append("未识别到顶部盟约")
         return "\n".join(lines)
 
 
@@ -163,7 +245,7 @@ def _client_frame(image: QImage) -> QImage:
     return image
 
 
-def analyze_scene(game, image: QImage) -> Scene:
+def analyze_scene(game, image: QImage, *, detailed=True) -> Scene:
     if image.isNull() or image.width() < image.height():
         raise ValueError("请提供完整的横屏游戏画面")
     frame = _shop_frame(_client_frame(image))
@@ -171,10 +253,10 @@ def analyze_scene(game, image: QImage) -> Scene:
     shop, cards, _ = locate_shop(frame, pc=True)
     if not cards:
         if is_battle_frame(frame):
-            return Scene("战斗", turn, bonds=tuple(_bonds(game, frame).items()))
+            return Scene("战斗", turn, bonds=_bonds(game, frame))
         for theme in THEMES:
             if _matches(frame, "Scene" + theme.title() + "Collapsed", frame.width() - 1280):
-                return Scene("准备 · 商店收起", turn, theme)
+                return Scene("准备 · 商店收起", turn, theme, bonds=_bonds(game, frame))
     theme = cards[0].theme if cards else None
     dx = shop.width() - 1280
     frozen = None
@@ -187,6 +269,8 @@ def analyze_scene(game, image: QImage) -> Scene:
             break
     if not theme:
         return Scene("未识别到商店或战斗", turn)
+    if not detailed:
+        return Scene("准备 · 商店展开", turn, theme, bonds=_bonds(game, frame))
     reader = RegionOcr(shop)
     gold = _number(reader, "Gold", dx, maximum=999)
     if gold is None:
@@ -215,7 +299,7 @@ def analyze_scene(game, image: QImage) -> Scene:
         items.append((slot, kind, names.get(id(card), "待确认"), price))
     return Scene("准备 · 商店展开", turn, theme, gold, level, upgrade,
                  _number(reader, "RefreshCost", dx), _number(reader, "Remaining", dx, maximum=20),
-                 frozen, tuple(items), tuple(_bonds(game, frame).items()))
+                 frozen, tuple(items), _bonds(game, frame))
 
 
 def _unit_text(units):
@@ -243,9 +327,9 @@ def _options(scene):
             lines.append(f"{action}，花费 {price}，剩余 {scene.gold-price}")
     return lines
 
-def review_scene(game, image):
+def review_scene(game, image, *, tactical=False):
     from ..infrastructure.battle_units import read_units
-    scene = analyze_scene(game, image)
+    scene = analyze_scene(game, image, detailed=tactical)
     frame = _shop_frame(_client_frame(image))
     ready = scene.phase.startswith("准备")
     collapsed = scene.phase.endswith("收起")
@@ -256,10 +340,23 @@ def review_scene(game, image):
         _, _, scale = locate_shop(frame, pc=True)
         units, available = read_units(game, frame, collapsed=collapsed, factor=scale)
         note = "位置从左上角起算，遮挡可能导致漏检" if available else "本机没有小人索引，仅提供位置和人工确认"
-    summary = scene.text()
-    return dict(summary=summary, note=note, units=units, ready=ready, width=frame.width(),
-                shopNames=[name for _,kind,name,_ in scene.cards if kind=="干员"], options=_options(scene),
+    summary = scene.text(detailed=False)
+    result = dict(summary=summary, note=note, units=units, ready=ready, width=frame.width(),
+                bonds=[dict(asdict(b), activationOnly=b.name in ACTIVATION_ONLY) for b in scene.bonds],
                 top=image.height()-_client_frame(image).height(), scale=scale, collapsed=collapsed)
+    if tactical:
+        from .tactics import recommend_turn
+        from ..infrastructure.preferences import load_preferred_ids, preferences_path
+        try:
+            preferred = load_preferred_ids(preferences_path())
+        except (OSError, ValueError):
+            preferred = ()
+            result["note"] += " · 偏好不可用"
+        result["advice"] = recommend_turn(game, scene, units, preferred)
+        result["economy"] = scene.text().split("\n")
+        result["economy"] = [line for line in result["economy"]
+                             if line.startswith(("金币", "升级费用", "右起第"))]
+    return result
 
 
 def scene_text(result):

@@ -11,8 +11,10 @@ namespace StrongholdAssistant.Desktop;
 internal sealed record UnitCandidate(string Name, double Score);
 internal sealed record SceneSpot(int Row, int Col, int X, int Y, int Size, int Tier, int BadgeX, int BadgeY,
     string Name, bool? Elite, UnitCandidate[] Candidates);
+internal sealed record SceneBond(string Name, bool? Active, int? Stacks, bool ActivationOnly = false);
 internal sealed record SceneReview(string Summary, string Note, bool Ready, int Width, int Top,
-    double Scale, bool Collapsed, SceneSpot[] Units, string[] ShopNames, string[] Options);
+    double Scale, bool Collapsed, SceneSpot[] Units, SceneBond[] Bonds,
+    string? Advice = null, string[]? Economy = null);
 internal sealed record ReviewedUnit(int Row, int Col, string Name, bool? Elite);
 
 public sealed partial class SceneView : UserControl, IDisposable
@@ -22,6 +24,7 @@ public sealed partial class SceneView : UserControl, IDisposable
     private SettingsView? _settings;
     private SimulatorViewModel? _simulator;
     private Bitmap? _preview;
+    private Window? _advisor;
     private string? _path;
     private SceneArchive? _archive;
     private static string ArchiveRoot => Path.Combine(GameBridge.ConfigDirectory, "agnet-analysis");
@@ -37,6 +40,7 @@ public sealed partial class SceneView : UserControl, IDisposable
 
     public void Dispose()
     {
+        _advisor?.Close();
         Results.Content = null;
         _preview?.Dispose();
         _preview = null;
@@ -54,6 +58,55 @@ public sealed partial class SceneView : UserControl, IDisposable
     }
 
     private async void CaptureScene(object? sender, RoutedEventArgs e) => await Run(null);
+
+    private void OpenAdvisor(object? sender, RoutedEventArgs e)
+    {
+        if (_advisor != null) { _advisor.Activate(); return; }
+        if (_settings is not { } settings) return;
+        var ask = new Button { Content = "给个建议", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+        var answer = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "点击后读取当前画面" };
+        var window = new Window { Title = "战术顾问 · 本地规则", Topmost = true, Width = 325,
+            Height = 245, MinWidth = 240, MinHeight = 150, ShowActivated = false,
+            Content = new StackPanel { Margin = new Thickness(12), Spacing = 10,
+                Children = { ask, new ScrollViewer { MaxHeight = 135, Content = answer } } } };
+        _advisor = window;
+        var expiry = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        expiry.Tick += (_, _) => { expiry.Stop(); answer.Text = "建议已过期，点击重新分析"; };
+        window.Closed += (_, _) => { expiry.Stop(); _advisor = null; };
+        ask.Click += async (_, _) =>
+        {
+            var path = SettingsView.TempScreenshot();
+            expiry.Stop();
+            ask.IsEnabled = false;
+            answer.Text = "正在读取局面…";
+            try
+            {
+                window.Hide();
+                await Task.Delay(120);
+                if (_advisor != window) return;
+                await settings.CaptureAsync(path);
+                if (_advisor != window) return;
+                window.Show();
+                var stamp = DateTime.Now;
+                var result = await GameBridge.RunAsync<SceneReview>(new { action = "sceneReview", file = path }, 30);
+                var remaining = TimeSpan.FromSeconds(15) - (DateTime.Now - stamp);
+                if (_advisor != window) return;
+                if (remaining <= TimeSpan.Zero) { answer.Text = "画面已过期，请重试"; return; }
+                answer.Text = $"{stamp:HH:mm:ss} 快照 · 操作后请重算\n{result.Advice}";
+                expiry.Interval = remaining;
+                expiry.Start();
+            }
+            catch (Exception ex) { answer.Text = ex.Message; }
+            finally
+            {
+                if (_advisor == window && !window.IsVisible) window.Show();
+                ask.IsEnabled = true;
+                try { File.Delete(path); }
+                catch (Exception ex) { answer.Text += $"\n临时截图清理失败 · {ex.Message}"; }
+            }
+        };
+        window.Show();
+    }
 
     private async void RetryScene(object? sender, RoutedEventArgs e)
     {
@@ -124,11 +177,38 @@ public sealed partial class SceneView : UserControl, IDisposable
         if (_simulator?.Catalog is not { } catalog) return;
         var panel = new StackPanel { Spacing = 10, Margin = new Thickness(18) };
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
-        var summary = new TextBlock { Text = result.Summary, TextWrapping = TextWrapping.Wrap };
+        var summary = new StackPanel { Spacing = 6 };
+        summary.Children.Add(new TextBlock { Text = result.Summary.Split('\n')[0], FontWeight = FontWeight.Bold });
+        if (result.Bonds.Length == 0)
+            summary.Children.Add(new TextBlock { Text = "未识别到顶部盟约" });
+        foreach (var bond in result.Bonds)
+        {
+            var state = bond.Active switch { true => "已激活", false => "未激活", null => "状态待确认" };
+            var count = bond.ActivationOnly ? "" : bond.Stacks is int stacks ? $"{stacks} 层" : "层数待确认";
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), ColumnSpacing = 6 };
+            var name = new TextBlock { Text = bond.Name, FontWeight = FontWeight.SemiBold };
+            var status = new TextBlock { Text = state };
+            if (bond.Active == true) status.Foreground = Brushes.SeaGreen;
+            if (bond.Active == false) status.Opacity = .7;
+            var layers = new TextBlock { Text = count };
+            Grid.SetColumn(status, 1);
+            Grid.SetColumn(layers, 2);
+            line.Children.Add(name);
+            line.Children.Add(status);
+            line.Children.Add(layers);
+            summary.Children.Add(line);
+        }
         Grid.SetColumn(summary, 1);
         header.Children.Add(new Image { Source = preview, Stretch = Stretch.Uniform, MaxHeight = 235 });
         header.Children.Add(summary);
         panel.Children.Add(header);
+        if (result.Advice is { } advice)
+        {
+            panel.Children.Add(new TextBlock { Text = "战术建议 · 原始截图 · 本地规则", FontWeight = FontWeight.Bold });
+            panel.Children.Add(new TextBlock { Text = advice, TextWrapping = TextWrapping.Wrap });
+            panel.Children.Add(new TextBlock { Text = string.Join("\n", result.Economy ?? []),
+                TextWrapping = TextWrapping.Wrap, Opacity = .8 });
+        }
         var rows = new StackPanel { Spacing = 8 };
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = result.Note };
         var controls = new WrapPanel();
@@ -241,42 +321,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             var items = Current();
             if (Unique(items)) message.Text = _simulator.ImportReview(items);
         };
-        var context = new Button { Content = "顾问文本", IsVisible = result.Ready };
-        context.Click += async (_,_) =>
-        {
-            var units = Current();
-            if (!Unique(units)) return;
-            context.IsEnabled = false;
-            try
-            {
-                var prompt = await GameBridge.RunAsync<string>(new
-                {
-                    action = "sceneContext", result.Summary, result.ShopNames, result.Options, units
-                });
-                var box = new TextBox { Text = prompt, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
-                    AcceptsReturn = true, Margin = new Thickness(14) };
-                var button = new Button { Content = "复制顾问文本", Margin = new Thickness(14,0,14,14) };
-                button.Click += async (_,_) =>
-                {
-                    try
-                    {
-                        if (owner.Clipboard == null) throw new InvalidOperationException();
-                        await owner.Clipboard.SetTextAsync(prompt);
-                        button.Content = "已复制";
-                    }
-                    catch (Exception) { button.Content = "请手动选择文本"; }
-                };
-                var content = new DockPanel();
-                DockPanel.SetDock(button,Dock.Bottom);
-                content.Children.Add(button);
-                content.Children.Add(new ScrollViewer { Content = box });
-                await new Window { Title = "顾问文本 · 仅本地预览", Width = 580, Height = 580,
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content }.ShowDialog(owner);
-            }
-            catch (Exception error) { message.Text = error.Message; }
-            finally { context.IsEnabled = true; }
-        };
-        foreach (var button in new[] { copy,context,add,learn,import })
+        foreach (var button in new[] { copy,add,learn,import })
         {
             button.Margin = new Thickness(0,0,8,4);
             controls.Children.Add(button);

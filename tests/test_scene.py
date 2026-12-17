@@ -31,6 +31,27 @@ class SceneTests(unittest.TestCase):
                 painter.end()
                 self.assertEqual(_roman_level(f,theme,225),level,(theme,level))
 
+    def test_bond_color(self):
+        import numpy as np
+        from weishu_app.application.scene_analysis import _activation
+        icon = np.zeros((17,22,3), dtype=np.uint8)
+        self.assertIsNone(_activation(icon))
+        icon[:8] = 120
+        self.assertFalse(_activation(icon))
+        icon[:8] = (210, 165, 55)
+        self.assertTrue(_activation(icon))
+
+    @unittest.skipUnless((ROOT/"closure/closure-shop-glow.png").exists(), "无流光样本")
+    def test_bond_layers_and_activation(self):
+        from weishu_app.application.scene_analysis import review_scene
+        result = review_scene(Game(), QImage(str(ROOT/"closure/closure-shop-glow.png")))
+        bonds = {b["name"]: (b["active"], b["stacks"]) for b in result["bonds"]}
+        self.assertEqual(bonds["灵巧"], (True, 10))
+        self.assertEqual(bonds["不屈"], (True, 2))
+        self.assertEqual(bonds["坚守"], (False, 2))
+        self.assertEqual(bonds["迅捷"], (False, 0))
+        self.assertNotIn("价格", result["summary"])
+
     def test_unknown(self):
         self.assertIn("待确认", Scene("未知", None).text())
         frame = QImage(1280,720,QImage.Format_RGB888)

@@ -161,7 +161,7 @@ jobs:
         run: |
           python -m venv .venv
           .\.venv\Scripts\python.exe -m pip install --upgrade pip
-          .\.venv\Scripts\python.exe -m pip install "PySide6-Essentials>=6.10,<7" "maafw>=5.16" "numpy>=2,<3" "pyinstaller>=6.16"
+          .\.venv\Scripts\python.exe -m pip install -r requirements.txt "numpy>=2,<3" "pyinstaller>=6.16"
       - name: Build standalone desktop package
         shell: pwsh
         run: .\desktop\build.ps1 -Version '${{ github.ref_name }}'

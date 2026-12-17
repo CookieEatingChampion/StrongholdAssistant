@@ -534,6 +534,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
 
     private void BoardChanged()
     {
+        foreach (var slot in Slots) slot.Summon = null;
         Notice = "";
         EnsureJianleiTarget();
         PreviewRange();
@@ -580,16 +581,44 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
         }
     }
 
+    internal static string FormatStack(BoardEvaluation result)
+    {
+        var summary = result.Totals.Count == 0 ? "暂无确定的叠层" :
+            string.Join(" · ", result.Totals.Select(pair => $"{pair.Key} +{pair.Value}"));
+        return string.Join("\n", new[] { summary }.Concat(result.Pending ?? []));
+    }
+
+    private static string Explain(BoardEvaluation result, string name) =>
+        result.ByBond?.GetValueOrDefault(name) is { Length: > 0 } lines
+            ? string.Join("\n", lines) : $"{name} · 暂无确定的叠层";
+
+    public IReadOnlyList<BondProgress> OrderedBonds => ProgressFor(LastEvaluation);
+    public IReadOnlyList<StackLine> StackLines => LinesFor(LastEvaluation);
+
+    internal static StackLine[] LinesFor(BoardEvaluation result)
+    {
+        var rows = result.Totals.Select(pair => new StackLine($"{pair.Key} +{pair.Value}", Explain(result, pair.Key)))
+            .Concat((result.Pending ?? []).Select(text => new StackLine(text, text))).ToArray();
+        return rows.Length > 0 ? rows : [new StackLine("暂无确定的叠层", "本回合尚无可确定的叠层事件")];
+    }
+
+    internal BondProgress[] ProgressFor(BoardEvaluation result) =>
+        _bonds.Where(bond => result.Counts.ContainsKey(bond.Name))
+            .Select(bond => new BondProgress(bond.Name, bond.Kind, result.Counts[bond.Name], bond.Need, Explain(result, bond.Name)))
+            .OrderByDescending(b => b.Active).ThenByDescending(b => b.Kind == "主盟约").ToArray();
+
+    internal BoardEvaluation LastEvaluation { get; private set; } = new([], [], []);
+
     private void UpdateResults(BoardEvaluation result)
     {
-        var progress = _bonds.Where(bond => result.Counts.ContainsKey(bond.Name))
-            .Select(bond => new BondProgress(bond.Name, bond.Kind, result.Counts[bond.Name], bond.Need)).ToArray();
+        LastEvaluation = result;
+        var progress = ProgressFor(result);
         _mainBonds = progress.Where(bond => bond.Kind == "主盟约").ToArray();
         _subBonds = progress.Where(bond => bond.Kind == "副盟约").ToArray();
-        _stackSummary = result.Totals.Count == 0 ? "暂无确定的叠层" :
-            string.Join(" · ", result.Totals.Select(pair => $"{pair.Key} +{pair.Value}"));
-        _stackDetails = string.Join('\n', result.Details);
-        foreach (var property in new[] { nameof(MainBonds), nameof(SubBonds), nameof(ActiveCount),
+        _stackSummary = FormatStack(result);
+        var pending = result.Pending ?? [];
+        _stackDetails = string.Join("\n", result.Details.Concat(pending));
+        foreach (var property in new[] { nameof(MainBonds), nameof(SubBonds), nameof(ActiveCount), nameof(OrderedBonds), nameof(StackLines),
                      nameof(ShowBondGroups), nameof(ShowBondPlaceholder), nameof(StackSummary), nameof(StackDetails) })
             Notify(property);
     }

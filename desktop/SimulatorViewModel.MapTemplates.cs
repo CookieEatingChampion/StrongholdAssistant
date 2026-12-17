@@ -74,7 +74,9 @@ public sealed partial class SimulatorViewModel
             return new SavedMapTemplateUnit(unit.Operator.Id, slot.Row - top, slot.Col - left,
                 unit.Direction, unit.Elite);
         }).ToArray();
-        var template = new SavedMapTemplate(Guid.NewGuid(), name.Trim(), DateTimeOffset.UtcNow, entries);
+        var reserve = Bench.Where(s => s.Occupied).Select(s => new SavedMapTemplateUnit(
+            s.Operator!.Id, -1, s.Index, s.Unit!.Direction, s.Elite)).ToArray();
+        var template = new SavedMapTemplate(Guid.NewGuid(), name.Trim(), DateTimeOffset.UtcNow, entries, reserve);
         try
         {
             SavedMapTemplateStore.Save(template);
@@ -104,6 +106,33 @@ public sealed partial class SimulatorViewModel
         Notify(nameof(CanStartMapTemplatePlacement));
         Notify(nameof(CanUseJianlei));
         MapTemplateHint = MapTemplatePlacementHint;
+        PreviewReserve(template);
+    }
+
+    private void PreviewReserve(SavedMapTemplate template)
+    {
+        var entries = template.Bench ?? [];
+        var slots = ReserveOrder(entries);
+        foreach (var (entry, slot) in entries.Zip(slots))
+            if (FindOperator(entry.OperatorId) is { } op)
+                slot.Ghost = new TemplateGhost(op, entry.Elite, entry.Direction,
+                    !op.Banned && slots.Length >= entries.Length);
+    }
+
+    private BoardSlot[] ReserveOrder(SavedMapTemplateUnit[] entries)
+    {
+        var free = Bench.Where(s => s.Empty).ToList();
+        var reserved = entries.Select(e => e.ColOffset).ToHashSet();
+        var result = new List<BoardSlot>();
+        foreach (var entry in entries)
+        {
+            if (free.Count == 0) break;
+            var next = free.FirstOrDefault(s => s.Index == entry.ColOffset)
+                ?? free.FirstOrDefault(s => !reserved.Contains(s.Index)) ?? free[0];
+            result.Add(next);
+            free.Remove(next);
+        }
+        return result.Concat(free).ToArray();
     }
 
     internal void ClearMapTemplatePreview()
@@ -114,7 +143,10 @@ public sealed partial class SimulatorViewModel
             slot.Ghost = null;
         Notify(nameof(CanPlaceMapTemplate));
         if (IsPlacingMapTemplate)
+        {
             MapTemplateHint = MapTemplatePlacementHint;
+            if (SelectedMapTemplate != null) PreviewReserve(SelectedMapTemplate);
+        }
     }
 
     internal void CancelMapTemplatePlacement()
@@ -124,6 +156,7 @@ public sealed partial class SimulatorViewModel
         ClearMapTemplatePreview();
         _templateUnits = [];
         _placingMapTemplate = false;
+        foreach (var slot in Bench) slot.Ghost = null;
         MapTemplateHint = "";
         Notify(nameof(IsPlacingMapTemplate));
         Notify(nameof(ShowPlacementHint));
@@ -229,7 +262,8 @@ public sealed partial class SimulatorViewModel
         var claimed = new HashSet<BoardSlot>();
         var candidates = new List<TemplateCandidate>(units.Length);
         string? failure = null;
-        foreach (var entry in units)
+        var reserve = template.Bench ?? [];
+        foreach (var entry in reserve.Concat(units))
         {
             var op = FindOperator(entry.OperatorId);
             if (op == null || op.Banned)
@@ -237,14 +271,15 @@ public sealed partial class SimulatorViewModel
                 failure ??= $"放置失败：干员不可用：{op?.Name ?? entry.OperatorId}";
                 continue;
             }
-            cells.TryGetValue((originRow + entry.RowOffset, originCol + entry.ColOffset),
-                out var target);
+            BoardSlot? target = null;
+            if (entry.RowOffset >= 0)
+                cells.TryGetValue((originRow + entry.RowOffset, originCol + entry.ColOffset), out target);
             var placeOnMap = target != null && target.Empty && CanPlace(op, target) &&
                 claimed.Add(target);
             candidates.Add(new TemplateCandidate(entry, op, target, placeOnMap));
         }
 
-        var freeBench = Bench.Where(slot => slot.Empty).ToArray();
+        var freeBench = ReserveOrder(reserve);
         var benchCount = candidates.Count(candidate => !candidate.PlaceOnMap);
         if (benchCount > freeBench.Length)
             failure ??= $"放置失败：备战区空位不足（需要 {benchCount}，剩余 {freeBench.Length}）";

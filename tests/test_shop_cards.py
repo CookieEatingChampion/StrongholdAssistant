@@ -251,8 +251,58 @@ def test_pc_layout():
     assert len(locate_shop(normal, pc=True)[1]) == 4
 
 
+def test_pc_highlight() -> None:
+    import os
+    from unittest.mock import Mock, patch
+    from PySide6.QtWidgets import QApplication, QWidget
+    from weishu_app.infrastructure.capture_devices import CaptureDevice
+    from weishu_app.presentation.shop_highlight import ShopHighlight
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    owner = QWidget()
+    fang = "char_1036_fang2"
+    highlight = ShopHighlight(owner, lambda: CaptureDevice.PC, lambda: frozenset({fang}),
+                              {fang: "历阵锐枪芬"})
+    native = highlight._native = Mock()
+    native.foreground.return_value = 7
+    native.client.return_value = QRect(-1620, 38, 1600, 900)
+    scene = sample_shop()
+    cards = detect_shop_cards(scene)
+    card = next(c for c in cards if round(c.box.x() * 1280) == 936)
+    highlight._slots.observe(scene, cards)
+    highlight._slots.complete([card], [(card, fang)])
+    frame = scene.scaledToHeight(900)
+    highlight._result = (CaptureDevice.PC, frame, 7)
+    highlight.overlay.resize(frame.size())
+    # 桌面二次截图不可用时，PC 同一窗口仍可直接画框，并随客户区移动。
+    with patch("weishu_app.presentation.shop_highlight.QGuiApplication.primaryScreen", return_value=None):
+        highlight._follow_window()
+        assert highlight.overlay.isVisible() and highlight.overlay.cards == [card]
+        assert native.position_overlay.call_args.args[1] == native.client.return_value
+        drawn = highlight.overlay.grab().toImage()
+        x = round(card.box.left() * drawn.width() + 2 * drawn.devicePixelRatio())
+        y = round(card.box.center().y() * drawn.height())
+        assert drawn.pixelColor(x, y).name() == "#ffdf40"
+        assert drawn.pixelColor(round(card.box.center().x() * drawn.width()), y).alpha() == 0
+        native.client.return_value = QRect(80, 120, 1600, 900)
+        highlight._follow_window()
+        assert native.position_overlay.call_args.args[1] == native.client.return_value
+        native.foreground.return_value = 8
+        highlight._follow_window()
+        assert not highlight.overlay.isVisible() and highlight._target is None
+        assert highlight._attach(7, frame, None) is None  # 模拟器仍需画面校验
+        native.client.return_value = QRect(80, 120, 1280, 720)
+        assert highlight._attach(7, frame, 7)[3] == QRect(0, 0, 1280, 720)
+        native.client.return_value = QRect(80, 120, 1280, 800)
+        assert highlight._attach(7, frame, 7) is None
+    highlight.overlay.close()
+    app.processEvents()
+
+
 def main() -> None:
     test_pc_layout()
+    test_pc_highlight()
     test_shop_events()
     test_round_and_equipment()
     test_slot_tracking()
@@ -281,7 +331,7 @@ def main() -> None:
     painter.end()
     assert all(abs(actual - expected) <= 3
                for actual, expected in zip(locate_frame(frame, window).getRect(), geometry.getRect()))
-    print("商店灰卡、高阶卡、冻结卡、购买空槽、职业分类及窗口坐标测试通过")
+    print("商店灰卡、高阶卡、冻结卡、购买空槽、职业分类、PC 高亮及窗口坐标测试通过")
 
 
 if __name__ == "__main__":

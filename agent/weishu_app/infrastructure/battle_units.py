@@ -1,7 +1,7 @@
 """准备阶段棋盘定位和透明小人匹配，所有输入和标签保留在本机。"""
 
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -169,7 +169,6 @@ class Gallery:
         ranked = sorted(best.items(), key=lambda pair:-pair[1])[:3]
         if not spot.tier and ranked and .47 <= ranked[0][1] < .60:
             # 粗检索仅用一帧；可疑位置再用相应阶数的多帧模型验证。
-            from dataclasses import replace
             tier = next(op.tier for op in self.game.operators.values() if op.name == ranked[0][0])
             for name, value in self.rank(image, replace(spot, tier=tier)):
                 best[name] = max(best.get(name, 0.), value)
@@ -180,6 +179,33 @@ def _similarity(a, b):
     a = a.astype('f') - a.mean(dtype='f')
     b = b.astype('f') - b.mean(dtype='f')
     return float(np.sum(a*b) / max(1., np.linalg.norm(a) * np.linalg.norm(b)))
+
+
+def _body_matches(body, samples):
+    """批量复核实拍样本，容许脚点定位在缩略图上偏移两格。"""
+    if not samples or body.shape != (32, 22, 3):
+        return ()
+    from numpy.lib.stride_tricks import sliding_window_view
+    # 比较相同大小的内部区域，不引入补边颜色。
+    windows = sliding_window_view(body, (28, 18), axis=(0, 1))
+    queries = windows.transpose(0, 1, 3, 4, 2).reshape(25, -1).astype('f')
+    queries -= queries.mean(1, keepdims=True)
+    queries /= np.maximum(1., np.linalg.norm(queries, axis=1, keepdims=True))
+    names, refs = samples
+    scores = (queries @ refs).max(axis=0)
+    return zip(names, scores)
+
+
+def _body_bank(examples, tiers):
+    valid = [(n, ref) for n, ref, _, _ in examples
+             if n in tiers and ref.shape == (32, 22, 3)]
+    if not valid:
+        return None
+    names, refs = zip(*valid)
+    data = np.stack(refs)[:, 2:-2, 2:-2].reshape(len(refs), -1).astype('f')
+    data -= data.mean(1, keepdims=True)
+    data /= np.maximum(1., np.linalg.norm(data, axis=1, keepdims=True))
+    return names, data.T.copy()
 
 
 def _descriptor(rgb, spot):
@@ -227,20 +253,34 @@ def read_units(game, frame, *, collapsed=False, factor=1.):
     gallery = _available(game)
     examples = list(_examples())
     tiers = {op.name: op.tier for op in game.operators.values()}
+    samples = _body_bank(examples, tiers)
     rgb = _load_rgb(frame).astype('f')
     results = []
     for spot in locate_spots(rgb, collapsed, factor):
         body, marker = _descriptor(rgb, spot)
         scores = dict(gallery.rank(rgb, spot)) if gallery else {}
+        # 透视与脚底光圈可能让脚点偏低。只复核有可靠徽标的临界候选，
+        # 合并竞争者，避免挑选某次搜索中恰好较大的分差。
+        if (gallery and spot.row >= 0 and spot.tier and spot.strength >= .85
+                and .50 <= max(scores.values(), default=0.) < .60):
+            for name, value in gallery.rank(rgb, replace(spot, y=spot.y + 5)):
+                scores[name] = max(scores.get(name, 0.), value)
         for name, ref, _, _ in examples:
-            if name in tiers and (not spot.tier or tiers[name] == spot.tier):
+            if name in tiers and body.shape == ref.shape and (not spot.tier or tiers[name] == spot.tier):
                 value = _similarity(body, ref)
                 if value >= .86:
                     scores[name] = max(scores.get(name, 0.), value)
+        conflict = False
+        for name, value in _body_matches(body, samples):
+            if value >= .94:
+                scores[name] = max(scores.get(name, 0.), float(value))
+                # 实拍身份和徽标矛盾时，展示候选供核对，不自动认定。
+                if spot.tier and tiers[name] != spot.tier:
+                    conflict = True
         ranked = sorted(scores.items(), key=lambda item: -item[1])[:3]
         key, score = ranked[0] if ranked else ('', 0.)
         gap = score - (ranked[1][1] if len(ranked)>1 else 0.)
-        confirmed = score >= .60 and gap >= .12
+        confirmed = not conflict and score >= .60 and gap >= .12
         if not spot.tier and not confirmed:
             continue
         elite = _status(marker, [(e,m) for n,_,m,e in examples if n == key]) if confirmed and spot.tier else None

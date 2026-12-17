@@ -10,15 +10,18 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class MainWindow : SukiWindow
 {
-    private readonly SimulatorViewModel _simulator = new();
+    private readonly SimulatorViewModel _simulator;
     private readonly CaptureWorker _capture = new();
     private TrayIcon? _tray;
     private bool _openedInitialized;
     private bool _closed;
     private double _zoom = 1;
 
-    public MainWindow()
+    public MainWindow() : this(new SimulatorViewModel(), true) { }
+
+    internal MainWindow(SimulatorViewModel simulator, bool initializeServices)
     {
+        _simulator = simulator;
         InitializeComponent();
         DataContext = _simulator;
         SettingsPage.CaptureService = _capture;
@@ -50,7 +53,7 @@ public sealed partial class MainWindow : SukiWindow
         };
         Opened += async (_, _) =>
         {
-            if (!_openedInitialized)
+            if (initializeServices && !_openedInitialized)
             {
                 _openedInitialized = true;
                 _simulator.LoadSavedLineups();
@@ -328,6 +331,17 @@ public sealed partial class MainWindow : SukiWindow
 
     private void CancelMapTemplatePlacement(object? sender, RoutedEventArgs e) => _simulator.CancelMapTemplatePlacement();
 
+    private async void PreviewPlacement(object? sender, RoutedEventArgs e)
+    {
+        var dialog = Dialog("站位与叠层预览", 1220, 710);
+        dialog.MinWidth = 940;
+        dialog.MinHeight = 515;
+        var preview = new PlacementPreview();
+        preview.Attach(_simulator);
+        dialog.Content = preview;
+        await dialog.ShowDialog(this);
+    }
+
     private async void ViewStackDetails(object? sender, RoutedEventArgs e)
     {
         var dialog = Dialog("本回合叠层明细", 680, 420);
@@ -454,8 +468,7 @@ public sealed partial class MainWindow : SukiWindow
         var maxWidth = Math.Max(1, BoardScroll.Bounds.Width - 8) / columns;
         var maxHeight = Math.Max(1, BoardScroll.Bounds.Height - 6) / rows;
         var cell = Math.Max(32, Math.Floor(Math.Min(maxWidth, maxHeight) * _zoom));
-        var mapWidth = Math.Floor(Math.Min(maxWidth * _zoom, cell * 1.24));
-        BoardSurface.Width = columns * (_simulator.IsSimple ? Math.Min(103, Math.Floor(maxWidth)) : Math.Max(32, mapWidth));
+        BoardSurface.Width = columns * (_simulator.IsSimple ? Math.Min(103, Math.Floor(maxWidth)) : cell);
         BoardSurface.Height = rows * (_simulator.IsSimple ? Math.Clamp(Math.Floor(maxHeight), 36, 91) : cell);
         DrawDirectionGuide();
     }

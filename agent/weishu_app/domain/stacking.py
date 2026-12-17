@@ -17,6 +17,8 @@ DELTAS = {"right": (0, 1), "down": (1, 0), "left": (0, -1), "up": (-1, 0)}
 UNRESOLVED = ("售出价格",)
 DYNAMIC_COUNTS = ("每获得过", "每进行过", "每消耗")
 SPECIAL = {"华法琳", "阿米娅", "薇薇安娜", "凛御银灰", "Mon3tr", "塞雷娅"}
+ACTIVATION_ONLY = {"独行", "协防", "协防干员", "调和"}
+TOP_LAYER = "当前最高层数"
 
 
 def _relative(p: Placement, direction: str,
@@ -65,7 +67,8 @@ def _layer_specs(text: str):
 def _trait_events(game: GameData, owner: tuple[int, int], placement: Placement,
                   text: str, board: dict, active: set[str],
                   source: str | None = None, *,
-                  bench_count: int = 0, rules: dict | None = None,
+                  bench_count: int = 0, bench: list[Placement] | None = None,
+                  rules: dict | None = None,
                   phase_filter: str | None = None) -> list[dict]:
     rules = rules or {}
     op = game.operators[placement.charId]
@@ -95,7 +98,7 @@ def _trait_events(game: GameData, owner: tuple[int, int], placement: Placement,
         elif "场上每有一名携带装备的干员" in body:
             factor = sum(bool(q.equips) for q in board.values())
         elif "整备区每有一名干员" in body:
-            factor = bench_count
+            factor = len(bench) if bench is not None else bench_count
         elif "场上每有一名不同阶" in body:
             tags = re.findall(r"【([^】]+)】", body)
             factor = len({game.operators[q.charId].tier for q in board.values()
@@ -104,7 +107,11 @@ def _trait_events(game: GameData, owner: tuple[int, int], placement: Placement,
 
         targets: list[tuple[str, tuple[int, int], Placement | None]] = [
             ("自身", owner, placement)]
-        if "自身及身前一格" in body or "自身以及身前一格" in body:
+        if "使整备区每名干员已激活的盟约层数" in body:
+            # 淬羽赫默按每个备战副本分别结算，同一副本的同一盟约只计一次。
+            targets = [("整备区", (-1, p.slot), p) for p in (bench or [])
+                       if p.charId in game.operators]
+        elif "自身及身前一格" in body or "自身以及身前一格" in body:
             cell = _relative(placement, "front", owner)
             targets.append(("身前一格", cell, board.get(cell)))
         elif "自身及身后一格" in body or "自身以及身后一格" in body:
@@ -125,17 +132,21 @@ def _trait_events(game: GameData, owner: tuple[int, int], placement: Placement,
             for label, cell, target in targets:
                 if target is None:
                     continue
-                if "已激活的核心盟约" in body:
+                if "已激活且层数最多的盟约" in body:
+                    bonds = [TOP_LAYER] if len(active) > 1 else list(active)
+                elif "已激活的核心盟约" in body:
                     bonds = [bond.name for bond in game.bonds if bond.kind == "主盟约"]
                 elif "已激活的附加盟约" in body:
                     bonds = rules.get("sub_bonds", [])
                 else:
                     bonds = named or (game.effective_bonds(target) if "盟约" in body else [])
                 origin = name
-                if len(targets) > 1:
+                if label == "整备区":
+                    origin += f"→备战第{target.slot+1}格·{game.operators[target.charId].name}"
+                elif len(targets) > 1:
                     origin += f"→{label}·{game.operators[target.charId].name}({cell[0]},{cell[1]})"
                 for bond in dict.fromkeys(bonds):
-                    if bond in active:
+                    if bond in active or bond == TOP_LAYER:
                         for phase in phases:
                             events.append({"owner": owner, "source": origin, "bond": bond,
                                            "base": cap or per, "per": per,
@@ -144,7 +155,7 @@ def _trait_events(game: GameData, owner: tuple[int, int], placement: Placement,
 
 
 def _modifiers(game: GameData, owner: tuple[int, int], board: dict,
-               squad_buff: tuple[tuple[int, int], int] | None = None) -> tuple[int, float, int]:
+               squad_buff: tuple[tuple[int, int], int] | None = None, *, links=None) -> tuple[int, float, int]:
     target = board[owner]
     target_bonds = set(game.effective_bonds(target))
     flat = squad_buff[1] if squad_buff and owner == squad_buff[0] else 0
@@ -155,18 +166,20 @@ def _modifiers(game: GameData, owner: tuple[int, int], board: dict,
         if not op:
             continue
         text = op.trait_elite if p.elite else op.trait_base
+        facing = (_relative(p, "front", source_coord) == owner if links is None else source_coord in links)
+        nearby = _near(source_coord, owner) if links is None else source_coord in links
         if op.name == "薇薇安娜" and p is not target:
             if target_bonds & set(game.effective_bonds(p)):
                 flat += 14 if p.elite else 7
-        elif op.name == "Mon3tr" and _near(source_coord, owner):
+        elif op.name == "Mon3tr" and nearby:
             percent += 0.60 if p.elite else 0.30
         elif op.name == "凛御银灰" and (
-                _relative(p, "front", source_coord) == owner
+                facing
                 or (source_coord == owner and "自身及身前一格" in text)):
             eligible = set(re.findall(r"【([^】]+)】", text))
             if target_bonds & eligible:
                 percent += 1.50 if p.elite else 0.75
-        elif op.name == "阿米娅" and _relative(p, "front", source_coord) == owner:
+        elif op.name == "阿米娅" and facing:
             extra += 2 if p.elite else 1
     return flat, percent, extra
 
@@ -193,16 +206,43 @@ def _sale_events(game: GameData, owner: tuple[int, int], placement: Placement,
     return events
 
 
-def turn_stack_upper_bound(game: GameData, placements: dict,
-                           bench: list[Placement] | None = None,
-                           squad_buff: tuple[tuple[int, int], int] | None = None) -> dict:
+def warfarin_facing(game, board):
+    """仅调整无效朝向，优先强力击，其次空格。四面都被无效目标包围则拒绝该布局。"""
+    changes = {}
+    for cell, p in board.items():
+        if game.operators[p.charId].name != "华法琳":
+            continue
+        valid, empty = [], []
+        for direction, (dr, dc) in DELTAS.items():
+            target = board.get((cell[0]+dr, cell[1]+dc))
+            if not target:
+                empty.append(direction)
+            elif game.operators[target.charId].power_strike(target.elite):
+                valid.append(direction)
+        if not valid and not empty:
+            return None
+        if p.dir not in valid and p.dir not in empty:
+            changes[cell] = (valid or empty)[0]
+    return changes
+
+
+def stack_events(game, placements, bench=None, *, grants=None):
     """可重复触发事件假设达到上限；盟约激活状态取本回合场面的静态值。"""
     board = dict(placements)
     bench = bench or []
     counts = game.bond_counts(board, bench)
-    active = {bond.name for bond in game.bonds
-              if counts.get(bond.name, 0) >= bond.need}
+    activated = {bond.name for bond in game.bonds
+                 if counts.get(bond.name, 0) >= bond.need}
+    active = activated - ACTIVATION_ONLY
     events: list[dict] = []
+    if "助力" in active:
+        # 先按不同干员激活；升档额外区分同名普通与精锐。整备区不参与。
+        supporters = {(p.charId, p.elite) for p in board.values()
+                      if p.charId in game.operators and "助力" in game.effective_bonds(p)}
+        bonus = 4 if len(supporters) >= 3 else 2
+        for bond in sorted(active):
+            events.append(dict(owner=None, source="助力", bond=bond, base=bonus,
+                               per=bonus, cap=False, phase="准备阶段结束"))
     for coord, placement in board.items():
         op = game.operators.get(placement.charId)
         if not op:
@@ -211,7 +251,7 @@ def turn_stack_upper_bound(game: GameData, placements: dict,
             trait = op.trait_elite if placement.elite else op.trait_base
             rules = op.elite_trait_rules if placement.elite else op.trait_rules
             events.extend(_trait_events(game, coord, placement, trait, board, active,
-                                         bench_count=len(bench), rules=rules))
+                                         bench=bench, rules=rules))
             if op.name == "旅骨":
                 events.extend(_sale_events(game, coord, placement, board, active))
         for name in placement.equips:
@@ -221,20 +261,26 @@ def turn_stack_upper_bound(game: GameData, placements: dict,
                                              board, active, op.name + "·" + name))
     for index, placement in enumerate(bench):
         op = game.operators.get(placement.charId)
-        if op and placement.elite and op.elite_trait_rules.get("sub_bonds"):
-            if "此干员在整备区也生效" in op.trait_elite:
-                events.extend(_trait_events(game, (-1, index), placement, op.trait_elite,
-                                             board, active, op.name + "（精锐·整备区）",
-                                             rules=op.elite_trait_rules))
+        if not op:
+            continue
+        trait = op.trait_elite if placement.elite else op.trait_base
+        rules = op.elite_trait_rules if placement.elite else op.trait_rules
+        if "此干员在整备区也生效" in trait and (
+                "已激活且层数最多的盟约" in trait or (placement.elite and rules.get("sub_bonds"))):
+            label = "（精锐·整备区）" if placement.elite else "（整备区）"
+            events.extend(_trait_events(game, (-1, index), placement, trait,
+                                         board, active, op.name + label, rules=rules))
     granted_traits: set[tuple[tuple[int, int], str, int, int]] = set()
     for coord, placement in board.items():
         op = game.operators.get(placement.charId)
         if not op:
             continue
         if op.name == "华法琳":
-            front_coord = _relative(placement, "front", coord)
+            front_coord = (_relative(placement, "front", coord) if grants is None else grants.get(coord))
             front = board.get(front_coord)
             if front:
+                if not game.operators[front.charId].power_strike(front.elite):
+                    continue
                 # 同名赋予特质在同一目标上只存在一份；普通和精锐数值不同，
                 # 视为两种特质，可以同时触发。
                 per = 2 if placement.elite else 1
@@ -259,27 +305,41 @@ def turn_stack_upper_bound(game: GameData, placements: dict,
                     copied = front_op.trait_elite if front.elite else front_op.trait_base
                     if "休整期结束时" in copied:
                         events.extend(_trait_events(game, coord, placement, copied,
-                                                     board, active, "塞雷娅·复制", bench_count=len(bench),
+                                                     board, active, "塞雷娅·复制", bench=bench,
                                                      rules=(front_op.elite_trait_rules if front.elite
                                                             else front_op.trait_rules),
                                                      phase_filter="准备阶段结束"))
+    return events, activated
+
+
+def event_amount(event, modifiers):
+    flat, percent, extra_per_trigger = modifiers
+    capped = event["phase"] == "战斗中" and event["cap"]
+    base = math.floor((event["base"] + flat) * (1 + percent)) if capped else event["base"]
+    count = math.ceil(base / event["per"]) if capped else 1
+    return base + extra_per_trigger * count, count
+
+
+def turn_stack_upper_bound(game: GameData, placements: dict,
+                           bench: list[Placement] | None = None,
+                           squad_buff: tuple[tuple[int, int], int] | None = None) -> dict:
+    board = placements
+    events, activated = stack_events(game, board, bench)
     totals: dict[str, int] = defaultdict(int)
+    pending: list[str] = []
     details: list[dict] = []
     for event in events:
+        if event["bond"] == TOP_LAYER:
+            pending.append(f"{event['source']}激活当前最高层数+{event['base']}")
+            continue
         combat = event["phase"] == "战斗中"
         flat, percent, extra_per_trigger = (
             _modifiers(game, event["owner"], board, squad_buff)
             if combat and event["owner"] in board else (0, 0.0, 0)
         )
         capped_combat = combat and event["cap"]
-        base = event["base"]
-        if capped_combat:
-            base = math.floor((base + flat) * (1 + percent))
-        # 每种效果独立打满自己的上限。阿米娅只加在战斗触发上，
-        # 额外层数既不占该效果上限，也不改变打满该效果所需的次数。
-        trigger_count = math.ceil(base / event["per"]) if capped_combat else 1
+        amount, trigger_count = event_amount(event, (flat, percent, extra_per_trigger))
         extra = extra_per_trigger * trigger_count
-        amount = base + extra
         totals[event["bond"]] += amount
         details.append({"source": event["source"], "bond": event["bond"],
                         "amount": amount, "phase": event["phase"],
@@ -290,4 +350,4 @@ def turn_stack_upper_bound(game: GameData, placements: dict,
                         "trigger_count": trigger_count, "extra_per_trigger": extra_per_trigger,
                         "extra": extra})
     return {"totals": dict(sorted(totals.items())), "details": details,
-            "active": sorted(active), "total": sum(totals.values())}
+            "active": sorted(activated), "pending": pending, "total": sum(totals.values())}

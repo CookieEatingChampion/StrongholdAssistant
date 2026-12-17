@@ -47,16 +47,40 @@ def _anchored(anchor: dict, offset: list[int], scale: float, width: int) -> Rect
     return _clip((x + dx * scale, y + h / 2 + dy * scale, w * scale, rh * scale), width)
 
 
+def _heading_matches(lines: list[dict], title: str) -> list[dict]:
+    return [line for line in lines if title in normalize(line["text"])
+            and len(line["box"]) == 4 and line["score"] >= .55]
+
+
 def _heading(lines: list[dict], title: str) -> dict | None:
-    return max((line for line in lines if title in normalize(line["text"])
-                and len(line["box"]) == 4 and line["score"] >= .55),
-               key=lambda line: line["score"], default=None)
+    return max(_heading_matches(lines, title), key=lambda line: line["score"], default=None)
 
 
 def _read_heading_zone(ocr: RegionOcr, zone: dict, width: int) -> list[dict]:
     x, y, w, h = zone["roi"]
     return ocr.read(_clip((x * width / 1280, y, w * width / 1280, h), width),
                     expected=zone["expected"], replace=zone.get("replace", []))
+
+
+def _bond_anchors(headings: list[dict]) -> tuple[dict | None, dict | None]:
+    main = _heading(headings, "核心盟约")
+    sub = _heading(headings, "附加盟约")
+    known = main or sub
+    if not known or (main and sub):
+        return main, sub
+
+    # 鼠标可能遮住一个标题。两栏左对齐，右侧的阵容提示与对应标题垂直居中。
+    x, y, w, h = known["box"]
+    direction = 1 if main else -1
+    candidates = []
+    for line in _heading_matches(headings, "干员阵容不完整"):
+        left, top, _, height = line["box"]
+        delta = direction * (top + height / 2 - y - h / 2)
+        if left > x and delta > h:
+            candidates.append({"box": [x, top, w, height]})
+    if len(candidates) == 1:
+        return (main, candidates[0]) if main else (candidates[0], sub)
+    return main, sub
 
 
 def _label_options(names: list[str], replacements: list) -> dict:
@@ -109,10 +133,8 @@ def recognize_opening(image: QImage, *, include_boss: bool = True,
     settings = _settings()
     ocr = RegionOcr(frame)
     headings = _read_heading_zone(ocr, settings["bond_headings"], width)
-    main = _heading(headings, "核心盟约")
-    sub = _heading(headings, "附加盟约")
+    main, sub = _bond_anchors(headings)
     scale = None
-    bans = failed_bans("未定位到「核心盟约」和「附加盟约」")
     labels: list[dict] = []
     if main and sub:
         delta = sub["box"][1] + sub["box"][3] / 2 - main["box"][1] - main["box"][3] / 2
@@ -121,6 +143,10 @@ def recognize_opening(image: QImage, *, include_boss: bool = True,
             bans, labels = _read_bonds(frame, ocr, main, sub, scale, settings)
         else:
             bans = failed_bans("盟约标题间距异常")
+    else:
+        titles = (("「核心盟约」", main), ("「附加盟约」", sub))
+        missing = "和".join(title for title, anchor in titles if not anchor)
+        bans = failed_bans(f"未定位到{missing}，请移开鼠标并截取完整盟约页面")
 
     boss_lines: list[dict] = []
     stage_id = None

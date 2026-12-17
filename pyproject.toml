@@ -7,6 +7,7 @@ requires-python = ">=3.10,<3.15"
 dependencies = [
     "PySide6-Essentials>=6.10,<7",
     "maafw>=5.16",
+    "ortools==9.15.6755",
 ]
 
 [dependency-groups]

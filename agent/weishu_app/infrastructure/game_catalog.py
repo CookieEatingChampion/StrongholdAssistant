@@ -22,6 +22,7 @@ def _load(name: str) -> dict:
 class Game(GameData):
     def __init__(self) -> None:
         ops = _load("operators.json")["operators"]
+        attack_skills = _load("attack_skills.json")
         operators: dict[str, Operator] = {}
         for o in ops:
             operators[o["charId"]] = Operator(
@@ -33,7 +34,9 @@ class Game(GameData):
                 main=o["主盟约"], sub=o["副盟约"],
                 bond_detail=o.get("盟约明细") or [],
                 range_cells=[tuple(x) for x in (o.get("攻击范围") or [[0, 1]])],
-                avatar=os.path.join(ASSETS, "avatar", o["charId"] + ".png"),
+                form_id=o.get("formId"),
+                attack_skills=attack_skills.get(o.get("formId") or o["charId"], {}),
+                avatar=os.path.join(ASSETS, "avatar", o.get("formId", o["charId"]) + ".png"),
                 trait_rules=o.get("特质规则（基础）") or {},
                 elite_trait_rules=o.get("特质规则（精锐）") or {},
             )

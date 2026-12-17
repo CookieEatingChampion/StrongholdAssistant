@@ -25,6 +25,17 @@ class Operator:
     avatar: str = ""
     trait_rules: dict = field(default_factory=dict)
     elite_trait_rules: dict = field(default_factory=dict)
+    form_id: str | None = None
+    attack_skills: dict = field(default_factory=dict)
+
+    def power_strike(self, elite: bool) -> int | None:
+        """站位推荐按可选的强力击技能计算，返回实际需要携带的技能序号。"""
+        for number, recovery, cost, duration in self.attack_skills.get("elite" if elite else "base", []):
+            # 霍尔海雅一技能按指定例外处理，赛季表中的回复类型为自动回复。
+            exception = self.charId == "char_4027_heyak" and number == 1
+            if (recovery == "INCREASE_WHEN_ATTACK" or exception) and 0 < cost < 10 and duration <= 0:
+                return number
+        return None
 
     @property
     def bonds(self) -> list[str]:

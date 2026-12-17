@@ -1,0 +1,172 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:StrongholdAssistant.Desktop"
+             x:Class="StrongholdAssistant.Desktop.PlacementPreview">
+  <Grid Margin="16,12,16,16" ColumnDefinitions="188,*,300" ColumnSpacing="12" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="12">
+    <StackPanel Grid.ColumnSpan="3" Spacing="8" Name="ControlsBar">
+    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
+      <TextBlock Name="MapTitle" VerticalAlignment="Center" FontWeight="Bold" FontSize="18"/>
+      <CheckBox Grid.Column="1" Name="Personnel" Content="人事部档案" ToolTip.Tip="上场上限从 8 人提升至 9 人"/>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="14">
+        <CheckBox Name="Summons" Content="考虑召唤物" ToolTip.Tip="在模型候选布局中优先容纳可部署召唤物，不占干员名额"/>
+        <ComboBox Name="Mode" Width="155"/>
+      </StackPanel>
+      <Button Grid.Column="3" Name="Run" Content="生成站位" Click="Generate"/>
+    </Grid>
+    <WrapPanel Name="SearchBar" IsVisible="False">
+      <ComboBox Name="Priority" Width="146" Margin="0,0,10,0" ToolTip.Tip="先最大化所选盟约层数，同分时再优化右侧目标"/>
+      <ComboBox Name="TargetBond" Width="145" Margin="0,0,10,0"/>
+      <ComboBox Name="Budget" Width="144" Margin="0,0,14,0"/>
+      <CheckBox Name="LockTeam" Content="锁定上场阵容" Margin="0,0,14,0"/>
+      <CheckBox Name="PinUnit" Content="固定选中干员" Margin="0,0,14,0" ToolTip.Tip="固定在原格，仍可调整朝向"/>
+      <CheckBox Name="Reassign" Content="重分配已穿戴转职" ToolTip.Tip="回收完整转职组合，未用的组合返还库存。其他装备保持原样"/>
+    </WrapPanel>
+    </StackPanel>
+    <Border Grid.Row="1" Grid.RowSpan="2" CornerRadius="12" Padding="12" Background="{DynamicResource AssistantTile}">
+      <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8">
+        <TextBlock Text="本回合叠层上限" FontWeight="Bold" FontSize="16"/>
+        <ScrollViewer Grid.Row="1" MaxHeight="148">
+          <ItemsControl Name="StackLimit">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:StackLine">
+                <TextBlock Text="{Binding Label}" ToolTip.Tip="{Binding Hint}" TextWrapping="Wrap" FontSize="14" LineHeight="22"/>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <TextBlock Grid.Row="2" Text="盟约人数" FontWeight="Bold" FontSize="16" Margin="0,6,0,0"/>
+        <ScrollViewer Grid.Row="3">
+          <ItemsControl Name="Bonds">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:BondProgress">
+                <Grid ColumnDefinitions="*,Auto" Height="28" Margin="0,0,9,0" ToolTip.Tip="{Binding Hint}" Background="Transparent">
+                  <Grid.Styles>
+                    <Style Selector="Grid.active TextBlock">
+                      <Setter Property="Foreground" Value="#3476EA"/>
+                      <Setter Property="FontWeight" Value="Bold"/>
+                    </Style>
+                  </Grid.Styles>
+                  <Grid Grid.ColumnSpan="2" Classes.active="{Binding Active}" ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="{Binding CountLabel}" VerticalAlignment="Center"/>
+                  </Grid>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+    <Border Grid.Row="1" Grid.RowSpan="2" Grid.Column="2" CornerRadius="12" Padding="12" Background="{DynamicResource AssistantTile}">
+      <Grid RowDefinitions="Auto,Auto,*" RowSpacing="6">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="转职组合" FontSize="17" FontWeight="Bold"/>
+          <TextBlock Grid.Column="1" Name="Stock" VerticalAlignment="Center"/>
+        </Grid>
+        <TextBlock Grid.Row="1" Text="只填未装备的组数 · 每组占两个装备格" FontSize="12" Opacity=".8"/>
+        <ScrollViewer Grid.Row="2">
+          <ItemsControl Name="Transfers">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:TransferOption">
+                <StackPanel Margin="0,0,10,0">
+                  <TextBlock Text="{Binding Heading}" IsVisible="{Binding HasHeading}" FontWeight="Bold" Margin="0,8,0,4"/>
+                  <Grid ColumnDefinitions="32,14,32,*,28,28,28" Height="41" ToolTip.Tip="{Binding Item.Details}">
+                    <Image Source="{Binding Orb.Icon}" Width="32" Height="32"/>
+                    <TextBlock Grid.Column="1" Text="+" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Image Grid.Column="2" Source="{Binding Item.Icon}" Width="32" Height="32"/>
+                    <StackPanel Grid.Column="3" Margin="5,0,0,0" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Item.Grant}" FontSize="13" FontWeight="Bold"/>
+                      <TextBlock Text="{Binding Item.Name}" FontSize="11" Opacity=".75"/>
+                    </StackPanel>
+                    <Button Grid.Column="4" Content="−" Padding="0" Width="27" Height="27" Click="RemovePair"/>
+                    <TextBlock Grid.Column="5" Text="{Binding Count}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold"/>
+                    <Button Grid.Column="6" Content="+" Padding="0" Width="27" Height="27" Click="AddPair"/>
+                  </Grid>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+    <Border Grid.Row="1" Grid.Column="1" Background="{DynamicResource AssistantTile}" CornerRadius="12" Padding="10">
+      <Viewbox Stretch="Uniform">
+        <ItemsControl Name="Tiles">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Columns="{Binding $parent[ItemsControl].Tag, x:CompileBindings=False}"/>
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="local:BoardSlot">
+              <Border Background="{Binding TileColor}" Width="74" Height="74" CornerRadius="9"
+                      Margin="3" ClipToBounds="True" ToolTip.Tip="{Binding Description}">
+                <Grid>
+                  <TextBlock Text="{Binding Marker}" Foreground="White" FontWeight="Bold"
+                             VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                  <Border IsVisible="{Binding HasSummon}" Background="#DD14665D" CornerRadius="6" Margin="1">
+                    <Viewbox StretchDirection="DownOnly" Margin="2">
+                      <TextBlock Text="{Binding Summon}" Foreground="White" TextAlignment="Center" FontSize="12"/>
+                    </Viewbox>
+                  </Border>
+                  <Grid IsVisible="{Binding Occupied}">
+                    <Image Source="{Binding Operator.Portrait}" Stretch="Uniform" Margin="2"/>
+                    <Border IsVisible="{Binding Elite}" BorderBrush="#FFC542" BorderThickness="3" CornerRadius="9"/>
+                    <Border Background="#EB12243B" CornerRadius="6" Width="25" Height="25"
+                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="3">
+                      <TextBlock Text="{Binding Facing}" FontWeight="Bold" Foreground="White" FontSize="19"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <Border IsVisible="{Binding JianleiBuffed}" Background="#962459" CornerRadius="5"
+                            Margin="3" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="4,1">
+                      <TextBlock Text="坚雷" FontSize="11" Foreground="White"/>
+                    </Border>
+                    <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Bottom" Margin="4">
+                      <Image IsVisible="{Binding HasLeftEquipment}" Source="{Binding LeftEquipment.Icon}" Width="23" Height="23"/>
+                      <Image IsVisible="{Binding HasRightEquipment}" Source="{Binding RightEquipment.Icon}" Width="23" Height="23"/>
+                    </StackPanel>
+                  </Grid>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Viewbox>
+    </Border>
+    <StackPanel Grid.Row="2" Grid.Column="1" Spacing="8">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+        <TextBlock Text="备战席" VerticalAlignment="Center" FontWeight="Bold"/>
+        <Viewbox Grid.Column="1" StretchDirection="DownOnly" HorizontalAlignment="Left">
+          <ItemsControl Name="Reserve">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="5"/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:BoardSlot">
+                <Border Background="{DynamicResource AssistantTile}" Width="48" Height="48" CornerRadius="7"
+                        ClipToBounds="True" ToolTip.Tip="{Binding Description}">
+                  <Grid>
+                    <Image Source="{Binding Operator.Portrait}" Stretch="Uniform"/>
+                    <Border IsVisible="{Binding Elite}" BorderBrush="#FFC542" BorderThickness="2" CornerRadius="7"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                      <Image Source="{Binding LeftEquipment.Icon}" Width="15" Height="15"/>
+                      <Image Source="{Binding RightEquipment.Icon}" Width="15" Height="15"/>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Viewbox>
+        <TextBlock Grid.Column="2" Name="Capacity" VerticalAlignment="Center" FontWeight="Bold"/>
+      </Grid>
+      <TextBlock Name="Status" TextWrapping="Wrap" Opacity=".8" FontSize="13"/>
+    </StackPanel>
+    <Grid Grid.Row="3" Grid.ColumnSpan="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+      <CheckBox Name="Compare" Content="查看原站位" IsEnabled="False" IsCheckedChanged="CompareChanged"/>
+      <Button Grid.Column="1" Content="取消" Click="Cancel"/>
+      <Button Grid.Column="2" Name="Apply" IsEnabled="False" Background="#215FDA" Foreground="White"
+              Content="应用到当前地图" Click="ApplyLayout"/>
+    </Grid>
+  </Grid>
+</UserControl>

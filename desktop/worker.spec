@@ -2,7 +2,7 @@
 from pathlib import Path
 import importlib.util
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_submodules, collect_dynamic_libs
 
 desktop = Path(SPECPATH)
 root = desktop.parent
@@ -25,6 +25,7 @@ a = Analysis(
     [str(desktop / "game_bridge.py")],
     pathex=[str(agent), str(desktop)],
     datas=datas,
+    binaries=collect_dynamic_libs("ortools"),
     hiddenimports=collect_submodules("maa"),
     excludes=["tkinter", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtNetwork"],
 )

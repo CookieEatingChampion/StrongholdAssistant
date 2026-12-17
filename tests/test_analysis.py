@@ -78,7 +78,7 @@ def main() -> int:
     shot2 = os.path.join("assets", "samples", "ban_view2.jpg")
     ready, reason = models_ready()
     if ready and os.path.exists(shot) and os.path.exists(shot2):
-        from PySide6.QtGui import QImage, QPainter
+        from PySide6.QtGui import QColor, QImage, QPainter
         from weishu_app.infrastructure.ban_image import detect_ban_view
         from weishu_app.infrastructure.opening_ocr import recognize_opening
 
@@ -97,6 +97,26 @@ def main() -> int:
                                                 game.analysis["training_groups"])
         assert boss and boss["name"] == "假想敌：铳", boss
         assert set(groups) == {"复苏", "隐匿", "持续"}, groups
+
+        # 快捷截图可能把鼠标一起截进来，遮住任意一个盟约标题。
+        for y, title in ((214, "核心盟约"), (478, "附加盟约")):
+            covered = QImage(shot2)
+            painter = QPainter(covered)
+            painter.fillRect(122, y - 22, 64, 44, QColor("#404040"))
+            painter.end()
+            recovered = recognize_opening(covered, include_boss=False)
+            assert not any(title in line["text"] for line in recovered.lines)
+            assert recovered.bans["ok"], recovered.bans
+            assert recovered.bans["main"] == other["main"]
+            assert recovered.bans["sub"] == other["sub"]
+
+        # 缺少对应提示时，不可把另一栏同一行的提示误用作标题。
+        incomplete = QImage(shot2)
+        painter = QPainter(incomplete)
+        painter.fillRect(80, 186, 540, 58, QColor("#404040"))
+        painter.end()
+        failed = detect_ban_view(incomplete)
+        assert not failed["ok"] and "核心盟约" in failed["reason"] and "附加盟约" not in failed["reason"], failed
 
         # 交换实拍图标亮灭，覆盖原样本未出现的第一排副盟约被禁的情况。
         source = QImage(shot)
@@ -118,7 +138,7 @@ def main() -> int:
         assert set(varied["main"]) == {"炎", "萨尔贡", "叙拉古", "乌萨斯", "伊比利亚"}, varied
         assert set(varied["sub"]) == {"精准", "奇迹", "坚守", "不屈", "聚合"}, varied
         assert not detect_ban_view(source.copy(0, 0, 1600, 680))["ok"]
-        print("两张实拍、缩放平移变体和截断样本的区域识别 ✓")
+        print("两张实拍、标题遮挡、缩放平移和截断样本的区域识别 ✓")
     else:
         print(f"（跳过实拍 OCR：{reason or '缺少测试截图'}）")
 

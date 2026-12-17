@@ -26,7 +26,7 @@
       <Setter Property="VerticalContentAlignment" Value="Stretch" />
       <Setter Property="Template">
         <ControlTemplate>
-          <Border x:Name="TileFrame"
+          <Border x:Name="TileFrame" ClipToBounds="True"
                   Background="{TemplateBinding Background}"
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
@@ -58,7 +58,7 @@
 
     <DataTemplate x:Key="BondChip" x:DataType="local:BondProgress">
       <Border Classes="bond" Classes.active="{Binding Active}" CornerRadius="6" Padding="5,3"
-              Margin="0,0,1,3" Background="Transparent" DoubleTapped="FilterBond">
+              Margin="0,0,1,3" Background="Transparent" DoubleTapped="FilterBond" ToolTip.Tip="{Binding Hint}">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="3">
           <TextBlock Text="{Binding Name}" FontSize="{DynamicResource AssistantFont14}" />
           <TextBlock Grid.Column="1" Text="{Binding CountLabel}" FontSize="{DynamicResource AssistantFont14}" />
@@ -94,6 +94,11 @@
                      VerticalAlignment="Center" />
           <TextBlock IsVisible="{Binding ShowPlus}" Text="＋" Classes="muted" FontSize="{DynamicResource AssistantFont14}"
                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+          <Border IsVisible="{Binding HasSummon}" Background="#DD14665D" CornerRadius="6" Margin="1">
+            <Viewbox StretchDirection="DownOnly" Margin="2">
+              <TextBlock Text="{Binding Summon}" Foreground="White" TextAlignment="Center" FontSize="12"/>
+            </Viewbox>
+          </Border>
           <Grid IsVisible="{Binding Occupied}" RowDefinitions="*,Auto">
             <Image Source="{Binding Operator.Portrait}" Stretch="Uniform" Margin="1" RenderOptions.BitmapInterpolationMode="HighQuality" />
             <Grid ColumnDefinitions="*,*" Margin="1,0,1,1" VerticalAlignment="Bottom" IsHitTestVisible="False">
@@ -102,9 +107,11 @@
               <ContentControl Grid.Column="1" Content="{Binding RightEquipment}" ContentTemplate="{StaticResource EquippedIcon}"
                               IsVisible="{Binding HasRightEquipment}" HorizontalAlignment="Right" />
             </Grid>
-            <TextBlock Text="{Binding Facing}" IsVisible="{Binding HasTerrain}"
-                       HorizontalAlignment="Right" VerticalAlignment="Top" Margin="2,0"
-                       Classes="rank" FontWeight="Bold" FontSize="{DynamicResource AssistantFont10}" />
+            <Border IsVisible="{Binding HasTerrain}" Width="21" Height="21" CornerRadius="5"
+                    Background="#EB12243B" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="1">
+              <TextBlock Text="{Binding Facing}" Classes="rank" FontWeight="Bold" FontSize="16"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
             <Border Grid.Row="1" IsVisible="{Binding ShowName}" Background="{DynamicResource AssistantTile}" Padding="2,1">
               <TextBlock Text="{Binding Operator.Name}" TextTrimming="CharacterEllipsis"
                          FontSize="{DynamicResource AssistantFont11}" HorizontalAlignment="Center" />
@@ -163,7 +170,7 @@
       <Setter Property="BorderBrush" Value="#428AA4" /><Setter Property="BorderThickness" Value="2" />
     </Style>
     <Style Selector="Button.elite /template/ Border#TileFrame">
-      <Setter Property="BorderBrush" Value="#DBA924" />
+      <Setter Property="BorderBrush" Value="#FFC542" />
       <Setter Property="BorderThickness" Value="2" />
     </Style>
     <Style Selector="Button.jianlei /template/ Border#TileFrame">
@@ -182,7 +189,7 @@
   <Grid x:Name="RootGrid" ColumnDefinitions="*,Auto">
   <TabControl x:Name="WorkspaceTabs" SelectionChanged="LeaveBoardTab">
     <TabItem Header="阵容模拟">
-  <Grid RowDefinitions="Auto,Auto,7*,4*" RowSpacing="8" Margin="12,9,12,11">
+  <Grid RowDefinitions="Auto,Auto,8.4*,3.2*" RowSpacing="8" Margin="12,9,12,11">
     <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
       <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
         <TextBlock Text="阵容模拟" FontSize="{DynamicResource AssistantFont20}" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -246,28 +253,40 @@
     </StackPanel>
 
     <Grid Grid.Row="2" ColumnDefinitions="1.15*,3.55*,1.38*" ColumnSpacing="8">
-      <suki:GlassCard IsOpaque="True" Padding="9">
-        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="5">
-          <TextBlock Classes="section" Text="盟约" FontSize="{DynamicResource AssistantFont18}" />
-          <TextBlock Grid.Row="1" Text="{Binding ActiveCount}" Classes="muted" FontSize="{DynamicResource AssistantFont13}" />
-          <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="4">
-              <TextBlock Text="双击盟约筛选" Classes="muted" FontSize="{DynamicResource AssistantFont11}" />
-              <TextBlock Text="计算中…" Classes="muted" IsVisible="{Binding ShowUpdating}" FontSize="{DynamicResource AssistantFont11}" />
-              <TextBlock Text="暂无已上场盟约" Classes="muted" IsVisible="{Binding ShowBondPlaceholder}" FontSize="{DynamicResource AssistantFont11}" />
-              <TextBlock Text="主盟约" IsVisible="{Binding ShowBondGroups}" Classes="muted" FontSize="{DynamicResource AssistantFont13}" />
-              <ItemsControl ItemsSource="{Binding MainBonds}" ItemTemplate="{StaticResource BondChip}" />
-              <TextBlock Text="副盟约" IsVisible="{Binding ShowBondGroups}" Classes="muted" FontSize="{DynamicResource AssistantFont13}" />
-              <ItemsControl ItemsSource="{Binding SubBonds}" ItemTemplate="{StaticResource BondChip}" />
-              <StackPanel Spacing="3" Margin="0,4,0,0" IsVisible="{Binding IsFullMap}">
-                <TextBlock Text="本回合叠层上限" FontWeight="SemiBold" FontSize="{DynamicResource AssistantFont13}" />
-                <TextBlock Text="{Binding StackSummary}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont13}" />
-                <Button Content="效果明细" Click="ViewStackDetails" Padding="5,2" />
+      <Grid RowDefinitions="*,Auto,Auto" RowSpacing="5">
+        <suki:GlassCard IsOpaque="True" Padding="10,7">
+          <Grid RowDefinitions="Auto,*" RowSpacing="5">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="section" Text="盟约" ToolTip.Tip="双击盟约筛选"/>
+              <TextBlock Grid.Column="1" Text="{Binding ActiveCount}" Classes="muted" VerticalAlignment="Center" FontSize="12"/>
+            </Grid>
+            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel>
+                <TextBlock Text="暂无已上场盟约" Classes="muted" IsVisible="{Binding ShowBondPlaceholder}" />
+                <ItemsControl ItemsSource="{Binding OrderedBonds}" ItemTemplate="{StaticResource BondChip}"/>
               </StackPanel>
-            </StackPanel>
-          </ScrollViewer>
-        </Grid>
-      </suki:GlassCard>
+            </ScrollViewer>
+          </Grid>
+        </suki:GlassCard>
+        <suki:GlassCard Grid.Row="1" IsOpaque="True" IsVisible="{Binding IsFullMap}" Padding="10,7">
+          <StackPanel Spacing="4">
+            <TextBlock Text="本回合叠层上限" FontWeight="Bold" FontSize="14"/>
+            <ScrollViewer MaxHeight="77">
+              <ItemsControl ItemsSource="{Binding StackLines}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="local:StackLine">
+                    <TextBlock Margin="0,1,9,2" Text="{Binding Label}" ToolTip.Tip="{Binding Hint}" TextWrapping="Wrap"/>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <Button Content="效果明细" Click="ViewStackDetails" Padding="5,2"/>
+          </StackPanel>
+        </suki:GlassCard>
+        <Button Grid.Row="2" IsVisible="{Binding IsFullMap}" Content="站位与叠层预览" Click="PreviewPlacement"
+                Background="#215FDA" Foreground="White" FontWeight="Bold" HorizontalAlignment="Stretch" Padding="4,8"/>
+      </Grid>
 
       <suki:GlassCard Grid.Column="1" IsOpaque="True" Padding="10">
         <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="5">
@@ -299,7 +318,7 @@
               <Button Content="＋" Tag="in" Click="ZoomMap" IsVisible="{Binding IsFullMap}" Padding="5,2" />
             </StackPanel>
           </Grid>
-          <Grid Grid.Row="1" ClipToBounds="True">
+          <Grid Grid.Row="1" ClipToBounds="True" Background="{DynamicResource AssistantTile}">
             <ScrollViewer x:Name="BoardScroll" HorizontalScrollBarVisibility="Auto"
                           VerticalScrollBarVisibility="Auto" SizeChanged="ResizeBoard">
               <ItemsControl x:Name="BoardSurface" ItemsSource="{Binding Slots}"
