@@ -2,7 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
 import time
+from datetime import date, datetime
+from queue import Queue, Empty
+from urllib.error import HTTPError
 from urllib import parse, request
 from uuid import uuid4
 
@@ -16,56 +21,120 @@ PLAZA = "https://plaza.prts325.top"
 def _cached() -> tuple[float, list[dict]] | None:
     try:
         data = json.loads(config_file("plaza-cache.json").read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("items"), list):
-            return float(data["fetched_at"]), data["items"]
-    except (FileNotFoundError, OSError, ValueError, KeyError, TypeError):
+        if isinstance(data, dict) and isinstance(data.get("items"), list) and data["items"]:
+            stamp = float(data["fetched_at"])
+            if 0 < stamp <= time.time():
+                return stamp, data["items"]
+    except (OSError, ValueError, KeyError, TypeError):
         pass
     return None
 
 
-def _save_cache(items: list[dict]) -> None:
+def _save_cache(items: list[dict], stamp: float) -> None:
     path = config_file("plaza-cache.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
     try:
-        temp.write_text(json.dumps({"fetched_at": time.time(), "items": items}, ensure_ascii=False),
+        temp.write_text(json.dumps({"fetched_at": stamp, "items": items}, ensure_ascii=False),
                         encoding="utf-8")
         temp.replace(path)
     finally:
         temp.unlink(missing_ok=True)
 
 
-def _fetch() -> list[dict]:
-    cached = _cached()
-    if cached and time.time() - cached[0] < 600:
-        return cached[1]
+def _download() -> list[dict]:
     query = request.Request(API, headers={"Accept": "application/json", "User-Agent": "StrongholdAssistant/1.0"})
     try:
         # Direct access avoids a stale system proxy; retry through the configured proxy when needed.
         try:
             with request.build_opener(request.ProxyHandler({})).open(query, timeout=12) as response:
                 payload = json.load(response)
+        except HTTPError:
+            raise
         except OSError:
+            if not request.getproxies().get("https"):
+                raise
             with request.urlopen(query, timeout=12) as response:
                 payload = json.load(response)
         if not isinstance(payload, dict) or payload.get("ok") is not True or not isinstance(payload.get("items"), list):
             raise ValueError("阵容广场返回的数据格式不正确")
-        try:
-            _save_cache(payload["items"])
-        except OSError:
-            pass  # Current online response remains usable if the cache directory is read-only.
         return payload["items"]
-    except (OSError, ValueError):
-        if cached:
-            return cached[1]
-        raise
+    except HTTPError as exc:
+        raise OSError(f"PRTS HTTP {exc.code}") from exc
 
 
-def online_lineups(game, banned: set[str]) -> list[dict]:
-    """Project only fields used by the desktop page; never persist community content."""
+def _bounded_download(seconds=23):
+    # urllib 的 timeout 只限制单次套接字操作，另设总时限给桌面后台留出返回时间。
+    result = Queue(maxsize=1)
+
+    def run():
+        try:
+            result.put(_download())
+        except Exception as exc:
+            result.put(exc)
+
+    threading.Thread(target=run, daemon=True).start()
+    try:
+        value = result.get(timeout=seconds)
+    except Empty:
+        raise TimeoutError("PRTS 请求超时") from None
+    if isinstance(value, Exception):
+        raise value
+    return value
+
+
+def _fresh(cached):
+    return bool(cached and date.fromtimestamp(cached[0]) == date.today())
+
+
+def _fetch(game, *, force=False, cache_only=False, info):
+    cached = _cached()
+    if cached:
+        info["syncedAt"] = datetime.fromtimestamp(cached[0]).strftime("%Y-%m-%d %H:%M")
+    info["needsSync"] = not _fresh(cached)
+    if cache_only or (not force and _fresh(cached)):
+        return cached[1] if cached else []
+    try:
+        # 开局分析和推荐页在独立进程中执行，锁随文件关闭或进程退出释放。
+        path = config_file("plaza-cache.lock")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+b") as lock:
+            lock.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            latest = _cached()
+            if not force and _fresh(latest):
+                stamp, items = latest
+            else:
+                items = _bounded_download()
+                # 在覆盖前验证未筛选的完整结果，空响应和格式错误不能破坏旧缓存。
+                if not items or not _project(game, set(), items):
+                    raise ValueError("未返回有效阵容")
+                stamp = time.time()
+                try:
+                    _save_cache(items, stamp)
+                except OSError:
+                    info["onlineError"] = "本次同步成功，但本地缓存写入失败"
+            info.update(syncedAt=datetime.fromtimestamp(stamp).strftime("%Y-%m-%d %H:%M"), needsSync=False)
+            return items
+    except Exception as exc:
+        info["onlineError"] = f"PRTS 刷新失败（{exc}）· " + ("沿用上次缓存" if cached else "仅显示本地阵容")
+        return cached[1] if cached else []
+
+
+def online_lineups(game, banned: set[str], *, force=False, cache_only=False, info=None) -> list[dict]:
+    items = _fetch(game, force=force, cache_only=cache_only, info=info if info is not None else {})
+    return _project(game, banned, items)
+
+
+def _project(game, banned, items):
     names = {op.name: op for op in game.operators.values()}
     result = []
-    for item in _fetch():
+    for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("lineup"), dict):
             continue
         lineup = item["lineup"]

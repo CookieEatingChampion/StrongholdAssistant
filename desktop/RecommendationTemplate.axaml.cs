@@ -59,7 +59,8 @@ public sealed record RecommendationCard(string Id, string Title, string Source, 
         (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 }
 
-internal sealed record RecommendationResponse(RecommendationCard[] Items, string OnlineError, int OnlineCount);
+internal sealed record RecommendationResponse(RecommendationCard[] Items, string OnlineError, int OnlineCount,
+    string SyncedAt = "", bool NeedsSync = false);
 
 public sealed partial class RecommendationTemplate : UserControl, System.ComponentModel.INotifyPropertyChanged
 {
@@ -71,6 +72,9 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
     private Dictionary<string, OperatorCard> _operatorsByName = new(StringComparer.Ordinal);
     private Dictionary<string, EquipmentCard> _gear = new();
     private bool _loaded;
+    private DateTime _loadedDay;
+    private DateTime _cacheWrite;
+    private static DateTime CacheWrite => File.GetLastWriteTimeUtc(Path.Combine(GameBridge.ConfigDirectory, "plaza-cache.json"));
     private bool _busy;
     private string _status = "切换到此页后读取阵容";
 
@@ -177,6 +181,8 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
         Changed(nameof(OpeningSummary));
     }
     public bool IsEmpty => !_busy && VisibleCards.Length == 0;
+    public bool CanRefresh => !_busy;
+    private async void RefreshPrts(object? sender, RoutedEventArgs e) => await LoadAsync(_context, true);
     public string EmptyMessage => _loaded ? "当前筛选条件下无阵容" : "当前无阵容";
 
     internal async Task LoadAsync(RecommendationContext context, bool force = false)
@@ -185,30 +191,43 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
         var banned = context.BannedBonds.Order(StringComparer.Ordinal).ToArray();
         if (_busy)
         {
-            if (force || !banned.SequenceEqual(_banned))
-                _pendingContext = context;
+            _pendingContext = banned.SequenceEqual(_banned) ? null : context;
             return;
         }
-        if (!force && _loaded && banned.SequenceEqual(_banned))
+        if (!force && _loaded && _loadedDay == DateTime.Today && CacheWrite == _cacheWrite && banned.SequenceEqual(_banned))
             return;
+        var showCache = !_loaded || !banned.SequenceEqual(_banned) || CacheWrite != _cacheWrite;
         _banned = banned;
         _busy = true;
-        Status = "正在读取本地与在线阵容…";
-        Changed(nameof(IsEmpty));
-        try
+        Changed(nameof(IsEmpty), nameof(CanRefresh));
+        void Show(RecommendationResponse response)
         {
-            var response = await GameBridge.RunAsync<RecommendationResponse>(
-                new { action = "recommendations", banned }, seconds: 40);
             _all = PrepareCards(response.Items ?? []);
             _loaded = true;
+            _loadedDay = response.NeedsSync ? default : DateTime.Today;
+            _cacheWrite = CacheWrite;
             var currentBond = BondFilter.SelectedItem as string ?? "全部盟约";
             BondFilter.ItemsSource = new[] { "全部盟约" }.Concat(_all.SelectMany(card => card.Bonds)
                 .Where(bond => !string.IsNullOrWhiteSpace(bond)).Distinct().Order(StringComparer.CurrentCulture)).ToArray();
             BondFilter.SelectedItem = ((string[])BondFilter.ItemsSource).Contains(currentBond) ? currentBond : "全部盟约";
             Filter();
-            Status = $"在线 {response.OnlineCount} 套 · 本地 {_all.Length - response.OnlineCount} 套" +
-                (banned.Length > 0 ? $" · 已按 {string.Join("、", banned)} 筛选" : "") +
+            Status = $"PRTS {response.OnlineCount} 套 · 本地 {_all.Length - response.OnlineCount} 套" +
+                (string.IsNullOrEmpty(response.SyncedAt) ? "" : $" · 同步于 {response.SyncedAt}") +
                 (string.IsNullOrEmpty(response.OnlineError) ? "" : $" · {response.OnlineError}");
+        }
+        try
+        {
+            if (showCache)
+            {
+                Status = "正在读取本地阵容和缓存…";
+                var cached = await GameBridge.RunAsync<RecommendationResponse>(
+                    new { action = "recommendations", banned, cacheOnly = true }, seconds: 40);
+                Show(cached);
+                if (!force && !cached.NeedsSync) return;
+            }
+            Status = "正在同步 PRTS，已有阵容可继续查看…";
+            Show(await GameBridge.RunAsync<RecommendationResponse>(
+                new { action = "recommendations", banned, refreshPrts = force }, seconds: 40));
         }
         catch (Exception error)
         {
@@ -217,7 +236,7 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
         finally
         {
             _busy = false;
-            Changed(nameof(IsEmpty));
+            Changed(nameof(IsEmpty), nameof(CanRefresh));
             if (_pendingContext is { } pending)
             {
                 _pendingContext = null;

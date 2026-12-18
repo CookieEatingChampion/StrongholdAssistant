@@ -495,7 +495,8 @@ public sealed partial class MainWindow : SukiWindow
             await OpeningPage.InitializeCatalogAsync(catalog, _simulator, SettingsPage);
             SettingsPage.AttachCatalog(catalog, _simulator);
             ScenePage.Attach(_simulator, SettingsPage);
-            _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
+            if (WorkspaceTabs.SelectedIndex == 2)
+                _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
         }
         else
             AppendLog("工作台", _simulator.Error);

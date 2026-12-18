@@ -19,6 +19,8 @@
           <ComboBox x:Name="SourceFilter" Width="155" SelectionChanged="SelectionChanged" Margin="0,0,6,4" />
           <ComboBox x:Name="BondFilter" Width="155" SelectionChanged="SelectionChanged" Margin="0,0,6,4" />
           <ComboBox x:Name="SortFilter" Width="155" SelectionChanged="SelectionChanged" Margin="0,0,6,4" />
+          <Button Content="刷新 PRTS" IsEnabled="{Binding CanRefresh}" Click="RefreshPrts" Margin="0,0,6,4"
+                  ToolTip.Tip="每天首次查看时自动同步。手动刷新会立即联网，失败时保留原数据。" />
         </WrapPanel>
       </StackPanel>
     </suki:GlassCard>

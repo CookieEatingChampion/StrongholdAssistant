@@ -11,41 +11,8 @@ internal sealed record DesktopRelease(Version Version, string Tag, Uri DownloadU
         : $"增量包 {Patch.Size / 1048576.0:F1} MB · 完整包 {Size / 1048576.0:F1} MB";
 }
 
-internal static class DesktopUpdate
+internal static partial class DesktopUpdate
 {
-    private const string LatestRelease =
-        "https://api.github.com/repos/CookieEatingChampion/StrongholdAssistant/releases/latest";
-
-    internal static Version CurrentVersion => typeof(App).Assembly.GetName().Version ?? new Version(0, 0);
-
-    internal static async Task<DesktopRelease?> CheckAsync(CancellationToken token = default)
-    {
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        using var request = new HttpRequestMessage(HttpMethod.Get, LatestRelease);
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("StrongholdAssistant", CurrentVersion.ToString()));
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-        {
-            if (response.Headers.TryGetValues("X-RateLimit-Reset", out var values) &&
-                long.TryParse(values.FirstOrDefault(), out var seconds))
-            {
-                var reset = DateTimeOffset.FromUnixTimeSeconds(seconds).ToLocalTime();
-                throw new HttpRequestException($"GitHub 限制了请求，请在 {reset:HH:mm} 后重试");
-            }
-            throw new HttpRequestException("GitHub 暂时拒绝请求，请稍后重试");
-        }
-        if (response.StatusCode == HttpStatusCode.NotFound)
-            return null;
-        response.EnsureSuccessStatusCode();
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
-        var release = document.RootElement;
-        var tag = release.GetProperty("tag_name").GetString() ?? "";
-        if (!tag.StartsWith('v') || !Version.TryParse(tag[1..], out var version))
-            throw new InvalidOperationException("发布版本号格式不正确");
-        return Select(release, version, tag, CurrentVersion);
-    }
-
     internal static DesktopRelease Select(JsonElement release, Version version, string tag, Version installed)
     {
         const string prefix = "StrongholdAssistant-Desktop-win-x86_64-";
@@ -75,13 +42,13 @@ internal static class DesktopUpdate
     }
 
     internal static async Task<DesktopRelease> PrepareAsync(DesktopRelease release, IProgress<int> progress,
-        CancellationToken token, Action fallback)
+        CancellationToken token, Action fallback, string proxy = "system")
     {
         if (release.Patch is { } patch)
         {
             try
             {
-                await DownloadAsync(patch, progress, token);
+                await DownloadAsync(patch, progress, token, proxy: proxy);
                 using var file = DesktopInstaller.Verified(Path.Combine(DesktopInstaller.Folder, patch.Hash + ".zip"), patch.Hash);
                 using var zip = new System.IO.Compression.ZipArchive(file);
                 DesktopInstaller.CheckDelta(zip, DesktopInstaller.Root, patch.Version, token);
@@ -95,12 +62,12 @@ internal static class DesktopUpdate
                 progress.Report(0);
             }
         }
-        await DownloadAsync(release, progress, token);
+        await DownloadAsync(release, progress, token, proxy: proxy);
         return release;
     }
 
     internal static async Task DownloadAsync(DesktopRelease release, IProgress<int> progress, CancellationToken token,
-        HttpMessageHandler? transport = null)
+        HttpMessageHandler? transport = null, string proxy = "system")
     {
         var folder = DesktopInstaller.Folder;
         Directory.CreateDirectory(folder);
@@ -111,7 +78,7 @@ internal static class DesktopUpdate
             catch (InvalidDataException) { File.Delete(path); }
         }
         var temp = path + ".part";
-        using var client = new HttpClient(transport ?? new HttpClientHandler()) { Timeout = TimeSpan.FromSeconds(45) };
+        using var client = new HttpClient(transport ?? Handler(proxy)) { Timeout = TimeSpan.FromSeconds(45) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("StrongholdAssistant/" + CurrentVersion);
         await using (var output = new FileStream(temp, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 131072, true))
         {

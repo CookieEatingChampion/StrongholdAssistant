@@ -230,6 +230,9 @@ jobs:
       actions: read
       contents: write
     steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
@@ -255,15 +258,29 @@ jobs:
             if [ -f "$patch" ]; then cp "$patch" release-assets/; fi
           done
 
+      - name: Sign desktop manifest
+        if: needs.meta.outputs.is_prerelease == 'false'
+        env:
+          DESKTOP_UPDATE_SIGNING_KEY: ${{ secrets.DESKTOP_UPDATE_SIGNING_KEY }}
+        run: |
+          node tools/sign_update.mjs release-assets "$GITHUB_REF_NAME"
+          mkdir -p update-site
+          cp release-assets/latest.json update-site/
+
       - uses: softprops/action-gh-release@v3
         with:
           name: StrongholdAssistant ${{ needs.meta.outputs.tag }}
-          files: release-assets/*.zip
+          files: release-assets/*
           fail_on_unmatched_files: true
           tag_name: ${{ needs.meta.outputs.tag }}
           body: ${{ needs.changelog.outputs.release_body }}
           draft: false
           prerelease: ${{ needs.meta.outputs.is_prerelease == 'true' }}
+
+      - uses: actions/upload-pages-artifact@v4
+        if: needs.meta.outputs.is_prerelease == 'false' && vars.DESKTOP_UPDATE_PAGES == 'true'
+        with:
+          path: update-site
 
         # Mirror酱为第三方分发服务，新项目默认关闭
         # 若有需要请联系 Mirror酱 开通，直接自行开启是无法使用的
@@ -277,3 +294,14 @@ jobs:
           gh workflow run --repo $GITHUB_REPOSITORY mirrorchyan_release_note.yml -f tag=${{ needs.meta.outputs.tag }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  update_pages:
+    needs: [meta, release]
+    if: needs.meta.outputs.is_prerelease == 'false' && vars.DESKTOP_UPDATE_PAGES == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4

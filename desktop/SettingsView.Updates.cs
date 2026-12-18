@@ -7,7 +7,35 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class SettingsView
 {
-    private sealed record Options(int Hours = 6, bool Download = true, bool InstallOnExit = false);
+    private sealed record Options(int Hours = 6, bool Download = true, bool InstallOnExit = false,
+        string Source = "auto", string Proxy = "system");
+    private UpdateCache _cache = new();
+    private static string CachePath => Path.Combine(GameBridge.ConfigDirectory, "update-cache.json");
+    public NamedChoice[] UpdateSources { get; } = [
+        new("auto", "自动选择"), new("Pages", "GitHub Pages"), new("Release", "GitHub Release"), new("API", "GitHub API")];
+    public NamedChoice UpdateSource
+    {
+        get => UpdateSources.FirstOrDefault(s => s.Id == _options.Source) ?? UpdateSources[0];
+        set { if (value != null) SetOptions(_options with { Source = value.Id }); }
+    }
+    public string ProxyText { get; set; } = "system";
+    public string NetworkDetail { get; private set; } = "";
+    private void ApplyProxy(object? sender, RoutedEventArgs e)
+    {
+        var proxy = string.IsNullOrWhiteSpace(ProxyText) ? "system" : ProxyText.Trim();
+        try
+        {
+            using var handler = DesktopUpdate.Handler(proxy);
+            SetOptions(_options with { Proxy = proxy });
+            if (_options.Proxy == proxy)
+            {
+                ProxyText = proxy;
+                Changed(nameof(ProxyText));
+                UpdateStatus = "检查和下载代理已保存";
+            }
+        }
+        catch (ArgumentException error) { UpdateStatus = error.Message; }
+    }
     private Options _options = new();
     private readonly DispatcherTimer _timer = new();
     private readonly CancellationTokenSource _lifetime = new();
@@ -47,7 +75,8 @@ public sealed partial class SettingsView
     private void RefreshUpdateUi()
     {
         foreach (var name in new[] { nameof(Interval), nameof(AutoDownload), nameof(InstallOnExit),
-            nameof(Downloading), nameof(HasUpdate), nameof(CanDownload), nameof(Ready), nameof(CanOpenUpdate) })
+            nameof(Downloading), nameof(HasUpdate), nameof(CanDownload), nameof(Ready), nameof(CanOpenUpdate),
+            nameof(UpdateSource), nameof(NetworkDetail) })
             Changed(name);
     }
 
@@ -72,6 +101,20 @@ public sealed partial class SettingsView
         {
             if (File.Exists(OptionsFile))
                 _options = JsonSerializer.Deserialize<Options>(File.ReadAllText(OptionsFile)) ?? new();
+            ProxyText = _options.Proxy;
+            Changed(nameof(ProxyText));
+            _cache = UpdateCache.Load(CachePath);
+            if (_cache.Envelope != null)
+            {
+                try
+                {
+                    var cached = DesktopUpdate.Verify(_cache.Envelope);
+                    if (cached.Version > DesktopUpdate.CurrentVersion) _availableUpdate = cached;
+                    LastCheck = $"上次检查 {_cache.Checked.LocalDateTime:MM-dd HH:mm} · {_cache.LastSource}";
+                    if (HasUpdate) UpdateStatus = $"缓存中有已验签版本 {cached.Tag}";
+                }
+                catch (Exception) { _cache = new(); }
+            }
             if (Packaged && Directory.Exists(DesktopInstaller.Folder))
             {
                 var result = Path.Combine(DesktopInstaller.Folder, "result.txt");
@@ -91,14 +134,15 @@ public sealed partial class SettingsView
         RefreshUpdateUi();
         _timer.Tick += (_, _) => _ = CheckAsync(true);
         Schedule();
-        if (Interval.Id != "0" && Packaged) _ = CheckAsync(true);
     }
 
     private void Schedule()
     {
         _timer.Stop();
-        if (!Packaged || Interval.Id == "0") return;
-        _timer.Interval = TimeSpan.FromHours(int.Parse(Interval.Id));
+        if (!Packaged || Interval.Id == "0" || _lifetime.IsCancellationRequested || CheckingUpdate) return;
+        var remaining = _cache.Next(int.Parse(Interval.Id)) - DateTimeOffset.UtcNow;
+        _timer.Interval = remaining <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) :
+            remaining > TimeSpan.FromDays(1) ? TimeSpan.FromDays(1) : remaining;
         _timer.Start();
     }
 
@@ -111,20 +155,36 @@ public sealed partial class SettingsView
 
     private async void CheckUpdate(object? sender, RoutedEventArgs e) => await CheckAsync(false);
 
-    private async Task CheckAsync(bool background)
+    private async void DiagnoseUpdate(object? sender, RoutedEventArgs e) => await CheckAsync(false, true);
+
+    private async Task CheckAsync(bool background, bool diagnose = false)
     {
         if (CheckingUpdate || _installing || _lifetime.IsCancellationRequested) return;
         CheckingUpdate = true;
-        if (!background) UpdateStatus = "正在检查 GitHub Release…";
+        _timer.Stop();
+        if (!background) UpdateStatus = diagnose ? "正在逐个验证更新源…" : "正在检查签名版本清单…";
         try
         {
-            var release = await DesktopUpdate.CheckAsync(_lifetime.Token);
-            LastCheck = $"上次检查 {DateTime.Now:MM-dd HH:mm}";
-            if (release == null || release.Version <= DesktopUpdate.CurrentVersion)
+            var result = await DesktopUpdate.ProbeAsync(_cache, UpdateSource.Id, _options.Proxy, diagnose, _lifetime.Token);
+            NetworkDetail = result.Release != null || diagnose ? result.Detail : "";
+            _cache = diagnose ? _cache with { ApiReset = result.Cache.ApiReset } : result.Cache;
+            try { _cache.Save(CachePath); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            { NetworkDetail += " · 缓存写入失败"; }
+            if (diagnose) { UpdateStatus = "更新源诊断完成"; return; }
+            var release = result.Release;
+            if (release == null)
+            {
+                UpdateStatus = "检查更新失败 · " + result.Detail +
+                    (Packaged && Interval.Id != "0" ? $" · {_cache.Retry.LocalDateTime:HH:mm} 后自动重试" : "");
+                return;
+            }
+            LastCheck = $"上次检查 {DateTime.Now:MM-dd HH:mm} · {_cache.LastSource}";
+            if (release.Version <= DesktopUpdate.CurrentVersion)
             {
                 _availableUpdate = _ready = null;
                 if (!background || !UpdateStatus.StartsWith("更新至") && !UpdateStatus.StartsWith("更新失败"))
-                    UpdateStatus = release == null ? "尚无正式发布版本。" : $"已是最新版本（{release.Tag}）。";
+                    UpdateStatus = $"已是最新版本（{release.Tag}）。";
             }
             else
             {
@@ -135,17 +195,18 @@ public sealed partial class SettingsView
             }
         }
         catch (Exception ex) when (!_lifetime.IsCancellationRequested)
-        { UpdateStatus = $"检查更新失败 · {ex.Message}"; }
+        { _cache = _cache.Failed(DateTimeOffset.UtcNow); UpdateStatus = $"检查更新失败 · {ex.Message}"; }
         catch (Exception) when (_lifetime.IsCancellationRequested) { }
-        finally { CheckingUpdate = false; RefreshUpdateUi(); }
+        finally { CheckingUpdate = false; RefreshUpdateUi(); Schedule(); }
     }
 
     private async void DownloadUpdate(object? sender, RoutedEventArgs e)
     {
         if (CheckingUpdate || !CanDownload || _availableUpdate == null) return;
         CheckingUpdate = true;
+        _timer.Stop();
         try { await TransferAsync(_availableUpdate); }
-        finally { CheckingUpdate = false; RefreshUpdateUi(); }
+        finally { CheckingUpdate = false; RefreshUpdateUi(); Schedule(); }
     }
 
     private async Task TransferAsync(DesktopRelease release)
@@ -160,7 +221,7 @@ public sealed partial class SettingsView
             var progress = new Progress<int>(n => Percent = n);
             IProgress<string> fallback = new Progress<string>(message => UpdateStatus = message);
             var package = await Task.Run(() => DesktopUpdate.PrepareAsync(release, progress, transfer.Token,
-                () => fallback.Report($"增量包不可用，正在下载完整包 {release.Size / 1048576.0:F1} MB")));
+                () => fallback.Report($"增量包不可用，正在下载完整包 {release.Size / 1048576.0:F1} MB"), _options.Proxy));
             transfer.Token.ThrowIfCancellationRequested();
             _ready = package;
             UpdateStatus = $"{release.Tag} {(package == release.Patch ? "增量包" : "完整包")}已校验，可安装。请先保存当前阵容和设置。";

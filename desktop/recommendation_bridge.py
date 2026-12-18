@@ -17,12 +17,13 @@ def recommendation_cards(game: Game, request: dict) -> dict:
         "equipment": "、".join(row.equipment),
         "stages": [], "prepZone": [],
     } for row in local]
-    error = ""
+    info = {"onlineError": "", "syncedAt": "", "needsSync": False}
     try:
-        cards.extend(online_lineups(game, banned))
+        cards.extend(online_lineups(game, banned, force=request.get("refreshPrts") is True,
+                                    cache_only=request.get("cacheOnly") is True, info=info))
     except Exception as exc:
-        error = f"在线阵容暂时无法加载：{exc}"
-    return {"items": cards, "onlineError": error,
+        info["onlineError"] = f"在线阵容暂时无法加载：{exc}"
+    return {"items": cards, **info,
             "onlineCount": sum(card["sourceKind"] == "online" for card in cards)}
 
 

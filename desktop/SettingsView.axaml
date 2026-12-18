@@ -46,13 +46,25 @@
         </WrapPanel>
         <StackPanel IsVisible="{Binding Packaged}" Spacing="6">
           <WrapPanel>
-            <TextBlock Text="启动时及定时检查" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <TextBlock Text="自动检查间隔" VerticalAlignment="Center" Margin="0,0,10,0"/>
             <ComboBox ItemsSource="{Binding Intervals}" SelectedItem="{Binding Interval, Mode=TwoWay}" MinWidth="165" />
           </WrapPanel>
           <CheckBox Content="发现新版本时自动下载" IsChecked="{Binding AutoDownload, Mode=TwoWay}"/>
           <CheckBox Content="退出时自动安装已下载的更新" IsChecked="{Binding InstallOnExit, Mode=TwoWay}"/>
-          <TextBlock Text="更新选项即时保存。安装会保留 config 目录，最小化到托盘不会触发安装。" TextWrapping="Wrap" Classes="muted"/>
+          <TextBlock Text="安装会保留 config 目录，最小化到托盘不会触发安装。" TextWrapping="Wrap" Classes="muted"/>
         </StackPanel>
+        <WrapPanel IsEnabled="{Binding !CheckingUpdate}">
+          <TextBlock Text="更新源" VerticalAlignment="Center" Margin="0,0,8,0"/>
+          <ComboBox ItemsSource="{Binding UpdateSources}" SelectedItem="{Binding UpdateSource, Mode=TwoWay}" MinWidth="176"/>
+          <Button Content="诊断所有更新源" Click="DiagnoseUpdate" Margin="8,0,0,0" />
+        </WrapPanel>
+        <WrapPanel IsEnabled="{Binding !CheckingUpdate}">
+          <TextBlock Text="更新代理" VerticalAlignment="Center" Margin="0,0,8,0"/>
+          <TextBox Width="266" Text="{Binding ProxyText, Mode=TwoWay}" MaxLength="256" />
+          <Button Content="应用代理" Click="ApplyProxy" Margin="8,0,0,0"/>
+        </WrapPanel>
+        <TextBlock Text="system 跟随系统，direct 直连。也可填写 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080，点击应用代理生效。" TextWrapping="Wrap" Classes="muted"/>
+        <TextBlock Text="{Binding NetworkDetail}" TextWrapping="Wrap" Classes="muted"/>
         <TextBlock Text="源码模式仅支持手动检查和下载发行包。" IsVisible="{Binding !Packaged}" />
         <StackPanel IsVisible="{Binding Downloading}">
           <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}" ShowProgressText="True" Height="20" />
