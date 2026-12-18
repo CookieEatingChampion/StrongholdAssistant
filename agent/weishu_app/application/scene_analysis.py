@@ -339,7 +339,7 @@ def review_scene(game, image, *, tactical=False):
     if ready:
         _, _, scale = locate_shop(frame, pc=True)
         units, available = read_units(game, frame, collapsed=collapsed, factor=scale)
-        note = "位置从左上角起算，遮挡可能导致漏检" if available else "本机没有小人索引，仅提供位置和人工确认"
+        note = "位置从左上角起算，遮挡可能导致漏检" if available else "内置场面索引缺失或损坏，仍可手动确认干员"
     summary = scene.text(detailed=False)
     result = dict(summary=summary, note=note, units=units, ready=ready, width=frame.width(),
                 bonds=[dict(asdict(b), activationOnly=b.name in ACTIVATION_ONLY) for b in scene.bonds],

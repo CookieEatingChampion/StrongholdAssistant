@@ -30,6 +30,10 @@ $argsForWorker = @('-B', '-m', 'PyInstaller', '--noconfirm', '--distpath', $pack
 & $python @argsForWorker
 if ($LASTEXITCODE -ne 0) { throw 'Python 运行时打包失败' }
 
+# 用分发目录中的后端离线加载赛季索引，避免打包时遗漏二进制资源。
+& (Join-Path $backend 'StrongholdWorker.exe') --check-scene-index
+if ($LASTEXITCODE -ne 0) { throw '场面识别索引校验失败' }
+
 $serviceTools = Join-Path $pack 'tools'
 [void][IO.Directory]::CreateDirectory($serviceTools)
 foreach ($script in @('AlphaArk.cmd', 'setup_alpha_ark.py', 'start_alpha_ark.py')) {

@@ -18,6 +18,20 @@ ROOT = Path(__file__).resolve().parents[1]/'debug/screenshot/shop-themes'
 
 
 class UnitTests(unittest.TestCase):
+    def test_packaged_index(self):
+        game = Game()
+        self.assertEqual(vision.index_path().parent.parent, Path(vision.ASSETS) / 'scene')
+        gallery = vision.Gallery(game, vision.index_path())
+        self.assertEqual(set(game.operators) - set(gallery.ids), {'char_4169_caledo', 'char_4078_bdhkgt'})
+        self.assertIsNotNone(gallery.bank(0))
+        self.assertIsNotNone(gallery.bank(1))
+
+    def test_bad_packaged_index_keeps_manual_review(self):
+        game = Game()
+        for error in (FileNotFoundError(), ValueError("bad archive")):
+            with patch.object(np, 'load', side_effect=error), self.assertLogs('stronghold.capture'):
+                self.assertIsNone(vision._available(game))
+
     def test_shifted_sample_and_conflicting_badge(self):
         game = Game()
         op = next(iter(game.operators.values()))

@@ -8,6 +8,31 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def export_index(base, season):
+    """只发布识别器使用的采样点，保留相位顺序，排除原图、文件路径和用户留样。"""
+    with np.load(base / "features.npz", allow_pickle=False) as source:
+        paths = source["paths"]
+        if not len(paths) or len(paths) % 16:
+            raise ValueError("Expected eight mirrored frame pairs per view")
+        idx = np.flatnonzero(np.arange(len(paths)) % 4 < 2)
+        ids = [paths[i].split("/")[0] for i in idx]
+        x0, y0, x1, y1 = source["boxes"][idx].T
+        scale = 48 / np.maximum(x1-x0, y1-y0)
+        step = (208-y0) * scale / 20
+        anchor = (128-(x0+x1)/2)*scale + 23.5
+        bottom = 47-(y1-208)*scale
+        y, x = np.mgrid[-19:0, -8:9]
+        u = np.rint(anchor[:, None] + x.ravel()*step[:, None]).astype(int)
+        v = np.rint(bottom[:, None] + y.ravel()*step[:, None]).astype(int)
+        samples = source["rgba"][idx[:, None], v.clip(0, 47), u.clip(0, 47)]
+        valid = (u >= 0) & (u < 48) & (v >= 0) & (v < 48) & (samples[:, :, 3] > 190)
+        samples[~valid] = 0
+    out = ROOT / "assets" / "scene" / season / "units.npz"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out, season=season, ids=ids, coarse=idx % 16 < 2, samples=samples)
+    print(f"{len(set(ids))} operators, {len(ids)} descriptors, {out.stat().st_size} bytes")
+
+
 def build():
     catalog = json.loads((ROOT / 'assets/data/operators.json').read_text(encoding='utf-8'))
     base = ROOT / 'debug/spine' / catalog['season']
@@ -40,6 +65,7 @@ def build():
                 boxes.append(box)
     # Last channel is the soft mask. Keep the original render and pivot for alignment.
     np.savez_compressed(base / 'features.npz', paths=names, boxes=boxes, rgba=features)
+    export_index(base, catalog["season"])
     print(f'Validated {len(names)} poses, {len(report["missing"])} missing views')
 
 

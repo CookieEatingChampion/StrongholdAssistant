@@ -163,6 +163,18 @@ def main() -> None:
     log.setLevel(logging.INFO)
     log.propagate = False
 
+    if "--check-scene-index" in sys.argv:
+        from weishu_app.infrastructure.battle_units import Gallery, index_path, season
+        game = Game()
+        gallery = Gallery(game, index_path())
+        missing = set(game.operators) - set(gallery.ids)
+        if missing - {"char_4169_caledo", "char_4078_bdhkgt"}:
+            raise RuntimeError(f"Missing scene operators: {sorted(missing)}")
+        for tier in {0, *(op.tier for op in game.operators.values())}:
+            if gallery.bank(tier) is None:
+                raise RuntimeError(f"Missing scene tier: {tier}")
+        print(f"Scene index {season()}: {len(game.operators)-len(missing)}/{len(game.operators)}")
+        return
     if "--capture-service" in sys.argv or "--highlight" in sys.argv:
         from overlay_worker import main as run_overlay
         run_overlay(Game())

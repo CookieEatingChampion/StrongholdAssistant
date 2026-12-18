@@ -4,13 +4,15 @@
 from dataclasses import dataclass, replace
 from functools import lru_cache
 import json
+import logging
+from zipfile import BadZipFile
 from pathlib import Path
 
 import numpy as np
 from PySide6.QtGui import QImage
 
 from .ban_image import _load_rgb
-from .paths import DATA, INSTALL_DIR, config_dir
+from .paths import DATA, ASSETS, config_dir
 
 
 @lru_cache(maxsize=1)
@@ -19,7 +21,7 @@ def season():
 
 
 def index_path():
-    return Path(INSTALL_DIR) / "debug" / "spine" / season() / "features.npz"
+    return Path(ASSETS) / "scene" / season() / "units.npz"
 
 
 @dataclass(frozen=True)
@@ -115,29 +117,26 @@ class Gallery:
     def __init__(self, game, path):
         self.game = game
         with np.load(path, allow_pickle=False) as archive:
-            self.ids = [p.split('/')[0] for p in archive['paths']]
-            self.boxes = archive['boxes']
-            self.features = archive['rgba']
+            if archive["season"].item() != season():
+                raise ValueError("场面索引赛季不匹配")
+            self.ids = archive["ids"].tolist()
+            self.coarse = archive["coarse"]
+            self.features = archive["samples"]
+        if (not self.ids or self.features.shape != (len(self.ids), 19*17, 4)
+                or self.features.dtype != np.uint8 or self.coarse.shape != (len(self.ids),)):
+            raise ValueError("场面索引格式错误")
         self.cache = {}
 
     def bank(self, tier):
         if tier in self.cache:
             return self.cache[tier]
         # 两个相位、正背面和镜像参与初筛。
-        idx = [i for i, key in enumerate(self.ids) if i % (4 if tier else 16) < 2 and key in self.game.operators
+        idx = [i for i, key in enumerate(self.ids) if (tier or self.coarse[i]) and key in self.game.operators
                and (not tier or self.game.operators[key].tier == tier)]
         if not idx:
             return None
-        x0,y0,x1,y1 = self.boxes[idx].T
-        scale = 48 / np.maximum(x1-x0, y1-y0)
-        step = (208-y0) * scale / 20
-        anchor = (128-(x0+x1)/2)*scale+23.5
-        bottom = 47-(y1-208)*scale
-        y,x = np.mgrid[-19:0,-8:9]
-        u = np.rint(anchor[:,None]+x.ravel()*step[:,None]).astype(int)
-        v = np.rint(bottom[:,None]+y.ravel()*step[:,None]).astype(int)
-        data = self.features[np.array(idx)[:,None],v.clip(0,47),u.clip(0,47)].astype('f')
-        mask = ((u>=0)&(u<48)&(v>=0)&(v<48)&(data[:,:,3]>190)).astype('f')
+        data = self.features[idx].astype('f')
+        mask = (data[:, :, 3] > 0).astype('f')
         w = mask / np.maximum(mask.sum(1,keepdims=True),1)
         rgb = data[:,:,:3]*255/np.maximum(1,data[:,:,3:])
         rgb -= rgb.mean(2,keepdims=True)*.25
@@ -244,9 +243,11 @@ def _examples():
 
 def _available(game):
     path = index_path()
-    if not path.is_file():
+    try:
+        return Gallery(game, path)
+    except (OSError, ValueError, KeyError, BadZipFile, EOFError) as exc:
+        logging.getLogger("stronghold.capture").warning("场面索引加载失败 · %s", exc)
         return None
-    return Gallery(game, path)
 
 
 def read_units(game, frame, *, collapsed=False, factor=1.):
