@@ -98,16 +98,29 @@ class ExactTests(unittest.TestCase):
             return turn_stack_upper_bound(self.game, board, bench, context=RoundContext(investor=layers))["totals"]
         self.assertEqual(report(before), {})
         board = {(0, 0): suzu, **before}
-        self.assertEqual(report(board, 100), {"投资人": 8, "炎": 16, "远见": 8})
+        self.assertEqual(report(board, 100), {"炎": 16, "远见": 8})
         self.assertEqual(report({(0, 0): suzu, (0, 2): shu}), {"炎": 16, "远见": 8})
         reserve = [unit("山"), unit("老鲤")]
         self.assertEqual(report(board, 99, reserve), {"投资人": 16, "炎": 32, "远见": 16})
-        self.assertEqual(report(board, 100, reserve), {"投资人": 24, "炎": 48, "远见": 24})
+        for layers in (100, 128):
+            self.assertEqual(report(board, layers, reserve), {"炎": 48, "远见": 24})
         suzu.elite = False
-        self.assertEqual(report(board, 100, reserve), {"投资人": 24})
+        self.assertEqual(report(board, 100, reserve), {})
         self.assertEqual(report({(0, 0): suzu, (0, 1): unit("截云")}), {"炎": 10})
         self.assertEqual(report({(0, 0): suzu, (0, 1): unit("诗怀雅")}), {})
         self.assertEqual(report(before, 100, [suzu]), {})
+
+    def test_suzuran_uses_peak_without_history(self):
+        board = {(0, 0): Placement(self.ids["铃兰"], 0, 0),
+                 (0, 1): Placement(self.ids["角峰"], 0, 1)}
+        reserve = [Placement(self.ids[n], -1, i, bench=True, slot=i)
+                   for i, n in enumerate(["锡人", "山", "老鲤"])]
+        for elite in (False, True):
+            board[0, 1].elite = elite
+            for bench, layers, times in [([], 100, 1), (reserve, 99, 2), (reserve, 100, 3)]:
+                report = turn_stack_upper_bound(self.game, board, bench, context=RoundContext(investor=layers))
+                self.assertEqual(report["totals"], {"谢拉格": 8 * times})
+                self.assertIn(f"8 × {times}", report["details"][0]["source"])
 
     def test_hidden_map_suzuran_search(self):
         names = "塞雷娅 风絮 仇白 华法琳 阿米娅 Mon3tr 余 可露希尔 铃兰 锡人 老鲤".split()

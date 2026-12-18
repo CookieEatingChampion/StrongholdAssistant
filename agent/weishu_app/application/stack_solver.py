@@ -50,6 +50,7 @@ class Problem:
         self.cache = {}
         self.best, self.value = (), ((-1, -1) if priority else -1, -1, -99)
         self.trials = 0
+        self.ties = {}
 
     def unpack(self, state):
         board, buff, deployed = {}, None, set()
@@ -85,6 +86,9 @@ class Problem:
             self.cache[state] = value
             if value > self.value:
                 self.best, self.value = state, value
+                self.ties.clear()
+            if value == self.value and len(self.ties) < 64:
+                self.ties[state] = None
         return self.cache[state]
 
     def groups(self):
@@ -222,9 +226,9 @@ class Problem:
                     if choices:
                         current = rng.choice(choices)
 
-    def result(self):
+    def result(self, state=None):
         moves = []
-        for i, r, c, d, item in self.best:
+        for i, r, c, d, item in state or self.best:
             p = self.units[i]
             moves.append(dict(fromRow=-1 if p.bench else p.row, fromCol=p.slot if p.bench else p.col,
                               row=r, col=c, direction=d, transfer=item))
@@ -232,7 +236,8 @@ class Problem:
 
 
 def solve(game, stage, units, cap=8, inventory=None, buff=None, target=None,
-          seconds=3, locked=False, pin=None, priority=None, context=RoundContext()):
+          seconds=3, locked=False, pin=None, priority=None, context=RoundContext(),
+          wave="05", compare_model=False):
     start = monotonic()
     if seconds not in (1, 3, 10, 60) or cap not in (8, 9):
         raise ValueError("无效搜索预算或人数上限")
@@ -273,7 +278,8 @@ def solve(game, stage, units, cap=8, inventory=None, buff=None, target=None,
             proof, bound = optimize(problem, float("inf"), limit=seconds * 2)
             method = "CP-SAT"
 
-    result = problem.result()
+    from .battle_rank import rank
+    result = rank(problem, stage, wave, compare_model)
     score = problem.value[0]
     if priority:
         result["priorityScore"], score = score

@@ -87,7 +87,8 @@ def evaluate(game: Game, request: dict) -> dict:
                 return solve(game, request["stage"], [*board.values(), *bench],
                              9 if request.get("personnel") else 8, request.get("transfers"),
                              squad_buff, request.get("target"), request.get("seconds", 3),
-                             request.get("locked", False), request.get("pin"), request.get("priority"), context)
+                             request.get("locked", False), request.get("pin"), request.get("priority"), context,
+                             request.get("wave", "05"), request.get("compareModel", False))
             return suggest(game, request["stage"], [*board.values(), *bench],
                            request.get("personnel", False), request.get("summons", False),
                            request.get("transfers"), squad_buff, balanced=request.get("mode") == "balanced", context=context)

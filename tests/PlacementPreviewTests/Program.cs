@@ -70,6 +70,8 @@ win.Show();
 T Get<T>(string name) where T : Control => preview.FindControl<T>(name)!;
 void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 string Display() => State(Get<ItemsControl>("Tiles").ItemsSource!.Cast<BoardSlot>());
+if (Get<ComboBox>("Mode").SelectedIndex != 1) throw new Exception("默认模式应为极限叠层");
+Get<ComboBox>("Mode").SelectedIndex = 0;
 Get<NumericUpDown>("RoundNumber").Value = 11;
 Get<NumericUpDown>("Life").Value = 7;
 Get<NumericUpDown>("Investor").Value = 100;
@@ -151,6 +153,7 @@ preview = new PlacementPreview();
 preview.Attach(sim);
 win = new Window { Width = 1220, Height = 610, Content = preview };
 win.Show();
+Get<ComboBox>("Mode").SelectedIndex = 0;
 if (sim.VisibleTransfers.Sum(t => t.Total) != assigned) throw new Exception("未计入已穿戴转职");
 buttons = Get<ItemsControl>("Transfers").GetVisualDescendants().OfType<Button>()
     .Where(b => b.DataContext is TransferOption row && row == sim.VisibleTransfers.First(t => t.Total > 0)).ToArray();
@@ -305,7 +308,11 @@ if (Get<WrapPanel>("ModelBar").IsVisible) throw new Exception("离线叠层不�
 Get<NumericUpDown>("Investor").Value = 99;
 Generate(8);
 if (!Get<TextBlock>("Status").Text!.Contains("合计 289")) throw new Exception(Get<TextBlock>("Status").Text);
+Get<ComboBox>("Priority").SelectedItem = "投资人优先";
+Get<ComboBox>("TargetBond").SelectedItem = "投资人";
 Get<NumericUpDown>("Investor").Value = 100;
+if (Get<ComboBox>("Priority").SelectedIndex != 0 || Get<ComboBox>("TargetBond").SelectedIndex != 0)
+    throw new Exception("满层后投资人仍为目标");
 if (Get<Button>("Apply").IsEnabled) throw new Exception("修改层数后未清除旧站位");
 Generate(8);
 if (!Get<TextBlock>("Status").Text!.Contains("合计 313")) throw new Exception(Get<TextBlock>("Status").Text);
@@ -317,4 +324,43 @@ Until(() => !sim.ShowUpdating);
 if (sim.LastEvaluation.Totals.Values.Sum() != 313 || !sim.StackDetails.Contains("铃兰→仇白"))
     throw new Exception(sim.StackDetails);
 Console.WriteLine("隐匿图 273 → 289 → 313，铃兰复触与应用后复核通过");
+sim.Clear();
+sim.Board = sim.Boards.Single(b => b.Id == "act3autochess_m11");
+var trio = new[] { "仇白", "铃兰", "华法琳" };
+for (int i = 0; i < trio.Length; i++)
+{
+    var slot = sim.Slots.Single(s => s.Row == 1 && s.Col == i + 3);
+    sim.Place(Card(trio[i]), slot);
+    sim.ToggleElite(slot);
+}
+Until(() => !sim.ShowUpdating);
+preview = new PlacementPreview();
+preview.Attach(sim);
+win = new Window { Width = 1220, Height = 710, Content = preview };
+win.Show();
+Get<NumericUpDown>("Investor").Value = 0;
+Get<ComboBox>("Budget").SelectedIndex = 0;
+Get<CheckBox>("LockTeam").IsChecked = true;
+Generate(3);
+var localPlan = Display();
+Get<CheckBox>("CompareModel").IsChecked = true;
+Generate(3);
+if (Display() != localPlan || !Get<TextBlock>("Status").Text!.Contains("模型复选 5 组"))
+    throw new Exception(Get<TextBlock>("Status").Text);
+if (Get<Button>("SwitchPlan").IsVisible)
+{
+    Click("SwitchPlan");
+    var other = Display();
+    Click("SwitchPlan");
+    if (Display() != localPlan || other == localPlan) throw new Exception("切换站位异常");
+    Click("SwitchPlan");
+}
+Dispatcher.UIThread.RunJobs();
+using var comparison = win.CaptureRenderedFrame();
+if (args.Length > 0) comparison!.Save(Path.Combine(Path.GetDirectoryName(args[0])!, "compare-109.png"));
+var applied = Display();
+Click("Apply");
+Until(() => !sim.ShowUpdating);
+if (State(sim.Slots) != applied) throw new Exception("复选站位未正确应用");
+Console.WriteLine("模型复选与应用通过");
 mainWindow.Close();

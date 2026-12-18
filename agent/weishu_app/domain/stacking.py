@@ -251,17 +251,19 @@ def suzuran_events(game, owner, target, activated, context):
     times = (3 if context.investor >= 100 else 2) if "投资人" in activated else 1
     body = PHASE_MARKER.split(text.split("「获得时」", 1)[1], maxsplit=1)[0]
     specs = [(["炎"], context.level * (2 if target.elite else 1), 0)] if op.name == "截云" else _layer_specs(body)
+    # 成长型获得效果没有触发记录时，每次复触均取描述中的单次上限。
+    peak = re.search(r"升级[^）]*?至多叠加(\d+)层", body)
     for named, per, _ in specs:
         bonds = named or (game.effective_bonds(target) if "自身所属盟约" in body else [])
         source = "铃兰→" + op.name + ("（精锐）" if target.elite else "")
+        if peak:
+            per = int(peak[1])
+            source += "（按最高值）"
         amount = per * times
-        if op.name == "角峰":
-            # 缺少此前的触发历史，按初始值逐次升级。
-            amount = sum(min(8, per + i) for i in range(times))
-            source += "（按初始值递增）"
-        else:
-            source += f"（{per} × {times}）"
+        source += f"（{per} × {times}）"
         for bond in dict.fromkeys(bonds):
+            if bond == "投资人" and context.investor >= 100:
+                continue
             if bond not in ACTIVATION_ONLY and ("已激活" not in body or bond in activated):
                 yield dict(owner=owner, source=source, bond=bond, base=amount, per=per,
                            cap=False, phase="下回合准备开始·获得时")
@@ -356,6 +358,9 @@ def stack_events(game, placements, bench=None, *, grants=None, context=RoundCont
                                                      rules=(front_op.elite_trait_rules if front.elite
                                                             else front_op.trait_rules),
                                                      phase_filter="准备阶段结束"))
+    # 已有层数决定本次收益，保留激活状态和获得时的三倍触发。
+    if context.investor >= 100:
+        events = [e for e in events if e["bond"] != "投资人"]
     return events, activated
 
 
@@ -389,7 +394,7 @@ def turn_stack_upper_bound(game: GameData, placements: dict,
         amount, trigger_count = event_amount(event, (flat, percent, extra_per_trigger))
         extra = extra_per_trigger * trigger_count
         totals[event["bond"]] += amount
-        details.append({"source": event["source"], "bond": event["bond"],
+        details.append({"source": event["source"], "bond": event["bond"], "owner": event["owner"],
                         "amount": amount, "phase": event["phase"],
                         "base": event["base"], "flat": flat if capped_combat else 0,
                         "multiplier": 1 + percent if capped_combat else 1,

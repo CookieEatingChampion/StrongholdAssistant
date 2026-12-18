@@ -7,6 +7,8 @@ public sealed partial class PlacementPreview : UserControl
 {
     private SimulatorViewModel? _simulator;
     private AlphaLayout? _plan;
+    private AlphaLayout? _local;
+    private static readonly string[] Waves = ["01","02","03","04","05","06","07","h01","h02","h03","h04","h05","h06"];
     private CancellationTokenSource? _running;
     private const string Assumptions = "普通战斗模拟 · 未指定敌人，回合数不会自动选择敌方波次";
 
@@ -34,7 +36,9 @@ public sealed partial class PlacementPreview : UserControl
         Priority.ItemsSource = new[] { "无额外优先", "投资人优先", "远见优先", "奇迹优先" };
         Priority.SelectedIndex = 0;
         Mode.ItemsSource = new[] { "AlphaArk", "极限叠层", "均衡站位" };
-        Mode.SelectedIndex = 0;
+        Mode.SelectedIndex = 1;
+        Wave.ItemsSource = Waves.Select(id => "波次 " + id).ToArray();
+        Wave.SelectedIndex = 4;
         Budget.ItemsSource = new[] { "快速", "标准", "深度", "极限" };
         Budget.SelectedIndex = 1;
         TargetBond.ItemsSource = new[] { "全部盟约" }.Concat(simulator.Catalog!.Bonds
@@ -42,9 +46,9 @@ public sealed partial class PlacementPreview : UserControl
         TargetBond.SelectedIndex = 0;
         PinUnit.IsEnabled = simulator.Inspected is { Occupied: true, Bench: false };
         if (PinUnit.IsEnabled) PinUnit.Content = $"固定{simulator.Inspected!.Operator!.Name}";
-        foreach (var box in new[] { Mode, Budget, TargetBond, Priority })
+        foreach (var box in new[] { Mode, Budget, TargetBond, Priority, Wave })
             box.SelectionChanged += (_, _) => Reset();
-        foreach (var box in new[] { LockTeam, PinUnit, Reassign })
+        foreach (var box in new[] { LockTeam, PinUnit, Reassign, CompareModel })
             box.IsCheckedChanged += (_, _) => Reset();
         simulator.PropertyChanged += SimulatorChanged;
         DetachedFromVisualTree += (_, _) =>
@@ -81,14 +85,29 @@ public sealed partial class PlacementPreview : UserControl
 
     private void Reset()
     {
-        _plan = null;
+        _local = _plan = null;
+        SwitchPlan.IsVisible = Battle.IsVisible = false;
         Compare.IsChecked = false;
         Compare.IsEnabled = false;
         Run.Content = "生成站位";
         SearchBar.IsVisible = Mode.SelectedIndex == 1;
-        ModelBar.IsVisible = !SearchBar.IsVisible;
+        Wave.IsVisible = SearchBar.IsVisible;
+        ModelBar.IsVisible = !SearchBar.IsVisible || CompareModel.IsChecked == true;
         Summons.IsVisible = !SearchBar.IsVisible;
-        Status.Text = SearchBar.IsVisible ? "仅计算确定的叠层上限，忽略战斗表现和召唤物" : Assumptions;
+        Status.Text = SearchBar.IsVisible ? "优先叠层上限，同分时比较预计叠层和战斗覆盖。波次模板与回合独立。" : Assumptions;
+        if (Investor.Value >= 100)
+        {
+            if (Priority.SelectedIndex == 1) Priority.SelectedIndex = 0;
+            if (TargetBond.SelectedItem as string == "投资人") TargetBond.SelectedIndex = 0;
+            Status.Text += " · 投资人已满，新增层数不计收益";
+        }
+        ShowBoard();
+    }
+
+    private void SwitchLayout(object? sender, RoutedEventArgs e)
+    {
+        if (_local?.Alternative is not { } model) return;
+        _plan = ReferenceEquals(_plan, _local) ? model : _local;
         ShowBoard();
     }
 
@@ -109,6 +128,19 @@ public sealed partial class PlacementPreview : UserControl
         Reserve.ItemsSource = proposed ? _plan!.Preview.Bench : simulator.Bench;
         Capacity.Text = $"上场 {slots.Count(s => s.Occupied)} / {(Personnel.IsChecked == true ? 9 : 8)}";
         MapTitle.Text = simulator.Board.Name + (proposed ? " · 推荐站位" : " · 当前站位");
+        SwitchPlan.IsVisible = proposed && _local?.Alternative != null;
+        Battle.IsVisible = proposed && _local?.Result.Candidates > 0;
+        if (Battle.IsVisible)
+        {
+            bool local = ReferenceEquals(_plan, _local);
+            var result = _plan!.Result;
+            SwitchPlan.Content = local ? "查看模型复选" : "查看本地方案";
+            MapTitle.Text = simulator.Board.Name + (local ? " · 本地方案" : " · 模型复选");
+            Battle.Text = $"理论 {result.Total} · 预计 {result.Estimate:0.#} 层 · 覆盖 {result.Fight:0.#}/100" +
+                (CompareModel.IsChecked == true && _local!.Result.BattleNote?.StartsWith("模型复选 ") == true
+                    ? $" · 模型 {result.Rating:0.00}" : "") + $" · 同分 {result.Candidates} 组";
+            ToolTip.SetTip(Battle, result.BattleHint + "\n按接敌机会估算，未模拟完整战斗。");
+        }
         Apply.IsEnabled = proposed;
     }
 
@@ -128,7 +160,8 @@ public sealed partial class PlacementPreview : UserControl
                 stack && TargetBond.SelectedIndex > 0 ? TargetBond.SelectedItem as string : null,
                 stack && LockTeam.IsChecked == true, stack && PinUnit.IsChecked == true ? simulator.Inspected : null,
                 !stack || Reassign.IsChecked == true,
-                stack && Priority.SelectedIndex > 0 ? ((string)Priority.SelectedItem!)[..^2] : null);
+                stack && Priority.SelectedIndex > 0 ? ((string)Priority.SelectedItem!)[..^2] : null,
+                Waves[Wave.SelectedIndex], stack && CompareModel.IsChecked == true);
             _plan = await simulator.GeneratePlacementAsync(Personnel.IsChecked == true, !stack && Summons.IsChecked == true, search, running.Token);
             Compare.IsEnabled = true;
             Run.Content = "重新生成";
@@ -138,10 +171,12 @@ public sealed partial class PlacementPreview : UserControl
             var r = _plan.Result;
             if (stack)
             {
+                _local = _plan;
                 var proof = r.Optimal ? "已证明最优" : "当前最佳";
                 var upper = r.Bound is int b ? $" · 上界 {b} · 差距 {(b-r.Score!.Value)*100d/Math.Max(b,1):0.#}%" : "";
                 var priority = search.Priority == null ? "" : $"{search.Priority}优先 {r.PriorityScore} · ";
                 Status.Text = $"{proof} · {priority}{search.Target ?? "合计"} {r.Score}{upper} · {r.Method} · {r.Trials} 次复核 · {r.Elapsed:0.00} 秒";
+                if (r.BattleNote != null) Status.Text += " · " + r.BattleNote;
             }
             else if (r.Method == "均衡")
                 Status.Text = $"均衡 · 叠层 {r.Score} · 模型评分 {r.Rating} · {r.Trials} 个候选 · {Assumptions}";

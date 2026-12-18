@@ -3,10 +3,12 @@ namespace StrongholdAssistant.Desktop;
 internal sealed record AlphaMove(int FromRow, int FromCol, int Row, int Col, string Direction, string? Transfer);
 internal sealed record AlphaSummon(int Row, int Col, string Name, string Owner);
 internal sealed record AlphaResponse(AlphaMove[] Moves, AlphaSummon[] Summons, int SummonTotal, string? Error,
-    int? Score, int? Bound, bool Optimal, string? Method, int Trials, double Elapsed, double Rating, int? PriorityScore);
-internal sealed record SearchOptions(string Mode, int Seconds, string? Target, bool Locked, BoardSlot? Pin, bool Reassign, string? Priority);
+    int? Score, int? Bound, bool Optimal, string? Method, int Trials, double Elapsed, double Rating, int? PriorityScore,
+    double Estimate, double Fight, int Candidates, int? Total, string? BattleHint, string? BattleNote, AlphaResponse? Alternative);
+internal sealed record SearchOptions(string Mode, int Seconds, string? Target, bool Locked, BoardSlot? Pin, bool Reassign,
+    string? Priority, string Wave, bool CompareModel);
 internal sealed record AlphaLayout(int Revision, string Stage, int Cap, AlphaResponse Result, BoardDraft Preview,
-    Dictionary<string, int> Inventory, BoardEvaluation Evaluation, bool Reassign);
+    Dictionary<string, int> Inventory, BoardEvaluation Evaluation, bool Reassign, AlphaLayout? Alternative = null);
 
 public sealed class TransferOption(EquipmentCard orb, EquipmentCard item, string heading) : ObservableState
 {
@@ -181,31 +183,41 @@ public sealed partial class SimulatorViewModel
         var result = await GameBridge.RunAsync<AlphaResponse>(new
             {
                 action = "alphaPlacement", context, stage, units, personnel, summons, transfers, squadBuff,
-                search.Mode, search.Seconds, search.Target, search.Locked, search.Priority,
+                search.Mode, search.Seconds, search.Target, search.Locked, search.Priority, search.Wave, search.CompareModel,
                 pin = search.Pin is { } pinned ? new { pinned.Row, pinned.Col } : null
             }, search.Seconds * 5 + 22, cancel);
         if (!string.IsNullOrEmpty(result.Error))
             throw new InvalidOperationException(result.Error);
-        var layout = ResolveMoves(revision, stage, cap, result, transfers, search.Reassign);
-        var preview = BoardDraft.CreateMap(map);
-        foreach (var (target, entry) in layout)
+        var local = await BuildLayout(result);
+        if (result.Alternative is not { } other) return local;
+        var model = await BuildLayout(other with { Score = result.Score, PriorityScore = result.PriorityScore });
+        if (local.Evaluation.Totals.Values.Sum() != model.Evaluation.Totals.Values.Sum())
+            throw new InvalidOperationException("复选方案总层数不一致");
+        return local with { Alternative = model };
+
+        async Task<AlphaLayout> BuildLayout(AlphaResponse result)
         {
-            var slot = (target.Bench ? preview.Bench : preview.Slots)[target.Index];
-            slot.Unit = entry.Unit;
-            if (!target.Bench) slot.JianleiBonus = entry.Source.JianleiBonus;
+            var layout = ResolveMoves(revision, stage, cap, result, transfers, search.Reassign);
+            var preview = BoardDraft.CreateMap(map);
+            foreach (var (target, entry) in layout)
+            {
+                var slot = (target.Bench ? preview.Bench : preview.Slots)[target.Index];
+                slot.Unit = entry.Unit;
+                if (!target.Bench) slot.JianleiBonus = entry.Source.JianleiBonus;
+            }
+            MarkSummons(preview.Slots, result.Summons);
+            var proposed = preview.Slots.Concat(preview.Bench).Select(s => s.ToPlacement()).OfType<PlacementData>().ToArray();
+            var targetBuff = preview.Slots.FirstOrDefault(s => s.JianleiBuffed);
+            var evaluation = await GameBridge.EvaluateAsync(true, proposed, targetBuff == null ? null :
+                new SquadBuffData(targetBuff.Row, targetBuff.Col, targetBuff.JianleiBonus), context);
+            if (_revision != revision || _disposed)
+                throw new InvalidOperationException("局面已变化，请重新生成。");
+            if (search.Mode == "stack" && (result.Score != (search.Target == null ?
+                    evaluation.Totals.Values.Sum() : evaluation.Totals.GetValueOrDefault(search.Target))
+                    || search.Priority != null && result.PriorityScore != evaluation.Totals.GetValueOrDefault(search.Priority)))
+                throw new InvalidOperationException("叠层复核未通过，已保留原局面。");
+            return new AlphaLayout(revision, stage, cap, result, preview, transfers, evaluation, search.Reassign);
         }
-        MarkSummons(preview.Slots, result.Summons);
-        var proposed = preview.Slots.Concat(preview.Bench).Select(s => s.ToPlacement()).OfType<PlacementData>().ToArray();
-        var targetBuff = preview.Slots.FirstOrDefault(s => s.JianleiBuffed);
-        var evaluation = await GameBridge.EvaluateAsync(true, proposed, targetBuff == null ? null :
-            new SquadBuffData(targetBuff.Row, targetBuff.Col, targetBuff.JianleiBonus), context);
-        if (_revision != revision || _disposed)
-            throw new InvalidOperationException("局面已变化，请重新生成。");
-        if (search.Mode == "stack" && (result.Score != (search.Target == null ?
-                evaluation.Totals.Values.Sum() : evaluation.Totals.GetValueOrDefault(search.Target))
-                || search.Priority != null && result.PriorityScore != evaluation.Totals.GetValueOrDefault(search.Priority)))
-            throw new InvalidOperationException("叠层复核未通过，已保留原局面。");
-        return new AlphaLayout(revision, stage, cap, result, preview, transfers, evaluation, search.Reassign);
     }
 
     private static void MarkSummons(IReadOnlyList<BoardSlot> slots, AlphaSummon[] summons)

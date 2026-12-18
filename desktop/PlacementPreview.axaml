@@ -16,6 +16,7 @@
       </WrapPanel>
       <CheckBox Grid.Column="1" Name="Personnel" Content="人事部档案" ToolTip.Tip="上场上限从 8 人提升至 9 人"/>
       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="14">
+        <ComboBox Name="Wave" Width="148" ToolTip.Tip="出怪模板独立于回合数。按本地图地面路径与飞行检查点估计接敌机会。"/>
         <CheckBox Name="Summons" Content="考虑召唤物" ToolTip.Tip="在模型候选布局中优先容纳可部署召唤物，不占干员名额"/>
         <ComboBox Name="Mode" Width="155"/>
       </StackPanel>
@@ -37,6 +38,7 @@
       <CheckBox Name="LockTeam" Content="锁定上场阵容" Margin="0,0,14,0"/>
       <CheckBox Name="PinUnit" Content="固定选中干员" Margin="0,0,14,0" ToolTip.Tip="固定在原格，仍可调整朝向"/>
       <CheckBox Name="Reassign" IsChecked="True" Content="重分配已穿戴转职" ToolTip.Tip="回收完整转职组合，未用的组合返还库存。其他装备保持原样"/>
+      <CheckBox Name="CompareModel" Content="AlphaArk 复选" Margin="12,0,0,0" ToolTip.Tip="仅在最高层数候选里用模型评分，生成后可切换两套站位。需要本地服务。"/>
     </WrapPanel>
     </StackPanel>
     <Border Grid.Row="1" Grid.RowSpan="2" CornerRadius="12" Padding="12" Background="{DynamicResource AssistantTile}">
@@ -177,10 +179,14 @@
         </Viewbox>
         <TextBlock Grid.Column="2" Name="Capacity" VerticalAlignment="Center" FontWeight="Bold"/>
       </Grid>
+      <TextBlock Name="Battle" IsVisible="False" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"/>
       <TextBlock Name="Status" TextWrapping="Wrap" Opacity=".8" FontSize="13"/>
     </StackPanel>
     <Grid Grid.Row="3" Grid.ColumnSpan="3" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-      <CheckBox Name="Compare" Content="查看原站位" IsEnabled="False" IsCheckedChanged="CompareChanged"/>
+      <StackPanel Orientation="Horizontal" Spacing="18">
+        <CheckBox Name="Compare" Content="查看原站位" IsEnabled="False" IsCheckedChanged="CompareChanged"/>
+        <Button Name="SwitchPlan" Content="查看模型复选" IsVisible="False" Click="SwitchLayout"/>
+      </StackPanel>
       <Button Grid.Column="1" Content="取消" Click="Cancel"/>
       <Button Grid.Column="2" Name="Apply" IsEnabled="False" Background="#215FDA" Foreground="White"
               Content="应用到当前地图" Click="ApplyLayout"/>
