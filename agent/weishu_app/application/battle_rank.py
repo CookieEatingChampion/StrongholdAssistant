@@ -38,6 +38,88 @@ class Battle:
             path = path_cells(row, data["maps"][stage])
             self.routes.append((row, path, row["motion"] == "FLY"))
         self.count = sum(s["count"] for s in self.spawns)
+        paths = data["maps"][stage]
+        self.lanes = [path_cells(dict(motion="WALK", start=[r, 10]), paths) for r in (9, 12)]
+        # 从蓝门逆推连续共线路段。蓝门及紧邻的一格不算有效汇流。
+        common = []
+        for a, b in zip(*[reversed(path) for path in self.lanes]):
+            if a != b:
+                break
+            common.append(a)
+        self.join = next((cell for cell in reversed(common[1:]) if cell in problem.cells
+                          and not problem.cells[cell]), None) if len(common) >= 3 else None
+        self.lane_sets = [set(path[1:-1]) for path in self.lanes]
+        self.active = [any(not fly and path[0] == lane[0] for _, path, fly in self.routes)
+                       for lane in self.lanes]
+        field = problem.game.fields[stage, 1]
+        self.safe = {cell for cell, high in problem.cells.items()
+                     if high or field.view[cell[0]-field.row0][cell[1]-field.col0] == "f"}
+
+    def formation(self, state, info, report):
+        p = self.problem
+        core = {e["owner"] for e in report["details"] if e["phase"] == "战斗中" and e["amount"] > 0}
+        melee_core = {(r,c) for i,r,c,_,_ in state if p.ops[i].is_melee and (r,c) in core}
+        blocks = [0, 0]
+        quality = weight = 0
+        anchored = 0
+        forward = [0, 0]
+        for i,r,c,face,_ in state:
+            cell = r,c
+            op = p.ops[i]
+            reach = info[cell][0]
+            on = [cell in lane for lane in self.lane_sets]
+            hits = [len(reach & lane) for lane in self.lane_sets]
+            key = (op.form_id or p.units[i].charId) + ("+" if p.units[i].elite else "")
+            block = self.actors.get(key, [False, int(op.is_melee)])[1]
+            for j in range(2):
+                if on[j] and op.is_melee:
+                    blocks[j] += block
+                    if not all(on):
+                        forward[j] += block
+            important = cell in core
+            w = 3 if important else 1
+            if op.is_melee:
+                if important:
+                    anchored += int(cell == self.join if self.join else on[0] and not on[1])
+                if self.join:
+                    distance = abs(r-self.join[0]) + abs(c-self.join[1])
+                    value = .55 * max(0, 1-distance/3) + .45 * sum(on)/2
+                    if not important and not all(on):
+                        value *= .35
+                else:
+                    value = (1 if on[0] else .35 if on[1] else 0) if important else float(any(on))
+                    if on[0] and important:
+                        value *= max(.4, 1-.12*abs(c-7))
+                    elif on[0] and not on[1]:
+                        value += .15
+                # 非核心阻挡位尽量接漏，避免提前截停核心需要的敌人。
+                if not important and any(cell in path and any(a in path and path.index(cell) < path.index(a)
+                                                              for a in melee_core) for path in self.lanes):
+                    value -= .9
+            else:
+                # 围栏、高台或后排地面均可站。前排脆皮即使能阻挡也要扣分。
+                safety = 1 if cell in self.safe or not any(on) else max(0, min(1, (8-c)/4))
+                both = min(1, min(hits)/2)
+                span = min(1, sum(hits)/7)
+                focus = float(self.join in reach) if self.join else both
+                if not self.join:
+                    # 只扫到蓝门口不算前置覆盖两路。
+                    focus *= min(1, min(sum(col >= 6 for _,col in reach & lane)
+                                        for lane in self.lane_sets)/2)
+                value = .3*safety + .3*span + .4*focus
+                if op.profession == "医疗" and not important:
+                    value = .6*safety + .4*min(1, len(reach & info.keys())/4)
+            if not any(p.deps[i][:2]) and op.profession != "医疗":
+                value += {"right": .18, "left": -.28}.get(face, 0)
+            quality += w * value
+            weight += w
+        # 共线三挡，分路优先下三上一，门口兜底不代替前方分防。
+        cover = blocks if self.join else forward
+        holes = sum(active and not n for active,n in zip(self.active, blocks))
+        deficit = sum(max(0, goal-n) for active,n,goal in zip(self.active, cover, [3, 3 if self.join else 1]) if active)
+        layout = "单路汇流" if self.join else "双路分防"
+        label = f"{layout} · 近战阻挡 下路 {cover[0]} / 上路 {cover[1]}" + ("（包含共线路段）" if self.join else "（不计蓝门兜底）")
+        return (holes, deficit, -anchored), max(0, min(1, quality/weight)), label
 
     def exposure(self, entry):
         i, r, c, face, _ = entry
@@ -145,11 +227,67 @@ class Battle:
                 estimate -= loss
                 notes.append(f"{e['source']} · {e['bond']} 机会 {chance}/{need}")
         hint = f"输出覆盖 {offense/self.count:.0%} · 地面阻挡 {defense/max(ground,1):.0%} · 治疗覆盖 {len(heals.intersection(board))} 人"
-        return round(estimate,1), round(fight,1), hint + ("\n" + "\n".join(notes) if notes else "")
+        risk, formation, label = self.formation(state, info, report)
+        coverage = round(.45*fight + 55*formation, 1)
+        return round(estimate,1), coverage, label + "\n" + hint + ("\n" + "\n".join(notes) if notes else ""), risk
+
+
+def relocate(problem, state, index, dest, faces):
+    if len(set(dest.values())) != len(dest):
+        return
+    old = {state[k][1:3] for k in dest}
+    new = set(dest.values())
+    if any(cell not in problem.allowed[state[k][0]] for k,cell in dest.items()):
+        return
+    free = sorted(old-new, key=lambda cell: problem.cells[cell])
+    displaced = [index[cell] for cell in sorted(new-old) if cell in index]
+    displaced.sort(key=lambda k: len(problem.allowed[state[k][0]]))
+    for k in displaced:
+        spot = next((a for a in free if a in problem.allowed[state[k][0]]), None)
+        if spot is None:
+            return
+        dest[k] = spot
+        free.remove(spot)
+    yield tuple((u,*dest.get(k,(a,b)),faces.get(k,f),t) for k,(u,a,b,f,t) in enumerate(state))
 
 
 def neighbors(problem, state):
     occupied = {(r,c) for _,r,c,_,_ in state}
+    # 将面朝关系连接成组，一次搬动整组，空出的格子用于置换被挤出的干员。
+    index = {(r,c): j for j,(_,r,c,_,_) in enumerate(state)}
+    groups = [{j} for j in range(len(state))]
+    links = {}
+    for j,(i,r,c,d,_) in enumerate(state):
+        dr,dc = DELTAS[d]
+        front, back, _ = problem.deps[i]
+        for step in ([1] if front else []) + ([-1] if back else []) + ([2] if problem.ops[i].name == "铃兰" else []):
+            k = index.get((r+step*dr,c+step*dc))
+            if k is not None:
+                links.setdefault(k, []).append((j, step))
+                group = groups[j] | groups[k]
+                for member in group:
+                    groups[member] = group
+    # 绕同一受益者调整一个面朝系干员，同时移动受益者和其他关联干员。
+    for k, followers in links.items():
+        group = groups[k]
+        u,a,b,_,_ = state[k]
+        for j,step in followers:
+            for face,(dr,dc) in DELTAS.items():
+                if face == state[j][3]:
+                    continue
+                for x,y in problem.allowed[u]:
+                    dest = {n:(state[n][1]+x-a,state[n][2]+y-b) for n in sorted(group)}
+                    dest[j] = (x-step*dr, y-step*dc)
+                    yield from relocate(problem, state, index, dest, {j:face})
+    for j,group in enumerate(groups):
+        if len(group) < 2 or j != min(group):
+            continue
+        i,r,c,_,_ = state[j]
+        for x,y in problem.allowed[i]:
+            if (x,y) == (r,c):
+                continue
+            dest = {k:(state[k][1]+x-r,state[k][2]+y-c) for k in sorted(group)}
+            yield from relocate(problem, state, index, dest, {})
     for dr,dc in DELTAS.values():
         if all((r+dr,c+dc) in problem.allowed[i] for i,r,c,_,_ in state):
             yield tuple((i,r+dr,c+dc,d,t) for i,r,c,d,t in state)
@@ -200,8 +338,12 @@ def rank(problem, stage, wave, compare_model):
     if not pool:
         raise ValueError("候选站位复核失败")
     seen = set(pool)
-    for _ in range(3):
-        leader = max(pool, key=lambda s: pool[s][:2])
+    def order(state):
+        estimate, coverage, _, risk = pool[state]
+        return (*risk, -estimate, -coverage)
+
+    for _ in range(7):
+        leader = min(pool, key=order)
         for state in neighbors(problem, leader):
             if state in seen:
                 continue
@@ -209,11 +351,12 @@ def rank(problem, stage, wave, compare_model):
             score = battle.evaluate(state)
             if score:
                 pool[state] = score
-        if leader == max(pool, key=lambda s: pool[s][:2]):
+        if leader == min(pool, key=order):
             break
-    ranked = sorted(pool, key=lambda s: pool[s][:2], reverse=True)
+    ranked = sorted(pool, key=order)
+    ranked = [s for s in ranked if pool[s][3] == pool[ranked[0]][3]]
     def pack(state):
-        estimate, fight, hint = pool[state]
+        estimate, fight, hint, _ = pool[state]
         return dict(problem.result(state), estimate=estimate, fight=fight, battleHint=hint,
                     candidates=len(pool), total=problem.value[1])
     best = pack(ranked[0])

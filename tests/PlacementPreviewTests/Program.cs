@@ -262,7 +262,15 @@ var anchor = sim.Slots.Single(s => s.Row == 2 && s.Col == 4);
 sim.Place(Card("空弦"), anchor);
 sim.Place(Card("渡桥"), sim.Bench[3]);
 sim.ToggleElite(sim.Bench[3]);
-sim.SaveMapTemplate("预留备战席");
+mainWindow.Show();
+Dispatcher.UIThread.RunJobs();
+var boardScroll = mainWindow.FindControl<ScrollViewer>("BoardScroll")!;
+var boardBounds = boardScroll.Bounds;
+if (!sim.SaveMapTemplate("预留备战席")) throw new Exception("模板保存失败");
+Dispatcher.UIThread.RunJobs();
+if (boardScroll.Bounds != boardBounds || boardBounds.Height <= 0)
+    throw new Exception("模板保存改变了棋盘尺寸");
+mainWindow.Hide();
 sim.Clear();
 sim.LoadSavedMapTemplates();
 sim.StartMapTemplatePlacement();

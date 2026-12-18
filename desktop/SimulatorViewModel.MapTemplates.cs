@@ -61,10 +61,10 @@ public sealed partial class SimulatorViewModel
         }
     }
 
-    internal void SaveMapTemplate(string name)
+    internal bool SaveMapTemplate(string name)
     {
         if (!HasMapUnits || ChoosingFacing || string.IsNullOrWhiteSpace(name))
-            return;
+            return false;
         var occupied = Slots.Where(slot => slot.Unit != null).ToArray();
         var top = occupied.Min(slot => slot.Row);
         var left = occupied.Min(slot => slot.Col);
@@ -83,11 +83,12 @@ public sealed partial class SimulatorViewModel
             _savedMapTemplates = [template, .._savedMapTemplates];
             Notify(nameof(SavedMapTemplates));
             SelectedMapTemplate = template;
-            Notice = $"已保存地图模板「{template.Name}」";
+            return true;
         }
         catch (Exception error)
         {
             Notice = $"保存地图模板失败 · {error.Message}";
+            return false;
         }
     }
 

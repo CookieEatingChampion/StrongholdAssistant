@@ -325,8 +325,13 @@ public sealed partial class MainWindow : SukiWindow
             Margin = new Thickness(14), Spacing = 12,
             Children = { name, new WrapPanel { ItemSpacing = 8, Children = { save, cancel } } }
         };
-        if (await dialog.ShowDialog<string?>(this) is { } title)
-            _simulator.SaveMapTemplate(title);
+        if (await dialog.ShowDialog<string?>(this) is { } title &&
+            _simulator.SaveMapTemplate(title) && sender is Button button)
+        {
+            button.Content = "保存成功";
+            await Task.Delay(1600);
+            button.Content = "保存模板";
+        }
     }
 
     private void StartMapTemplatePlacement(object? sender, RoutedEventArgs e)

@@ -32,6 +32,23 @@ class BattleTests(unittest.TestCase):
                     self.assertEqual(cells[-1], (4, 2))
                     self.assertGreater(len(cells), 1)
 
+    def test_pepe_at_merge_or_lower_lane(self):
+        ids = {o.name: o.charId for o in self.game.operators.values()}
+        names = "薇薇安娜 薇薇安娜 佩佩 纯烬艾雅法拉 空弦 华法琳 霍尔海雅 华法琳 艾雅法拉".split()
+        units = [Placement(ids[n], 4, i+2, elite=i not in (5, 8), bench=i == 8)
+                 for i,n in enumerate(names)]
+        for stage, label, row in [("m06", "单路汇流", 4), ("m11", "双路分防", 3)]:
+            with self.subTest(stage=stage):
+                plan = solve(self.game, "act3autochess_" + stage, units, inventory={"莱塔尼亚小鼓": 1})
+                self.assertEqual(plan["score"], 638)
+                self.assertIn(label, plan["battleHint"])
+                by_source = {m["fromCol"]: m for m in plan["moves"]}
+                self.assertEqual((by_source[4]["row"], by_source[4]["col"]), (row, 7))
+                self.assertEqual(by_source[4]["transfer"], "莱塔尼亚小鼓")
+                if stage == "m11":
+                    self.assertIn("下路 3 / 上路 1", plan["battleHint"])
+                self.assertNotEqual(by_source[8]["direction"], "left")
+
     @patch("weishu_app.application.battle_rank.model_score", side_effect=range(5))
     def test_equal_stack(self, model):
         local = self.run_plan()
