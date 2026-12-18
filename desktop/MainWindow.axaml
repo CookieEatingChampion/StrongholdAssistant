@@ -197,12 +197,19 @@
         <ComboBox IsVisible="{Binding IsFullMap}" ItemsSource="{Binding FullMaps}" SelectedItem="{Binding Board, Mode=TwoWay}" MinWidth="120"
                   AutomationProperties.Name="简易模式或完整地图" />
       </StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" IsEnabled="{Binding !Loading}">
-        <Button x:Name="NewTemplateButton" Content="新建模板" Click="CreateTemplate" IsEnabled="{Binding HasLineup}"
-                IsVisible="{Binding !IsPlacingMapTemplate}" ToolTip.Tip="用当前棋盘和备战席创建新 ID。已有模板请在设置中管理" />
-        <Button Content="取消放置" Click="CancelMapTemplatePlacement" IsVisible="{Binding IsPlacingMapTemplate}" />
-        <TextBlock Text="{Binding ActiveTemplate}" Classes="muted" VerticalAlignment="Center" MaxWidth="210" TextTrimming="CharacterEllipsis" />
-      </StackPanel>
+      <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" VerticalAlignment="Center" IsEnabled="{Binding !Loading}" MaxWidth="440" HorizontalAlignment="Left">
+        <Button x:Name="NewTemplateButton" Content="新建模板" Click="CreateTemplate" ToolTip.Tip="清空棋盘并开始新阵容，按 Ctrl+S 命名保存" />
+        <ComboBox x:Name="LineupSelector" Grid.Column="1" MaxWidth="220" HorizontalAlignment="Stretch" PlaceholderText="临时阵容"
+                  ItemsSource="{Binding SavedLineups}" SelectedItem="{Binding SelectedLineup, Mode=OneWay}"
+                  SelectionChanged="ChooseTemplate" AutomationProperties.Name="阵容模板">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="local:SavedLineup">
+              <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Grid.Column="2" x:Name="SaveHint" Text="Ctrl+S 保存" VerticalAlignment="Center" Classes="muted" />
+      </Grid>
       <ToggleButton Grid.Column="2" x:Name="HighlightButton" Content="商店高亮" ToolTip.Tip="高亮目标干员、阵容装备和提供这些装备的干员" IsCheckedChanged="ToggleHighlight" />
       <Button Grid.Column="3" x:Name="MapPreviewButton" IsVisible="{Binding IsFullMap}" Content="地图预览" Click="PreviewMap" ToolTip.Tip="查看地图和可部署区域" />
     </Grid>
@@ -211,7 +218,6 @@
       <WrapPanel>
         <Button Content="停止跟随回合" IsVisible="{Binding FollowingRounds}" Click="StopRoundFollow" Padding="8,3" Margin="0,0,8,0" />
         <TextBlock Text="{Binding RoundLabel}" IsVisible="{Binding FollowingRounds}" VerticalAlignment="Center" Margin="0,0,8,0" />
-        <TextBlock Text="{Binding Notice}" IsVisible="{Binding HasNotice}" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
       </WrapPanel>
       <Border IsVisible="{Binding HasError}" Background="{DynamicResource AssistantTile}"
               CornerRadius="8" Padding="9,5">
@@ -261,10 +267,7 @@
       <suki:GlassCard Grid.Column="1" IsOpaque="True" Padding="10">
         <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="5">
           <Grid ColumnDefinitions="Auto,*,Auto">
-            <TextBlock Classes="section" Text="棋盘" IsVisible="{Binding !IsLinked}" VerticalAlignment="Center" />
-            <Button Content="跟随中" Click="UnlinkTemplate" IsVisible="{Binding IsLinked}" Padding="4,1"
-                    Background="#215FDA" Foreground="White" FontSize="{DynamicResource AssistantFont11}"
-                    ToolTip.Tip="{Binding LinkHint}" AutomationProperties.Name="取消模板跟随" />
+            <TextBlock Classes="section" Text="棋盘" VerticalAlignment="Center" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="6,0"
                         VerticalAlignment="Center" IsEnabled="{Binding HasLineup}">
               <Button Content="全部精锐" Click="SetAllElite" FontSize="{DynamicResource AssistantFont12}" Padding="5,2" />

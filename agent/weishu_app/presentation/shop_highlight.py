@@ -236,6 +236,9 @@ class ShopHighlight(QObject):
     def game_in_foreground(self) -> bool:
         return self._native.foreground(self.device()) is not None
 
+    def can_read_game(self) -> bool:
+        return self.device() == capture_devices.CaptureDevice.PC or self.game_in_foreground()
+
     def _capture(self) -> None:
         if not self.running or self._working:
             return
@@ -246,7 +249,7 @@ class ShopHighlight(QObject):
             return
         device = self.device()
         hwnd = self._native.foreground(device)
-        if hwnd is None:
+        if hwnd is None and device != capture_devices.CaptureDevice.PC:
             self._result = None
             self._target = None
             self.overlay.hide()
@@ -261,14 +264,15 @@ class ShopHighlight(QObject):
 
         def read() -> None:
             try:
-                frame = capture_devices.CAPTURE_SESSION.capture(device, log_reuse=first, pc_hwnd=pc_hwnd)
+                frame, source = capture_devices.CAPTURE_SESSION.capture_with_window(
+                    device, log_reuse=first, pc_hwnd=pc_hwnd)
                 if frame.isNull():
                     raise RuntimeError("设备返回空画面")
                 shop, cards, scale = locate_shop(frame, pc=device == capture_devices.CaptureDevice.PC)
             except Exception as exc:
                 self._finished.emit(request, None, str(exc))
                 return
-            self._finished.emit(request, (device, frame, shop, cards, scale, pc_hwnd), "")
+            self._finished.emit(request, (device, frame, shop, cards, scale, source), "")
 
         self._pool.start(read)
 
@@ -311,7 +315,8 @@ class ShopHighlight(QObject):
         if request != self._generation or not self.running:
             return
         foreground = self._native.foreground(self.device())
-        if result is None or not self.target_ids() or foreground is None:
+        if result is None or not self.target_ids() or (
+                foreground is None and self.device() != capture_devices.CaptureDevice.PC):
             self._result = self._target = None
             self.overlay.hide()
             if error:
@@ -320,7 +325,7 @@ class ShopHighlight(QObject):
                                  else f"高亮截图失败：{error}")
             return
         device, frame, shop, cards, scale, pc_hwnd = result
-        if pc_hwnd is not None and pc_hwnd != foreground:
+        if device != self.device() or (pc_hwnd is not None and foreground is not None and pc_hwnd != foreground):
             self._result = self._target = None
             self.overlay.hide()
             self._set_status("PC 游戏窗口已切换 · 等待新画面")
@@ -378,7 +383,7 @@ class ShopHighlight(QObject):
         self._render_shop()
 
     def _tick(self):
-        if self._result is not None and self.game_in_foreground():
+        if self._result is not None and self.can_read_game():
             self._render_shop()
         else:
             self.overlay.hide()
@@ -441,7 +446,7 @@ class ShopHighlight(QObject):
         if error:
             self._log.info("商店文字识别失败：%s", error)
         if card is None:
-            if self._missing_frames and self._result is None and self._native.foreground(self.device()):
+            if self._missing_frames and self._result is None and self.can_read_game():
                 if value:
                     self._reported_shop = None
                     self._slots = ShopSlotTracker(include_equipment=self._slots.include_equipment)
@@ -499,7 +504,7 @@ class ShopHighlight(QObject):
         if hwnd is None or (pc_hwnd is not None and hwnd != pc_hwnd):
             self._target = None
             self.overlay.hide()
-            self._set_status(f"{card_count} · 请将游戏窗口切到前台")
+            self._set_status(f"{card_count} · 后台识别中" if pc_hwnd is not None else f"{card_count} · 请将游戏窗口切到前台")
             return
 
         if self._target:

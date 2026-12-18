@@ -22,30 +22,11 @@
           <Button Content="截图测试" Click="TestCapture" IsEnabled="{Binding !Busy}" Margin="0,0,6,5" />
         </WrapPanel>
         <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
-        <StackPanel x:Name="TemplatePanel" x:DataType="local:SimulatorViewModel" Spacing="8">
-          <TextBlock Text="阵容模板" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
-          <WrapPanel ItemSpacing="8" LineSpacing="6" IsEnabled="{Binding !Loading}">
-            <ComboBox Width="260" x:Name="LineupSelector" ItemsSource="{Binding SavedLineups}" SelectedItem="{Binding SelectedLineup, Mode=TwoWay}"
-                   PlaceholderText="当前无模板" HorizontalAlignment="Stretch" AutomationProperties.Name="已保存模板">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="local:SavedLineup">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" ToolTip.Tip="{Binding Label}">
-                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="1" Text="{Binding ShortId}" Classes="muted" FontSize="{DynamicResource AssistantFont11}" VerticalAlignment="Center" />
-                  </Grid>
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <Button x:Name="ApplyLineupButton" Content="应用" IsEnabled="{Binding HasSelectedLineup}" ToolTip.Tip="替换当前棋盘和备战席，切图时自动布阵" />
-            <Button x:Name="ManageTemplateButton" Content="管理" IsEnabled="{Binding HasSelectedLineup}" ToolTip.Tip="更新阵容、重命名、手动放置或删除" />
-            <Button x:Name="ClearBoardButton" Content="清空棋盘" IsEnabled="{Binding HasLineup}" />
-          </WrapPanel>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="{Binding Board.Name}" />
-            <TextBlock Text="{Binding BoardCount}" />
-            <TextBlock Text="在「管理」中可用当前棋盘更新已有模板" Classes="muted" />
-          </StackPanel>
-        </StackPanel>
+        <TextBlock Text="阵容模板" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
+        <WrapPanel ItemSpacing="12">
+          <Button x:Name="ManageTemplateButton" Content="管理模板" />
+          <TextBlock Text="在棋盘选择阵容，按 Ctrl+S 保存修改" VerticalAlignment="Center" Classes="muted" />
+        </WrapPanel>
         <TextBlock Text="界面字体" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <WrapPanel>
         <ComboBox ItemsSource="{Binding Fonts}" SelectedItem="{Binding SelectedFont, Mode=TwoWay}"

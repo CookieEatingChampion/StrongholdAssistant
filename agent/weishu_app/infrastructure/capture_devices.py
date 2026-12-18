@@ -134,6 +134,14 @@ class CaptureSession:
     def capture(self, device: CaptureDevice, *, require_game: bool = True,
                 wait_for_foreground: bool = False, log_reuse: bool = False,
                 pc_hwnd: int | None = None) -> QImage:
+        return self.capture_with_window(device, require_game=require_game,
+                                        wait_for_foreground=wait_for_foreground, log_reuse=log_reuse,
+                                        pc_hwnd=pc_hwnd)[0]
+
+    def capture_with_window(self, device: CaptureDevice, *, require_game: bool = True,
+                            wait_for_foreground: bool = False, log_reuse: bool = False,
+                            pc_hwnd: int | None = None) -> tuple[QImage, int | None]:
+        # 在同一把锁下取得帧与来源窗口，避免重连后把旧帧画到另一客户端。
         with _CAPTURE_LOCK:
             if self._reader is not None and self._device != device:
                 self._release("截图设备已切换")
@@ -143,13 +151,15 @@ class CaptureSession:
                 try:
                     frame = self._reader(require_game, wait_for_foreground)
                 except GameNotForeground:
-                    raise
+                    if device != CaptureDevice.PC:
+                        raise
+                    self._release("重新尝试后台窗口截图")
                 except (OSError, RuntimeError) as error:
                     self._release(f"连接失效，将重新连接 · {error}")
                 else:
                     if log_reuse:
                         _LOG.info("已复用 %s 截图连接", DEVICE_LABELS[device])
-                    return frame
+                    return frame, self._pc_hwnd
 
             self._device = device
             _LOG.info("正在查找 %s 截图设备", DEVICE_LABELS[device])
@@ -160,7 +170,7 @@ class CaptureSession:
             else:
                 frame, self._reader, self._pc_hwnd = _connect_pc(
                     wait_for_foreground=wait_for_foreground, pc_hwnd=pc_hwnd)
-            return frame
+            return frame, self._pc_hwnd
 
     def _release(self, reason: str) -> None:
         if self._reader is None:

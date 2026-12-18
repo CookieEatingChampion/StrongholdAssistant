@@ -275,7 +275,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
     internal async Task<CaptureSize> CaptureAsync(string output)
     {
         var device = Selected;
-        Status = device.Id == "pc" ? "正在截图 · 如需前台，请切回游戏窗口" : $"正在截图 · {device.Name}";
+        Status = device.Id == "pc" ? "正在读取 PC 游戏窗口…" : $"正在截图 · {device.Name}";
         try
         {
             var service = CaptureService ?? throw new InvalidOperationException("截图服务尚未就绪");

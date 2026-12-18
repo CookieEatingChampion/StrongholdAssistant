@@ -64,7 +64,7 @@ def main(game) -> None:
                 return
             device = self.device
             frame, self.latest_frame = self.latest_frame, None
-            if not self.overlay.game_in_foreground():
+            if not self.overlay.can_read_game():
                 return
             if self.overlay.running and self.targets and frame is None:
                 return

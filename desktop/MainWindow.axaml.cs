@@ -25,18 +25,7 @@ public sealed partial class MainWindow : SukiWindow
         InitializeComponent();
         DataContext = _simulator;
         SettingsPage.CaptureService = _capture;
-        SettingsPage.TemplatePanel.DataContext = _simulator;
         SettingsPage.ManageTemplateButton.Click += ManageTemplate;
-        SettingsPage.ApplyLineupButton.Click += (_, _) =>
-        {
-            _simulator.ApplySavedLineup();
-            WorkspaceTabs.SelectedIndex = 0;
-        };
-        SettingsPage.ClearBoardButton.Click += (_, _) =>
-        {
-            _simulator.Clear();
-            WorkspaceTabs.SelectedIndex = 0;
-        };
         OpeningPage.PrepareRecommendations = RecommendationPage.PrepareCards;
         _capture.RoundChanged += round =>
         {
@@ -366,10 +355,6 @@ public sealed partial class MainWindow : SukiWindow
 
     private void LeaveTemplateBoard(object? sender, PointerEventArgs e) => _simulator.ClearMapTemplatePreview();
 
-    private void UnlinkTemplate(object? sender, RoutedEventArgs e) => _simulator.StopTemplateFollow();
-
-    private void CancelMapTemplatePlacement(object? sender, RoutedEventArgs e) => _simulator.CancelMapTemplatePlacement();
-
     private async void PreviewPlacement(object? sender, RoutedEventArgs e)
     {
         var dialog = Dialog("站位与叠层预览", 1220, 710);
@@ -399,86 +384,120 @@ public sealed partial class MainWindow : SukiWindow
         CanPin = false, CanFullScreen = false
     };
 
-    private async void CreateTemplate(object? sender, RoutedEventArgs e)
+    private void CreateTemplate(object? sender, RoutedEventArgs e)
     {
-        if (!_simulator.HasLineup || _simulator.ChoosingFacing) return;
-        var dialog = Dialog("新建模板", 410, 195);
+        ResetDrag();
+        _simulator.Clear();
+    }
+
+    private void ChooseTemplate(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ComboBox { SelectedItem: SavedLineup item } && item.Id != _simulator.CurrentId)
+        {
+            ResetDrag();
+            _simulator.SelectTemplate(item);
+        }
+    }
+
+    private async Task SaveRosterAsync()
+    {
+        if (!_simulator.CanSaveRoster)
+        {
+            _simulator.Notice = _simulator.ChoosingFacing ? "请先确认朝向" : "请先放置干员";
+            return;
+        }
+        var current = _simulator.SelectedLineup;
+        var title = current?.Name ?? await RequestName(this, "保存新阵容", "");
+        if (title == null || !_simulator.SaveTemplate(title)) return;
+        SaveHint.Text = "已保存";
+        await Task.Delay(1400);
+        SaveHint.Text = "Ctrl+S 保存";
+    }
+
+    private static Task<string?> RequestName(Window owner, string title, string initial)
+    {
+        var dialog = Dialog(title, 410, 160);
         dialog.CanResize = false;
-        var name = new TextBox { PlaceholderText = "模板名称", MaxLength = 40 };
-        var save = new Button { Content = "创建", IsDefault = true, IsEnabled = false };
+        var name = new TextBox { PlaceholderText = "阵容名称", MaxLength = 40, Text = initial };
+        var save = new Button { Content = "保存", IsDefault = true, IsEnabled = initial.Length > 0 };
         var cancel = new Button { Content = "取消", IsCancel = true };
         name.TextChanged += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(name.Text);
         save.Click += (_, _) => dialog.Close(name.Text?.Trim());
         cancel.Click += (_, _) => dialog.Close();
-        dialog.Opened += (_, _) => name.Focus();
+        dialog.Opened += (_, _) => { name.Focus(); name.SelectAll(); };
         dialog.Content = new StackPanel
         {
             Margin = new Thickness(14), Spacing = 10,
-            Children = { new TextBlock { Text = _simulator.Board.Name + " · " + _simulator.BoardCount + " · 创建新 ID" },
-                name, new WrapPanel { ItemSpacing = 8, Children = { save, cancel } } }
+            Children = { name, new WrapPanel { ItemSpacing = 8, Children = { save, cancel } } }
         };
-        if (await dialog.ShowDialog<string?>(this) is { } title)
-            _simulator.SaveTemplate(title);
+        return dialog.ShowDialog<string?>(owner);
     }
 
     private async void ManageTemplate(object? sender, RoutedEventArgs e)
     {
-        if (_simulator.SelectedLineup is not { } item) return;
-        var dialog = Dialog("管理模板", 548, 444);
-        var name = new TextBox { Text = item.Name, MaxLength = 40 };
-        var rename = new Button { Content = "重命名" };
-        var update = new Button { Content = "用当前棋盘更新", IsEnabled = _simulator.HasLineup && !_simulator.ChoosingFacing };
-        var place = new Button { Content = "手动放置", IsVisible = _simulator.IsFullMap,
-            IsEnabled = _simulator.CanStartMapTemplatePlacement };
-        var remove = new Button { Content = "删除模板" };
-        var cancel = new Button { Content = "取消", IsCancel = true };
-        string Group(bool bench)
+        var dialog = Dialog("管理模板", 900, 500);
+        dialog.MinWidth = 800;
+        var list = new StackPanel { Spacing = 6 };
+        var message = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        Grid Row(Control id, Control name, Control actions)
         {
-            var names = item.Slots.Where(s => s.Bench == bench).Select(s =>
-                (_simulator.FindOperator(s.OperatorId)?.Name ?? s.OperatorId) + (s.Elite ? "★" : ""));
-            return names.Any() ? string.Join("、", names) : "无";
+            Grid.SetColumn(name, 1);
+            Grid.SetColumn(actions, 2);
+            return new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("340,*,246"), ColumnSpacing = 10,
+                Children = { id, name, actions }
+            };
         }
-        var maps = _simulator.Boards.Where(b => b.Id != "simple" && item.Maps?.ContainsKey(b.Id) == true)
-            .Select(b => b.Name).ToArray();
-        TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
-        var actions = new WrapPanel { ItemSpacing = 7, LineSpacing = 6, Children = { update, place, remove, cancel } };
-        var message = Line("更新会同步阵容和备战席，保留其他地图的对应站位。手动放置可旋转、翻转并追加到当前棋盘。");
-        void Confirm(string text, string action)
+        TextBlock Header(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold };
+        var panel = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"),
+            Margin = new Thickness(16), RowSpacing = 10 };
+        var scroll = new ScrollViewer { Content = list };
+        Grid.SetRow(scroll, 1);
+        Grid.SetRow(message, 2);
+        panel.Children.Add(Row(Header("ID"), Header("名称"), Header("操作")));
+        panel.Children.Add(scroll);
+        panel.Children.Add(message);
+        dialog.Content = panel;
+        void Refresh(bool success)
         {
-            message.Text = text;
-            var confirm = new Button { Content = "确认" + action };
-            confirm.Click += (_, _) => dialog.Close(action);
-            actions.Children.Clear();
-            actions.Children.Add(confirm);
-            actions.Children.Add(cancel);
-            rename.IsEnabled = name.IsEnabled = false;
-        }
-        name.TextChanged += (_, _) => rename.IsEnabled = !string.IsNullOrWhiteSpace(name.Text);
-        rename.Click += (_, _) => dialog.Close("重命名");
-        update.Click += (_, _) => Confirm($"使用{_simulator.Board.Name}的当前阵容（{_simulator.BoardCount}）更新「{item.Label}」？", "更新");
-        remove.Click += (_, _) => Confirm($"删除「{item.Label}」及全部关联站位？", "删除");
-        place.Click += (_, _) => dialog.Close("放置");
-        cancel.Click += (_, _) => dialog.Close();
-        dialog.Content = new ScrollViewer { Content = new StackPanel
-        {
-            Margin = new Thickness(18), Spacing = 12,
-            Children = {
-                new SelectableTextBlock { Text = $"ID  {item.Id}" },
-                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8,
-                    Children = { name, rename } },
-                Line("上场  " + Group(false)), Line("备战席  " + Group(true)),
-                Line("专属站位  " + (maps.Length == 0 ? "尚未保存" : string.Join("、", maps))),
-                message, actions
+            message.Text = success ? "" : _simulator.Notice;
+            list.Children.Clear();
+            if (_simulator.SavedLineups.Count == 0)
+                list.Children.Add(new TextBlock { Text = "暂无模板。在棋盘放置干员后，按 Ctrl+S 保存。" });
+            foreach (var item in _simulator.SavedLineups)
+            {
+                var copy = new Button { Content = "拷贝" };
+                var rename = new Button { Content = "重命名" };
+                var delete = new Button { Content = "删除" };
+                var actions = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal,
+                    Spacing = 6, Children = { copy, rename, delete } };
+                copy.Click += (_, _) => Refresh(_simulator.CopyTemplate(item));
+                rename.Click += async (_, _) =>
+                {
+                    if (await RequestName(dialog, "重命名阵容", item.Name) is { } name)
+                        Refresh(_simulator.RenameTemplate(item, name));
+                };
+                delete.Click += (_, _) =>
+                {
+                    var confirm = new Button { Content = "确认删除" };
+                    var cancel = new Button { Content = "取消" };
+                    confirm.Click += (_, _) => Refresh(_simulator.DeleteTemplate(item));
+                    cancel.Click += (_, _) => Refresh(true);
+                    actions.Children.Clear();
+                    actions.Children.Add(confirm);
+                    actions.Children.Add(cancel);
+                };
+                var id = new SelectableTextBlock { Text = item.Id.ToString(), FontSize = 14,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+                var label = new TextBlock { Text = item.Name, TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+                ToolTip.SetTip(label, item.Name);
+                list.Children.Add(Row(id, label, actions));
             }
-        }};
-        name.Width = 350;
-        switch (await dialog.ShowDialog<string?>(this))
-        {
-            case "重命名": _simulator.RenameTemplate(item, name.Text ?? ""); break;
-            case "更新": _simulator.SaveTemplate(item.Name, item); break;
-            case "删除": _simulator.DeleteTemplate(item); break;
-            case "放置": WorkspaceTabs.SelectedIndex = 0; ResetDrag(); _simulator.StartMapTemplatePlacement(); break;
         }
+        Refresh(true);
+        await dialog.ShowDialog(this);
     }
 
     private void ToggleMode(object? sender, RoutedEventArgs e) => _simulator.ToggleMode();

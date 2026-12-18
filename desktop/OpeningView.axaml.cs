@@ -162,7 +162,7 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
     {
         if (_settings == null)
             return;
-        Status = _settings.Selected.Id == "pc" ? "正在截图。如需前台，请切回游戏窗口。" : "正在截图…";
+        Status = _settings.Selected.Id == "pc" ? "正在读取 PC 游戏窗口…" : "正在截图…";
         var path = SettingsView.TempScreenshot();
         try
         {

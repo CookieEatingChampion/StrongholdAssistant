@@ -366,6 +366,12 @@ public sealed partial class MainWindow
 
     private void HandleDeploymentKey(object? sender, KeyEventArgs e)
     {
+        if (WorkspaceTabs.SelectedIndex == 0 && e.Key == Key.S && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = true;
+            _ = SaveRosterAsync();
+            return;
+        }
         if (_simulator.IsPlacingMapTemplate)
         {
             if (e.Key == Key.Escape)
@@ -406,7 +412,7 @@ public sealed partial class MainWindow
             return;
         if (_simulator.ChoosingFacing)
             CancelDirection();
-        _simulator.CancelMapTemplatePlacement();
+        _simulator.ClearMapTemplatePreview();
         CancelJianleiDrag();
         if (WorkspaceTabs.SelectedIndex == 2)
             _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);

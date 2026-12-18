@@ -296,6 +296,24 @@ def test_pc_highlight() -> None:
         assert highlight._attach(7, frame, 7)[3] == QRect(0, 0, 1280, 720)
         native.client.return_value = QRect(80, 120, 1280, 800)
         assert highlight._attach(7, frame, 7) is None
+    # PC 窗口被其他程序遮挡仍应产生回合识别帧和商店识别请求，但不能在其他程序上画框。
+    native.foreground.return_value = None
+    highlight.running = True
+    frames = []
+    highlight.frame_ready.connect(frames.append)
+    highlight._pool = Mock()
+    highlight._pool.start.side_effect = lambda task: task()
+    highlight._ocr_pool = Mock()
+    with patch("weishu_app.presentation.shop_highlight.capture_devices.CAPTURE_SESSION.capture_with_window",
+               return_value=(frame, 7)) as capture, patch(
+            "weishu_app.presentation.shop_highlight.locate_shop", return_value=(scene, cards, 1)):
+        assert highlight.can_read_game()
+        highlight._capture()
+        app.processEvents()
+        capture.assert_called_once()
+        assert frames and not highlight.overlay.isVisible()
+        assert highlight._result is not None and highlight._result[2] == 7
+        assert highlight._ocr_pool.start.called
     highlight.overlay.close()
     app.processEvents()
 

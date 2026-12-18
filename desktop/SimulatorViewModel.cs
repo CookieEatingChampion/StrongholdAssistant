@@ -26,7 +26,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     private bool _hideBanned;
     private string _stackSummary = "";
     private string _stackDetails = "";
-    private string? _lastMap = "unrestricted";
+    private string? _openingMap = "unrestricted";
     internal GameCatalog? Catalog { get; private set; }
 
     public IReadOnlyList<BoardChoice> Boards { get; private set; } = [new("simple", "简易模式")];
@@ -50,7 +50,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     {
         if (!IsSimple)
             Board = Boards[0];
-        else if ((Boards.FirstOrDefault(choice => choice.Id == _lastMap) ??
+        else if ((Boards.FirstOrDefault(choice => choice.Id == _openingMap) ??
                   Boards.Skip(1).FirstOrDefault()) is { } map)
             Board = map;
     }
@@ -71,13 +71,8 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     public string Notice
     {
         get => _notice;
-        private set
-        {
-            if (Set(ref _notice, value))
-                Notify(nameof(HasNotice));
-        }
+        internal set => Set(ref _notice, value);
     }
-    public bool HasNotice => Notice.Length != 0;
     public BoardSlot? Inspected
     {
         get => _inspected;
@@ -104,28 +99,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             if (value == null || !_drafts.ContainsKey(value.Id) || value == _board)
                 return;
             FinishDeployment(false);
-            CancelMapTemplatePlacement();
-            ClearJianleiTarget();
-            StopFollowing();
-            RestoreIndependentBoard();
-            Set(ref _board, value);
-            Notify(nameof(VisibleTransfers));
-            if (value.Id != "simple")
-                _lastMap = value.Id;
-            Notify(nameof(ModeButton));
-            Inspected = null;
-            foreach (var property in new[] { nameof(Slots), nameof(Bench), nameof(Columns),
-                         nameof(IsSimple), nameof(IsFullMap),
-                         nameof(PlacementHint), nameof(HasMapUnits),
-                         nameof(CanStartMapTemplatePlacement), nameof(CanUseJianlei) })
-                Notify(property);
-            if (_bound == null) BoardChanged();
-            else if (!PlaceLineup(_bound, true))
-            {
-                var warning = Notice;
-                BoardChanged();
-                Notice = warning;
-            }
+            SwitchRoster(value, Snapshot());
         }
     }
     public string Error
@@ -388,11 +362,10 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
 
     public void Clear()
     {
-        Bind(null);
-        _beforeAuto = null;
+        EndPlacement();
+        SetIdentity(Guid.NewGuid());
         StopFollowing();
         FinishDeployment(false);
-        CancelMapTemplatePlacement();
         ClearJianleiTarget();
         foreach (var slot in Slots.Concat(Bench))
             slot.Unit = null;
@@ -456,14 +429,14 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     public event Action? TargetOperatorsChanged;
     public string[] HighlightTargets(string scope)
     {
-        var units = Slots.Concat(Bench).Select(slot => slot.Unit).OfType<Unit>().ToArray();
-        var lineup = units.Select(unit => unit.Operator).ToHashSet();
-        var gear = units.SelectMany(unit => unit.Equips).Select(eq => "equip:" + eq.Name).Distinct();
+        var roster = _pending ?? Snapshot();
+        var lineup = roster.Slots.Select(s => s.OperatorId).ToHashSet();
+        var gear = roster.Slots.SelectMany(s => s.Equipment ?? []).Select(name => "equip:" + name).Distinct();
         return _operators.Where(op => scope switch
         {
-            "lineup" => lineup.Contains(op),
+            "lineup" => lineup.Contains(op.Id),
             "preferred" => op.Preferred,
-            _ => op.Preferred || lineup.Contains(op)
+            _ => op.Preferred || lineup.Contains(op.Id)
         }).Select(op => op.Id).Concat(gear).ToArray();
     }
     public OperatorCard? FindOperator(string id) => _operators.FirstOrDefault(op => op.Id == id);
@@ -479,6 +452,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     public void ApplyOpening(IReadOnlySet<string> bannedIds, string? map)
     {
         FinishDeployment(false);
+        if (_pending != null) CancelMapTemplatePlacement();
         bool bansChanged = _operators.Any(op => op.Banned != bannedIds.Contains(op.Id));
         foreach (var op in _operators)
             op.Banned = bannedIds.Contains(op.Id);
@@ -494,9 +468,10 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             Select(_selected);
         if (Inspected?.Empty == true)
             Inspected = null;
+        _openingMap = "unrestricted";
         if (Boards.FirstOrDefault(item => item.Id == map && item.Id != "simple") is { } choice)
         {
-            _lastMap = choice.Id;
+            _openingMap = choice.Id;
             if (!IsSimple)
                 Board = choice;
         }

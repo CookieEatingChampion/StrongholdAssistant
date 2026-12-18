@@ -20,7 +20,7 @@ public sealed partial class SimulatorViewModel
     private const string MapTemplatePlacementHint =
         "移动鼠标预览 · 单击放置 · Ctrl+R 旋转 90° · Ctrl+F 左右翻转 · Esc/右键取消";
 
-    private SavedMapTemplate? SelectedMapTemplate => SelectedLineup is { } lineup ? AsMapTemplate(lineup) : null;
+    private SavedMapTemplate? SelectedMapTemplate => (_pending ?? SelectedLineup) is { } lineup ? AsMapTemplate(lineup) : null;
     public bool HasMapUnits => IsFullMap && Slots.Any(slot => slot.Occupied);
     public bool CanStartMapTemplatePlacement => IsFullMap && !Loading &&
         !ChoosingFacing && SelectedMapTemplate is { Units.Length: > 0 } && !IsPlacingMapTemplate;
@@ -91,8 +91,10 @@ public sealed partial class SimulatorViewModel
         }
     }
 
-    internal void CancelMapTemplatePlacement()
+    private void EndPlacement()
     {
+        _rollback = null;
+        _pending = null;
         if (!IsPlacingMapTemplate)
             return;
         ClearMapTemplatePreview();
@@ -185,8 +187,7 @@ public sealed partial class SimulatorViewModel
             var unit = RestoreUnit(candidate.Entry, candidate.Operator);
             target.Unit = empty ? unit with { CopyId = candidate.Entry.CopyId } : unit;
         }
-        CancelMapTemplatePlacement();
-        if (empty) Bind(SelectedLineup);
+        EndPlacement();
         BoardChanged();
         Notice = $"已放置地图模板「{template.Name}」" +
             (plan.BenchCount > 0 ? $"，{plan.BenchCount} 名干员进入备战区" : "");

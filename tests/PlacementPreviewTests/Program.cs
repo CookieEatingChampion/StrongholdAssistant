@@ -278,11 +278,11 @@ if (boardScroll.Bounds != boardBounds || boardBounds.Height <= 0)
 mainWindow.Hide();
 sim.Clear();
 sim.LoadSavedLineups();
-sim.StartMapTemplatePlacement();
+sim.SelectTemplate(sim.SavedLineups.Single(x => x.Name == "预留备战席"));
 if (sim.Bench[3].GhostOperator?.Name != "渡桥") throw new Exception("备战席预览缺失");
 sim.CancelMapTemplatePlacement();
 if (sim.Bench.Any(s => s.Occupied || s.HasGhost)) throw new Exception("取消模板后仍有残留");
-sim.StartMapTemplatePlacement();
+sim.SelectTemplate(sim.SavedLineups.Single(x => x.Name == "预留备战席"));
 sim.RotateMapTemplate();
 sim.PlaceMapTemplate(anchor);
 if (sim.Bench[3].Operator?.Name != "渡桥" || !sim.Bench[3].Elite || anchor.Operator?.Name != "空弦")
