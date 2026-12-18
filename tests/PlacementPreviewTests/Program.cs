@@ -28,6 +28,11 @@ var loading = sim.LoadAsync();
 Until(() => loading.IsCompleted);
 loading.GetAwaiter().GetResult();
 if (sim.Error.Length > 0) throw new Exception(sim.Error);
+if (args.Contains("--templates"))
+{
+    TemplateTests.Run(sim, Until);
+    return;
+}
 sim.Board = sim.Boards.Single(b => b.Id == "act3autochess_m11");
 OperatorCard Card(string name) => sim.VisibleOperators.Single(o => o.Name == name);
 sim.MainFilter = "莱塔尼亚";
@@ -266,13 +271,13 @@ mainWindow.Show();
 Dispatcher.UIThread.RunJobs();
 var boardScroll = mainWindow.FindControl<ScrollViewer>("BoardScroll")!;
 var boardBounds = boardScroll.Bounds;
-if (!sim.SaveMapTemplate("预留备战席")) throw new Exception("模板保存失败");
+if (!sim.SaveTemplate("预留备战席")) throw new Exception("模板保存失败");
 Dispatcher.UIThread.RunJobs();
 if (boardScroll.Bounds != boardBounds || boardBounds.Height <= 0)
     throw new Exception("模板保存改变了棋盘尺寸");
 mainWindow.Hide();
 sim.Clear();
-sim.LoadSavedMapTemplates();
+sim.LoadSavedLineups();
 sim.StartMapTemplatePlacement();
 if (sim.Bench[3].GhostOperator?.Name != "渡桥") throw new Exception("备战席预览缺失");
 sim.CancelMapTemplatePlacement();

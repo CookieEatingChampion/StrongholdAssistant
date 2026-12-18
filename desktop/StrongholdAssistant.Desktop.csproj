@@ -2,13 +2,13 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>1.0.11</Version>
+    <Version>1.0.12</Version>
     <Nullable>enable</Nullable>
     <!-- This repository uses SHA-256 commit IDs. -->
     <EnableSourceLink>false</EnableSourceLink>
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <ApplicationIcon>../assets/chibi-portrait-icon-compact.ico</ApplicationIcon>
+    <ApplicationIcon>../assets/chibi-portrait-icon.ico</ApplicationIcon>
     <AssemblyName>StrongholdAssistant.Desktop</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
@@ -16,9 +16,8 @@
     <EmbeddedResource Include="update-public.pem" LogicalName="update-public.pem" />
     <PackageReference Include="Avalonia.Desktop" Version="12.0.5" />
     <PackageReference Include="SukiUI" Version="7.0.1" />
-    <AvaloniaResource Include="../assets/chibi-portrait-icon-compact.png" Link="Assets/AppIcon.png" />
     <AvaloniaResource Include="../assets/chibi-portrait-icon.png" Link="Assets/FullAppIcon.png" />
-    <AvaloniaResource Include="../assets/chibi-portrait-icon-compact.ico" Link="Assets/AppIcon.ico" />
+    <AvaloniaResource Include="../assets/chibi-portrait-icon.ico" Link="Assets/AppIcon.ico" />
     <AvaloniaResource Include="../assets/avatar/char_260_durnar_compact.png" Link="Assets/Jianlei.png" />
   </ItemGroup>
 </Project>

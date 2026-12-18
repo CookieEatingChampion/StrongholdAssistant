@@ -72,6 +72,7 @@ public sealed partial class SimulatorViewModel
             return false;
         }
         card.OpenError = "";
+        StopTemplateFollow();
         Board = Boards[0];
         Inspected = null;
         if (_selected is { } selected) Select(selected);

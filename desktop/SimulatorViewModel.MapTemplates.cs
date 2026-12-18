@@ -2,8 +2,6 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class SimulatorViewModel
 {
-    private IReadOnlyList<SavedMapTemplate> _savedMapTemplates = [];
-    private SavedMapTemplate? _selectedMapTemplate;
     private bool _placingMapTemplate;
     private bool _templateCanApply;
     private string _mapTemplateHint = "";
@@ -22,22 +20,10 @@ public sealed partial class SimulatorViewModel
     private const string MapTemplatePlacementHint =
         "移动鼠标预览 · 单击放置 · Ctrl+R 旋转 90° · Ctrl+F 左右翻转 · Esc/右键取消";
 
-    public IReadOnlyList<SavedMapTemplate> SavedMapTemplates => _savedMapTemplates;
-    public SavedMapTemplate? SelectedMapTemplate
-    {
-        get => _selectedMapTemplate;
-        set
-        {
-            if (!Set(ref _selectedMapTemplate, value))
-                return;
-            _templateUnits = [];
-            Notify(nameof(CanStartMapTemplatePlacement));
-            ClearMapTemplatePreview();
-        }
-    }
+    private SavedMapTemplate? SelectedMapTemplate => SelectedLineup is { } lineup ? AsMapTemplate(lineup) : null;
     public bool HasMapUnits => IsFullMap && Slots.Any(slot => slot.Occupied);
     public bool CanStartMapTemplatePlacement => IsFullMap && !Loading &&
-        !ChoosingFacing && SelectedMapTemplate != null && !IsPlacingMapTemplate;
+        !ChoosingFacing && SelectedMapTemplate is { Units.Length: > 0 } && !IsPlacingMapTemplate;
     public bool IsPlacingMapTemplate => _placingMapTemplate;
     public bool ShowPlacementHint => !HasInspected && !IsPlacingMapTemplate;
     public bool CanPlaceMapTemplate => _templateCanApply;
@@ -45,51 +31,6 @@ public sealed partial class SimulatorViewModel
     {
         get => _mapTemplateHint;
         private set => Set(ref _mapTemplateHint, value);
-    }
-
-    internal void LoadSavedMapTemplates()
-    {
-        try
-        {
-            _savedMapTemplates = SavedMapTemplateStore.Load();
-            Notify(nameof(SavedMapTemplates));
-            SelectedMapTemplate = _savedMapTemplates.FirstOrDefault();
-        }
-        catch (Exception error)
-        {
-            Notice = $"读取地图模板失败 · {error.Message}";
-        }
-    }
-
-    internal bool SaveMapTemplate(string name)
-    {
-        if (!HasMapUnits || ChoosingFacing || string.IsNullOrWhiteSpace(name))
-            return false;
-        var occupied = Slots.Where(slot => slot.Unit != null).ToArray();
-        var top = occupied.Min(slot => slot.Row);
-        var left = occupied.Min(slot => slot.Col);
-        var entries = occupied.Select(slot =>
-        {
-            var unit = slot.Unit!;
-            return new SavedMapTemplateUnit(unit.Operator.Id, slot.Row - top, slot.Col - left,
-                unit.Direction, unit.Elite);
-        }).ToArray();
-        var reserve = Bench.Where(s => s.Occupied).Select(s => new SavedMapTemplateUnit(
-            s.Operator!.Id, -1, s.Index, s.Unit!.Direction, s.Elite)).ToArray();
-        var template = new SavedMapTemplate(Guid.NewGuid(), name.Trim(), DateTimeOffset.UtcNow, entries, reserve);
-        try
-        {
-            SavedMapTemplateStore.Save(template);
-            _savedMapTemplates = [template, .._savedMapTemplates];
-            Notify(nameof(SavedMapTemplates));
-            SelectedMapTemplate = template;
-            return true;
-        }
-        catch (Exception error)
-        {
-            Notice = $"保存地图模板失败 · {error.Message}";
-            return false;
-        }
     }
 
     internal void StartMapTemplatePlacement()
@@ -236,17 +177,16 @@ public sealed partial class SimulatorViewModel
         }
 
         // 先完成全部合法性和容量检查，再统一写入，失败时棋盘与备战区都不变。
+        var empty = !HasLineup;
         var benchIndex = 0;
         foreach (var candidate in plan.Candidates)
         {
             var target = candidate.PlaceOnMap ? candidate.DesiredSlot! : plan.FreeBench[benchIndex++];
-            target.Unit = new Unit(candidate.Operator)
-            {
-                Elite = candidate.Entry.Elite,
-                Direction = candidate.Entry.Direction
-            };
+            var unit = RestoreUnit(candidate.Entry, candidate.Operator);
+            target.Unit = empty ? unit with { CopyId = candidate.Entry.CopyId } : unit;
         }
         CancelMapTemplatePlacement();
+        if (empty) Bind(SelectedLineup);
         BoardChanged();
         Notice = $"已放置地图模板「{template.Name}」" +
             (plan.BenchCount > 0 ? $"，{plan.BenchCount} 名干员进入备战区" : "");

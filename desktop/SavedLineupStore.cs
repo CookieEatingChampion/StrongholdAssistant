@@ -2,8 +2,17 @@ using System.Text.Json;
 
 namespace StrongholdAssistant.Desktop;
 
-public sealed record SavedLineupSlot(string OperatorId, int Index, bool Bench, bool Elite, string[] Equipment);
-public sealed record SavedLineup(Guid Id, string Name, DateTimeOffset SavedAt, SavedLineupSlot[] Slots);
+public sealed record SavedLineupSlot(string OperatorId, int Index, bool Bench, bool Elite, string[] Equipment,
+    Guid CopyId = default, string Direction = "right", int? SalePrice = null);
+public sealed record SavedPosition(Guid CopyId, int Row, int Col, string Direction);
+public sealed record SavedLineup(Guid Id, string Name, DateTimeOffset SavedAt, SavedLineupSlot[] Slots,
+    Dictionary<string, SavedPosition[]>? Maps = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Label => $"{Name} · {ShortId}";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string ShortId => Id.ToString("N")[..6];
+}
 
 internal static class SavedLineupStore
 {
@@ -17,12 +26,24 @@ internal static class SavedLineupStore
     public static IReadOnlyList<SavedLineup> Load()
     {
         MigrateLegacyLineups();
-        if (!Directory.Exists(DirectoryPath))
-            return [];
+        foreach (var old in SavedMapTemplateStore.Load())
+        {
+            var path = FilePath(old.Id);
+            if (File.Exists(path) || File.Exists(path + ".deleted")) continue;
+            var slots = old.Units.Concat(old.Bench ?? []).Select((u,i) =>
+                new SavedLineupSlot(u.OperatorId, u.RowOffset < 0 ? u.ColOffset : i, u.RowOffset < 0,
+                    u.Elite, u.Equipment ?? [], Guid.NewGuid(), u.Direction, u.SalePrice)).ToArray();
+            var positions = old.Units.Zip(slots, (u,s) =>
+                new SavedPosition(s.CopyId, u.RowOffset, u.ColOffset, u.Direction)).ToArray();
+            Save(new(old.Id, old.Name, old.SavedAt, slots, new() { ["legacy"] = positions }));
+        }
+        if (!Directory.Exists(DirectoryPath)) return [];
 
         return Directory.EnumerateFiles(DirectoryPath, "*.json")
             .Select(path => JsonSerializer.Deserialize<SavedLineup>(File.ReadAllText(path), JsonOptions))
             .OfType<SavedLineup>().Where(lineup => !string.IsNullOrWhiteSpace(lineup.Name) && lineup.Slots is { Length: > 0 })
+            .Select(lineup => lineup with { Slots = lineup.Slots.Select(s => s.CopyId == Guid.Empty
+                ? s with { CopyId = Guid.NewGuid() } : s).ToArray() })
             .OrderByDescending(lineup => lineup.SavedAt).ToArray();
     }
 
@@ -34,7 +55,7 @@ internal static class SavedLineupStore
         foreach (var file in Directory.EnumerateFiles(LegacyDirectory, "*.json"))
         {
             var target = Path.Combine(DirectoryPath, Path.GetFileName(file));
-            if (File.Exists(target))
+            if (File.Exists(target) || File.Exists(target + ".deleted"))
                 continue;
             Directory.CreateDirectory(DirectoryPath);
             var temp = Path.Combine(DirectoryPath, $".{Guid.NewGuid():N}.tmp");
@@ -51,15 +72,20 @@ internal static class SavedLineupStore
         }
     }
 
+    private static string FilePath(Guid id) => Path.Combine(DirectoryPath, $"{id:N}.json");
+
+    // 保留删除标记，防止下次启动时从旧版目录再次导入。
+    public static void Delete(Guid id) => File.Move(FilePath(id), FilePath(id) + ".deleted", true);
+
     public static void Save(SavedLineup lineup)
     {
         Directory.CreateDirectory(DirectoryPath);
-        var path = Path.Combine(DirectoryPath, $"{lineup.Id:N}.json");
-        var temp = path + ".tmp";
+        var path = FilePath(lineup.Id);
+        var temp = path + $".{Guid.NewGuid():N}.tmp";
         try
         {
             File.WriteAllText(temp, JsonSerializer.Serialize(lineup, JsonOptions));
-            File.Move(temp, path);
+            File.Move(temp, path, true);
         }
         finally
         {

@@ -13,8 +13,8 @@
                  WindowStartupLocation="CenterScreen" BackgroundStyle="Flat"
                  BackgroundAnimationEnabled="False" LogoDoubleTapClosesWindow="False">
   <suki:SukiWindow.LogoContent>
-    <Image x:Name="WindowTitleLogo" Source="avares://StrongholdAssistant.Desktop/Assets/AppIcon.png"
-           Width="28" Height="28" RenderOptions.BitmapInterpolationMode="MediumQuality" />
+    <Image x:Name="WindowTitleLogo" Source="avares://StrongholdAssistant.Desktop/Assets/FullAppIcon.png"
+           Width="28" Height="28" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
   </suki:SukiWindow.LogoContent>
   <Window.Resources>
     <ControlTheme x:Key="TileButton" TargetType="Button">
@@ -197,34 +197,27 @@
         <ComboBox IsVisible="{Binding IsFullMap}" ItemsSource="{Binding FullMaps}" SelectedItem="{Binding Board, Mode=TwoWay}" MinWidth="120"
                   AutomationProperties.Name="简易模式或完整地图" />
       </StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
-                  HorizontalAlignment="Right" IsVisible="{Binding IsSimple}" IsEnabled="{Binding !Loading}">
-        <Button x:Name="SaveLineupButton" Content="保存阵容" Click="SaveLineup" IsEnabled="{Binding HasLineup}" />
-        <ComboBox x:Name="LineupSelector" ItemsSource="{Binding SavedLineups}" SelectedItem="{Binding SelectedLineup, Mode=TwoWay}"
-                  PlaceholderText="当前无模板" AutomationProperties.Name="已保存阵容" Width="152">
+      <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="5" VerticalAlignment="Center"
+            MaxWidth="448" IsEnabled="{Binding !Loading}">
+        <Button x:Name="SaveLineupButton" Content="保存模板" Click="SaveLineup" IsEnabled="{Binding HasLineup}" Padding="10,8"
+                IsVisible="{Binding !IsPlacingMapTemplate}" ToolTip.Tip="另存为新 ID，更新已有阵容请点管理" />
+        <ComboBox Grid.Column="1" x:Name="LineupSelector" ItemsSource="{Binding SavedLineups}" SelectedItem="{Binding SelectedLineup, Mode=TwoWay}"
+                  IsEnabled="{Binding !IsPlacingMapTemplate}" PlaceholderText="当前无模板" HorizontalAlignment="Stretch" AutomationProperties.Name="已保存模板">
           <ComboBox.ItemTemplate>
             <DataTemplate x:DataType="local:SavedLineup">
-              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" ToolTip.Tip="{Binding Label}">
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="{Binding ShortId}" Classes="muted" FontSize="{DynamicResource AssistantFont11}" VerticalAlignment="Center" />
+              </Grid>
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
-        <Button x:Name="ApplyLineupButton" Content="一键配置" Click="ApplySavedLineup" IsEnabled="{Binding HasSelectedLineup}"
-                ToolTip.Tip="用所选阵容替换当前简易棋盘和备战区" />
-      </StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
-                  HorizontalAlignment="Right" IsVisible="{Binding IsFullMap}" IsEnabled="{Binding !Loading}">
-        <Button Content="保存模板" Click="SaveMapTemplate" IsEnabled="{Binding HasMapUnits}" />
-        <ComboBox ItemsSource="{Binding SavedMapTemplates}" SelectedItem="{Binding SelectedMapTemplate, Mode=TwoWay}"
-                  IsEnabled="{Binding !IsPlacingMapTemplate}" PlaceholderText="当前无模板" Width="148">
-          <ComboBox.ItemTemplate>
-            <DataTemplate x:DataType="local:SavedMapTemplate">
-              <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
-        <Button Content="放置模板" Click="StartMapTemplatePlacement" IsEnabled="{Binding CanStartMapTemplatePlacement}" />
-        <Button Content="取消" Click="CancelMapTemplatePlacement" IsVisible="{Binding IsPlacingMapTemplate}" />
-      </StackPanel>
+        <Button Grid.Column="2" x:Name="ApplyLineupButton" Content="应用" Click="ApplySavedLineup" IsEnabled="{Binding HasSelectedLineup}" Padding="10,8"
+                IsVisible="{Binding !IsPlacingMapTemplate}" ToolTip.Tip="替换当前棋盘与备战席，切图时自动重新布阵" />
+        <Button Grid.Column="3" x:Name="ManageTemplateButton" Content="管理" Click="ManageTemplate" IsEnabled="{Binding HasSelectedLineup}" IsVisible="{Binding !IsPlacingMapTemplate}" Padding="10,8"
+                ToolTip.Tip="查看 ID、更新阵容、重命名、手动放置或删除" />
+        <Button Grid.Column="3" Content="取消放置" Click="CancelMapTemplatePlacement" IsVisible="{Binding IsPlacingMapTemplate}" />
+      </Grid>
       <ToggleButton Grid.Column="2" x:Name="HighlightButton" Content="商店高亮" ToolTip.Tip="高亮目标干员、阵容装备和提供这些装备的干员" IsCheckedChanged="ToggleHighlight" />
       <Button Grid.Column="3" IsVisible="{Binding HasMapImage}" Content="地图预览" PointerEntered="PreviewMap">
         <ToolTip.Tip>
@@ -291,7 +284,10 @@
       <suki:GlassCard Grid.Column="1" IsOpaque="True" Padding="10">
         <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="5">
           <Grid ColumnDefinitions="Auto,*,Auto">
-            <TextBlock Classes="section" Text="棋盘" VerticalAlignment="Center" />
+            <TextBlock Classes="section" Text="棋盘" IsVisible="{Binding !IsLinked}" VerticalAlignment="Center" />
+            <Button Content="跟随中" Click="UnlinkTemplate" IsVisible="{Binding IsLinked}" Padding="4,1"
+                    Background="#215FDA" Foreground="White" FontSize="{DynamicResource AssistantFont11}"
+                    ToolTip.Tip="{Binding LinkHint}" AutomationProperties.Name="取消模板跟随" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="6,0"
                         VerticalAlignment="Center" IsEnabled="{Binding HasLineup}">
               <Button Content="全部精锐" Click="SetAllElite" FontSize="{DynamicResource AssistantFont12}" Padding="5,2" />

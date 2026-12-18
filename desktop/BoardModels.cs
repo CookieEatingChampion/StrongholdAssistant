@@ -116,6 +116,7 @@ internal sealed record TemplateGhost(OperatorCard Operator, bool Elite, string D
 
 internal sealed record Unit(OperatorCard Operator, bool Elite, string Direction, EquipmentCard[] Equips, int? SalePrice)
 {
+    internal Guid CopyId { get; init; } = Guid.NewGuid();
     public Unit(OperatorCard op) : this(op, false, "right", [], null) { }
 }
 

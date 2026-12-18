@@ -111,6 +111,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             CancelMapTemplatePlacement();
             ClearJianleiTarget();
             StopFollowing();
+            RestoreIndependentBoard();
             Set(ref _board, value);
             Notify(nameof(VisibleTransfers));
             if (value.Id != "simple")
@@ -124,7 +125,13 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
                          nameof(MapImage), nameof(PlacementHint), nameof(HasMapUnits),
                          nameof(CanStartMapTemplatePlacement), nameof(CanUseJianlei) })
                 Notify(property);
-            BoardChanged();
+            if (_bound == null) BoardChanged();
+            else if (!PlaceLineup(_bound, true))
+            {
+                var warning = Notice;
+                BoardChanged();
+                Notice = warning;
+            }
         }
     }
     public string Error
@@ -387,6 +394,8 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
 
     public void Clear()
     {
+        Bind(null);
+        _beforeAuto = null;
         StopFollowing();
         FinishDeployment(false);
         CancelMapTemplatePlacement();

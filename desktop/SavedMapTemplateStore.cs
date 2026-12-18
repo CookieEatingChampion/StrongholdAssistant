@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace StrongholdAssistant.Desktop;
 
 public sealed record SavedMapTemplateUnit(string OperatorId, int RowOffset, int ColOffset,
-    string Direction, bool Elite);
+    string Direction, bool Elite, string[]? Equipment = null, int? SalePrice = null, Guid CopyId = default);
 public sealed record SavedMapTemplate(Guid Id, string Name, DateTimeOffset SavedAt,
     SavedMapTemplateUnit[] Units, SavedMapTemplateUnit[]? Bench = null);
 
