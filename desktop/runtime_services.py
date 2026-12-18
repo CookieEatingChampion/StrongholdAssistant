@@ -104,7 +104,7 @@ def handle_runtime(game, request: dict):
             if "device" in request:
                 settings.save(device=CaptureDevice(request["device"]), minimize_to_tray=request["tray"])
             preferences = QSettings(str(config_file("settings.ini")), QSettings.IniFormat)
-            for name in ("font", "highlightScope", "fontSize"):
+            for name in ("font", "highlightScope", "fontSize", "pcMethod"):
                 if name in request:
                     preferences.setValue(f"desktop/{name}", request[name])
             preferences.sync()
@@ -112,6 +112,7 @@ def handle_runtime(game, request: dict):
                 raise OSError("无法读取或保存桌面设置")
             return {"device": settings.capture_device.value, "tray": settings.minimize_to_tray,
                     "configured": settings.has_saved_device,
+                    "pcMethod": preferences.value("desktop/pcMethod", "FramePool", type=str),
                     "fontSize": preferences.value("desktop/fontSize", 15, type=int),
                     "font": preferences.value("desktop/font", "", type=str),
                     "highlightScope": preferences.value("desktop/highlightScope", "both", type=str)}

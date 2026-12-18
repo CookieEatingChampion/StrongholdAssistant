@@ -97,6 +97,11 @@ def main(game) -> None:
         @Slot(str)
         def receive(self, line: str) -> None:
             request = json.loads(line)
+            method = request.get("pcMethod", CAPTURE_SESSION.pc_method)
+            mode_changed = method != CAPTURE_SESSION.pc_method
+            CAPTURE_SESSION.pc_method = method
+            if mode_changed:
+                self.latest_frame = None
             if request.get("action") == "warmup" and request.get("connect"):
                 self.device = CaptureDevice(request["device"])
                 self.round_timer.start()
@@ -105,7 +110,7 @@ def main(game) -> None:
                 return
 
             device = CaptureDevice(request["device"])
-            changed = device != self.device
+            changed = device != self.device or (device == CaptureDevice.PC and mode_changed)
             self.device = device
             if changed:
                 self.latest_frame = None

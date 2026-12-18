@@ -45,19 +45,84 @@ def test_shared_screenshots() -> None:
         assert ldplayer.call_count == 2
         assert session.capture(CaptureDevice.PC) is frame
         assert capture_devices.capture_arknights(CaptureDevice.PC, wait_for_foreground=True) is frame
-        pc.assert_called_once_with(wait_for_foreground=False, pc_hwnd=None)
+        pc.assert_called_once_with(wait_for_foreground=False, pc_hwnd=None, method_name="FramePool")
         pc_reader.assert_called_once_with(True, True)
         assert session.capture(CaptureDevice.PC, pc_hwnd=7) is frame
         assert pc.call_count == 1
         pc.return_value = (frame, pc_reader, 8)
         assert session.capture(CaptureDevice.PC, pc_hwnd=8) is frame
         assert pc.call_count == 2
-        pc.assert_called_with(wait_for_foreground=False, pc_hwnd=8)
+        pc.assert_called_with(wait_for_foreground=False, pc_hwnd=8, method_name="FramePool")
         session.close("test finished")
         assert session._reader is None and session._pc_hwnd is None
 
 
+def test_pc_framepool_startup() -> None:
+    from maa.define import MaaWin32ScreencapMethodEnum
+
+    window = SimpleNamespace(hwnd=7, class_name="UnityWndClass", window_name="明日方舟")
+    frame = Mock()
+    frame.width.return_value, frame.height.return_value = 1600, 900
+    with patch.object(Toolkit, "find_desktop_windows", return_value=[window]), patch(
+        "maa.controller.Win32Controller"
+    ) as controller, patch.object(capture_devices, "capture_image", side_effect=[
+        RuntimeError("黑屏"), frame
+    ]) as grab, patch.object(capture_devices, "sleep"), patch.object(
+        capture_devices.ctypes, "WinDLL"
+    ), patch.object(capture_devices, "_wait_for_pc_window") as wait:
+        image, _, hwnd = capture_devices._connect_pc()
+        assert image is frame and hwnd == 7
+        assert controller.call_count == 1 and grab.call_count == 2
+        assert controller.call_args.kwargs["screencap_method"] == MaaWin32ScreencapMethodEnum.FramePool
+        grab.side_effect = RuntimeError("模拟黑屏")
+        try:
+            capture_devices._connect_pc(wait_for_foreground=True)
+        except RuntimeError as error:
+            assert "FramePool" in str(error) and "模拟黑屏" in str(error)
+        else:
+            raise AssertionError("WGC 失败时禁止静默切换前台")
+        assert controller.call_count == 2
+        wait.assert_not_called()
+
+
+def test_pc_background_recovery() -> None:
+    session = capture_devices.CaptureSession()
+    frame = object()
+    foreground = Mock(side_effect=GameNotForeground("后台"))
+    background = Mock(return_value=frame)
+    with patch.object(capture_devices, "_connect_pc", side_effect=[
+        (frame, foreground, 7), RuntimeError("WGC 连接失败"), (frame, background, 7)
+    ]) as connect, patch.object(capture_devices, "monotonic", return_value=10.):
+        session.pc_method = "DXGI_DesktopDup_Window"
+        assert session.capture(CaptureDevice.PC) is frame
+        for _ in range(12):
+            try:
+                session.capture(CaptureDevice.PC)
+            except GameNotForeground:
+                continue
+            raise AssertionError("不能返回缓存帧")
+        assert connect.call_count == 1
+        foreground.side_effect = None
+        foreground.return_value = frame
+        assert session.capture(CaptureDevice.PC) is frame
+        assert connect.call_count == 1
+        session.pc_method = "FramePool"
+        for _ in range(12):
+            try:
+                session.capture(CaptureDevice.PC)
+            except RuntimeError:
+                continue
+            raise AssertionError("失败后未限频")
+        assert connect.call_count == 2
+        assert session.capture_with_window(CaptureDevice.PC, wait_for_foreground=True) == (frame, 7)
+        connect.assert_called_with(wait_for_foreground=True, pc_hwnd=None, method_name="FramePool")
+        assert session.capture(CaptureDevice.PC) is frame
+        background.assert_called_once()
+
+
 def main() -> None:
+    test_pc_framepool_startup()
+    test_pc_background_recovery()
     assert adb_capture._ldplayer_addresses(
         "0,雷电模拟器,0,0,0,0,0\n2,名字,带逗号,30,40,1,123,456"
     ) == ["127.0.0.1:5559"]

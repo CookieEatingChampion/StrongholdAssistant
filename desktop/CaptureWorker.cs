@@ -17,14 +17,16 @@ internal sealed class CaptureWorker : IDisposable
     public event Action<int>? RoundChanged;
     public event Action<string>? Stopped;
 
+    public string PcMethod { get; set; } = "FramePool";
+
     public Task<CaptureSize> CaptureAsync(string device, string output) =>
-        RequestAsync<CaptureSize>(id => new { action = "capture", id, device, output }, 45);
+        RequestAsync<CaptureSize>(id => new { action = "capture", id, device, pcMethod = PcMethod, output }, 45);
 
     public Task<Recognition> RecognizeAsync(string file) =>
         RequestAsync<Recognition>(id => new { action = "recognize", id, file }, 75);
 
     public Task<StartupWarmup> WarmupAsync(string device, bool connect) =>
-        RequestAsync<StartupWarmup>(id => new { action = "warmup", id, device, connect }, 75);
+        RequestAsync<StartupWarmup>(id => new { action = "warmup", id, device, pcMethod = PcMethod, connect }, 75);
 
     private async Task<T> RequestAsync<T>(Func<int, object> makeRequest, int seconds)
     {
@@ -56,7 +58,7 @@ internal sealed class CaptureWorker : IDisposable
     {
         var worker = enabled ? GetOrStart() : _process;
         if (worker != null)
-            await SendAsync(worker, new { action = "highlight", enabled, device, targets });
+            await SendAsync(worker, new { action = "highlight", enabled, device, pcMethod = PcMethod, targets });
     }
 
     private Process GetOrStart()

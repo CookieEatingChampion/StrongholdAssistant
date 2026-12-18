@@ -130,6 +130,14 @@ internal static class TemplateTests
         tabs.SelectedIndex = 4;
         Flush();
         var settings = window.FindControl<SettingsView>("SettingsPage")!;
+        var methods = settings.FindControl<ComboBox>("PcMethodSelector")!;
+        Check(!methods.IsVisible, "模拟器隐藏 PC 截图方式");
+        settings.Selected = settings.Devices.Single(d => d.Id == "pc");
+        Flush();
+        Check(methods.IsVisible && settings.PcMethod.Id == "FramePool", "PC 默认 WGC");
+        methods.SelectedIndex = 1;
+        Flush();
+        Check(settings.CaptureService?.PcMethod == "PrintWindow", "截图服务同步方式");
         Click(settings.FindControl<Button>("ManageTemplateButton")!);
         var dialog = window.OwnedWindows.Single();
         Click(Action(dialog, "拷贝"));

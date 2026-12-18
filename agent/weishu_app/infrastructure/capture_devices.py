@@ -27,6 +27,7 @@ DEVICE_LABELS = {
     CaptureDevice.PC: "明日方舟 PC 端",
 }
 
+PC_METHODS = ("FramePool", "PrintWindow", "DXGI_DesktopDup_Window", "ScreenDC")
 _PC_TITLES = {"明日方舟", "明日方舟 pc", "arknights", "アークナイツ", "명일방주"}
 _CAPTURE_LOCK = Lock()
 _LOG = logging.getLogger("stronghold.capture")
@@ -57,7 +58,7 @@ def capture_pc(*, wait_for_foreground: bool = False) -> QImage:
 
 
 def _connect_pc(*, wait_for_foreground: bool = False,
-                pc_hwnd: int | None = None) -> tuple[QImage, CaptureReader, int]:
+                pc_hwnd: int | None = None, method_name: str = "FramePool") -> tuple[QImage, CaptureReader, int]:
     if sys.platform != "win32":
         raise RuntimeError("明日方舟 PC 端截图需要 Windows")
     prepare_maa()
@@ -96,31 +97,39 @@ def _connect_pc(*, wait_for_foreground: bool = False,
                 raise GameNotForeground("截图过程中 PC 游戏窗口失去焦点")
             return image
 
-        frame = read(False, False)
+        # 窗口捕获刚初始化时可能还没有第一帧。复用同一控制器短暂等待。
+        for attempt in range(3):
+            try:
+                frame = read(False, False)
+                break
+            except (RuntimeError, OSError):
+                if method != MaaWin32ScreencapMethodEnum.FramePool or attempt == 2 or not is_window(hwnd):
+                    raise
+                sleep(.12)
         _LOG.info("PC 游戏窗口已连接 · %s · %d × %d", method.name, frame.width(), frame.height())
         return frame, read, hwnd
 
+    if method_name not in PC_METHODS:
+        raise ValueError("未知 PC 截图方式")
+    method = MaaWin32ScreencapMethodEnum[method_name]
+    foreground = method_name in ("DXGI_DesktopDup_Window", "ScreenDC")
+    handles = [window.hwnd for window in windows]
+    if foreground:
+        current = _wait_for_pc_window(set(handles), 6 if wait_for_foreground else 0)
+        if current is None:
+            raise GameNotForeground(f"{method_name} 需要游戏在前台，后台截图请选择 WGC")
+        handles = [current]
     errors = []
-    for window in windows:
-        for method in (MaaWin32ScreencapMethodEnum.FramePool, MaaWin32ScreencapMethodEnum.PrintWindow):
-            try:
-                return grab(window.hwnd, method)
-            except (OSError, RuntimeError) as exc:
-                errors.append(str(exc))
-
-    hwnd = _wait_for_pc_window({window.hwnd for window in windows}, 6 if wait_for_foreground else 0)
-    if hwnd is None:
-        raise RuntimeError("后台截图不可用，请在点击截图后切到 PC 游戏窗口并保持画面可见")
-    for method in (MaaWin32ScreencapMethodEnum.DXGI_DesktopDup_Window,
-                   MaaWin32ScreencapMethodEnum.ScreenDC):
+    for hwnd in handles:
         try:
-            return grab(hwnd, method, foreground_only=True)
+            return grab(hwnd, method, foreground_only=foreground)
         except GameNotForeground:
             raise
         except (OSError, RuntimeError) as exc:
             errors.append(str(exc))
     reason = "；".join(dict.fromkeys(errors))
-    raise RuntimeError(f"PC 游戏窗口截图失败（{reason}）")
+    _LOG.info("PC 截图失败 · %s · %s", method_name, reason)
+    raise RuntimeError(f"{method_name} · {reason}")
 
 
 class CaptureSession:
@@ -130,6 +139,8 @@ class CaptureSession:
         self._device: CaptureDevice | None = None
         self._reader: CaptureReader | None = None
         self._pc_hwnd: int | None = None
+        self._pc_retry_at = 0.
+        self._active_method = self.pc_method = "FramePool"
 
     def capture(self, device: CaptureDevice, *, require_game: bool = True,
                 wait_for_foreground: bool = False, log_reuse: bool = False,
@@ -143,6 +154,11 @@ class CaptureSession:
                             pc_hwnd: int | None = None) -> tuple[QImage, int | None]:
         # 在同一把锁下取得帧与来源窗口，避免重连后把旧帧画到另一客户端。
         with _CAPTURE_LOCK:
+            method = self.pc_method
+            if device == CaptureDevice.PC and self._active_method != method:
+                self._release("PC 截图方式已切换")
+                self._active_method = method
+                self._pc_retry_at = 0.
             if self._reader is not None and self._device != device:
                 self._release("截图设备已切换")
             if device == CaptureDevice.PC and pc_hwnd is not None and self._pc_hwnd != pc_hwnd:
@@ -151,9 +167,8 @@ class CaptureSession:
                 try:
                     frame = self._reader(require_game, wait_for_foreground)
                 except GameNotForeground:
-                    if device != CaptureDevice.PC:
-                        raise
-                    self._release("重新尝试后台窗口截图")
+                    # 前台模式只等待原窗口恢复，失焦不销毁连接。
+                    raise
                 except (OSError, RuntimeError) as error:
                     self._release(f"连接失效，将重新连接 · {error}")
                 else:
@@ -168,8 +183,17 @@ class CaptureSession:
             elif device == CaptureDevice.LDPLAYER:
                 frame, self._reader = adb_capture.connect_ldplayer(require_game=require_game, continuous=True)
             else:
-                frame, self._reader, self._pc_hwnd = _connect_pc(
-                    wait_for_foreground=wait_for_foreground, pc_hwnd=pc_hwnd)
+                if not wait_for_foreground and monotonic() < self._pc_retry_at:
+                    raise RuntimeError(f"{method} 等待重试")
+                try:
+                    frame, self._reader, self._pc_hwnd = _connect_pc(
+                        wait_for_foreground=wait_for_foreground, pc_hwnd=pc_hwnd, method_name=method)
+                except GameNotForeground:
+                    raise
+                except (OSError, RuntimeError):
+                    self._pc_retry_at = monotonic() + 5
+                    raise
+                self._pc_retry_at = 0.
             return frame, self._pc_hwnd
 
     def _release(self, reason: str) -> None:
@@ -183,6 +207,7 @@ class CaptureSession:
 
     def close(self, reason: str) -> None:
         with _CAPTURE_LOCK:
+            self._pc_retry_at = 0.
             self._release(reason)
 
 

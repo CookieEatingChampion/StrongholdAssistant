@@ -28,6 +28,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
     public SettingsView()
     {
         _selected = Devices[0];
+        _pcMethod = PcMethods[0];
         _selectedFont = Fonts[0];
         _selectedHighlightScope = HighlightScopes[2];
         InitializeComponent();
@@ -37,6 +38,27 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
     public new event PropertyChangedEventHandler? PropertyChanged;
     public IReadOnlyList<NamedChoice> Devices { get; } =
         [new("mumu", "MuMu ADB"), new("ldplayer", "雷电 ADB"), new("pc", "明日方舟 PC")];
+    public IReadOnlyList<NamedChoice> PcMethods { get; } =
+    [
+        new("FramePool", "WGC · 后台（推荐）"), new("PrintWindow", "PrintWindow · 后台"),
+        new("DXGI_DesktopDup_Window", "DXGI · 前台"), new("ScreenDC", "ScreenDC · 前台")
+    ];
+    private NamedChoice _pcMethod;
+    public bool IsPc => Selected.Id == "pc";
+    public NamedChoice PcMethod
+    {
+        get => _pcMethod;
+        set
+        {
+            if (value == null || value == _pcMethod) return;
+            _pcMethod = value;
+            Changed(nameof(PcMethod));
+            if (CaptureService != null) CaptureService.PcMethod = value.Id;
+            Status = "";
+            if (IsPc) HighlightSettingsChanged?.Invoke();
+        }
+    }
+
     public IReadOnlyList<NamedChoice> Fonts { get; } =
     [
         new("Microsoft YaHei UI", "微软雅黑 UI"), new("Microsoft YaHei", "微软雅黑"),
@@ -102,6 +124,8 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             {
                 _selected = value;
                 Changed(nameof(Selected));
+                Changed(nameof(IsPc));
+                Status = "";
                 HighlightSettingsChanged?.Invoke();
             }
         }
@@ -205,6 +229,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         try
         {
             var data = await GameBridge.RunAsync<CaptureSettings>(new { action = "settings" });
+            PcMethod = PcMethods.FirstOrDefault(item => item.Id == data.PcMethod) ?? PcMethods[0];
             Selected = Devices.FirstOrDefault(item => item.Id == data.Device) ?? Devices[0];
             Configured = data.Configured;
             TrayEnabled = data.Tray;
@@ -231,7 +256,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             await GameBridge.RunAsync<CaptureSettings>(new
             {
                 action = "settings", device = Selected.Id, tray = TrayEnabled, font = SelectedFont.Id,
-                highlightScope = SelectedHighlightScope.Id, fontSize = SelectedSize
+                highlightScope = SelectedHighlightScope.Id, fontSize = SelectedSize, pcMethod = PcMethod.Id
             });
             Configured = true;
             HighlightSettingsChanged?.Invoke();
@@ -275,12 +300,14 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
     internal async Task<CaptureSize> CaptureAsync(string output)
     {
         var device = Selected;
-        Status = device.Id == "pc" ? "正在读取 PC 游戏窗口…" : $"正在截图 · {device.Name}";
+        var mode = IsPc ? PcMethod.Name : device.Name;
+        Status = IsPc && PcMethod.Id is "ScreenDC" or "DXGI_DesktopDup_Window"
+            ? "前台截图 · 请在 6 秒内切回游戏" : $"正在截图 · {mode}";
         try
         {
             var service = CaptureService ?? throw new InvalidOperationException("截图服务尚未就绪");
             var result = await service.CaptureAsync(device.Id, output);
-            Status = $"截图成功 · {result.Width} × {result.Height}";
+            Status = $"截图成功 · {mode} · {result.Width} × {result.Height}";
             return result;
         }
         catch (Exception error)
