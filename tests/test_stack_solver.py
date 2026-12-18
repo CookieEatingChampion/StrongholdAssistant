@@ -21,6 +21,20 @@ class ExactTests(unittest.TestCase):
         p.allowed = [[(1,3), (1,4), (2,3), (2,4)] for _ in names]
         return p
 
+    def test_device_occupancy(self):
+        unit = Placement(self.ids["空弦"], 1, 6)
+        for stage, blocked in {
+            "m01": {(2, 5), (3, 5), (3, 6)},
+            "m03": {(2, 5)},
+            "m04": {(1, 3), (1, 4), (1, 8)},
+        }.items():
+            problem = Problem(self.game, "act3autochess_" + stage, [unit], 8, {}, None, None, False, None)
+            self.assertTrue(blocked.isdisjoint(problem.cells), stage)
+        # 双路图的工事隐藏，单路图蓝门右侧仍可部署。
+        for stage, cell in (("m02", (1, 4)), ("m03", (4, 3))):
+            problem = Problem(self.game, "act3autochess_" + stage, [unit], 8, {}, None, None, False, None)
+            self.assertIn(cell, problem.cells)
+
     def test_exhaustive(self):
         for names, target in [
             (["佩佩", "凛御银灰", "阿米娅"], None),

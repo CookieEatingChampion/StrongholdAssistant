@@ -58,7 +58,11 @@ internal static class TemplateTests
         using var frame = window.CaptureRenderedFrame();
         frame!.Save(Path.Combine(AppContext.BaseDirectory,"template.png"));
         void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Click(window.FindControl<Button>("ManageTemplateButton")!);
+        var tabs = window.FindControl<TabControl>("WorkspaceTabs")!;
+        tabs.SelectedIndex = 4;
+        Dispatcher.UIThread.RunJobs();
+        var settings = window.FindControl<SettingsView>("SettingsPage")!;
+        Click(settings.FindControl<Button>("ManageTemplateButton")!);
         Dispatcher.UIThread.RunJobs();
         var dialog = window.OwnedWindows.Single();
         using var details = dialog.CaptureRenderedFrame();
@@ -68,6 +72,22 @@ internal static class TemplateTests
         Dispatcher.UIThread.RunJobs();
         Check(ActionButton("确认删除").IsVisible && sim.SelectedLineup?.Id == id, "删除二次确认");
         Click(ActionButton("取消"));
+        tabs.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
+        foreach (var board in sim.FullMaps)
+        {
+            sim.Board = board;
+            Dispatcher.UIThread.RunJobs();
+            Check(sim.Slots.All(s => s.Deployable || !s.Occupied), $"禁放格 {board.Name}");
+            Check(sim.Slots[0].Label == "第 1 行第 1 格", "可见坐标");
+            Click(window.FindControl<Button>("MapPreviewButton")!);
+            Dispatcher.UIThread.RunJobs();
+            var preview = window.OwnedWindows.Single();
+            Check(preview.Title == board.Name + " · 地图预览", "地图预览");
+            if (board == map1) Check(preview.Content is TabControl, "原图与地块切换");
+            preview.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
         Dispatcher.UIThread.RunJobs();
         sim.Board = map2;
         Check(sim.Slots.Count(s => s.Occupied) == 3 && sim.Bench[5].Operator == melee &&
@@ -93,6 +113,14 @@ internal static class TemplateTests
         Check(sim.SaveTemplate("仅备战席"), "仅备战席");
         sim.ToggleMode();
         Check(sim.Bench[8].Operator == melee && sim.Slots.All(s => s.Empty), "纯备战阵容");
+        tabs.SelectedIndex = 4;
+        Dispatcher.UIThread.RunJobs();
+        Click(settings.FindControl<Button>("ClearBoardButton")!);
+        Check(!sim.HasLineup && !sim.IsLinked && tabs.SelectedIndex == 0, "从设置清空棋盘");
+        tabs.SelectedIndex = 4;
+        Dispatcher.UIThread.RunJobs();
+        Click(settings.FindControl<Button>("ApplyLineupButton")!);
+        Check(sim.Bench[8].Operator == melee && sim.IsLinked && tabs.SelectedIndex == 0, "从设置应用模板");
         until(() => !sim.ShowUpdating);
         window.Close();
         Console.WriteLine("PASS legacy migration, CRUD, duplicate units, map layouts, auto placement, bench and draft restore");

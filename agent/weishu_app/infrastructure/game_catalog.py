@@ -8,6 +8,12 @@ from ..domain.models import Bond, Equip, Field, GameData, Operator, crop_field
 from .paths import ASSETS, DATA
 
 
+# 场地 1 的启用工事占用底层可部署格。使用原始矩阵零基行列，不含隐藏装置。
+_BLOCKING_CRATES = {
+    "act3autochess_m01": ((2, 5), (3, 5), (3, 6)),
+    "act3autochess_m04": ((1, 3), (1, 4), (1, 8)),
+}
+
 # 单路图场地 1 的实测地块，使用原始矩阵的零基行列坐标。
 _SINGLE_LANE_TILES = {
     (2, 5): "o", (2, 7): "^", (2, 8): "^", (3, 3): "^", (3, 4): "^", (4, 3): ".",
@@ -77,6 +83,9 @@ class Game(GameData):
                     for (row, col), tile in _SINGLE_LANE_TILES.items():
                         line = f.matrix[row]
                         f.matrix[row] = line[:col] + tile + line[col + 1:]
+                for row, col in _BLOCKING_CRATES.get(f.stage_id, ()):
+                    line = f.matrix[row]
+                    f.matrix[row] = line[:col] + "o" + line[col + 1:]
                 crop_field(f)
                 fields[(m["stageId"], b["场地"])] = f
 

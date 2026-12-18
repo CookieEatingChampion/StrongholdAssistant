@@ -1,5 +1,3 @@
-using Avalonia.Media.Imaging;
-
 namespace StrongholdAssistant.Desktop;
 
 public sealed partial class SimulatorViewModel : ObservableState, IDisposable
@@ -28,7 +26,6 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     private bool _hideBanned;
     private string _stackSummary = "";
     private string _stackDetails = "";
-    private Bitmap? _mapImage;
     private string? _lastMap = "unrestricted";
     internal GameCatalog? Catalog { get; private set; }
 
@@ -57,8 +54,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
                   Boards.Skip(1).FirstOrDefault()) is { } map)
             Board = map;
     }
-    public bool HasMapImage => !string.IsNullOrEmpty(_drafts[Board.Id].Reference);
-    public Bitmap? MapImage => _mapImage;
+    internal string MapReference => _drafts[Board.Id].Reference;
     public string BoardCount => $"上场 {Slots.Count(slot => slot.Occupied)} · 备战 {Bench.Count(slot => slot.Occupied)}";
     public string PoolCount => $"{VisibleOperators.Count} 名";
     public string ActiveCount => $"{MainBonds.Concat(SubBonds).Count(bond => bond.Active)} 项已激活";
@@ -117,12 +113,10 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             if (value.Id != "simple")
                 _lastMap = value.Id;
             Notify(nameof(ModeButton));
-            _mapImage?.Dispose();
-            _mapImage = null;
             Inspected = null;
             foreach (var property in new[] { nameof(Slots), nameof(Bench), nameof(Columns),
-                         nameof(IsSimple), nameof(IsFullMap), nameof(HasMapImage),
-                         nameof(MapImage), nameof(PlacementHint), nameof(HasMapUnits),
+                         nameof(IsSimple), nameof(IsFullMap),
+                         nameof(PlacementHint), nameof(HasMapUnits),
                          nameof(CanStartMapTemplatePlacement), nameof(CanUseJianlei) })
                 Notify(property);
             if (_bound == null) BoardChanged();
@@ -517,14 +511,6 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             (removed > 0 ? $"，已移除 {removed} 个禁用单位" : "");
     }
 
-    public void LoadMapImage()
-    {
-        if (_mapImage != null || !HasMapImage)
-            return;
-        _mapImage = new Bitmap(_drafts[Board.Id].Reference);
-        Notify(nameof(MapImage));
-    }
-
     private void FilterPool()
     {
         var term = Search.Trim();
@@ -648,7 +634,6 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     public void Dispose()
     {
         _disposed = true;
-        _mapImage?.Dispose();
         foreach (var op in _operators)
             op.Portrait?.Dispose();
         foreach (var item in Equipment)

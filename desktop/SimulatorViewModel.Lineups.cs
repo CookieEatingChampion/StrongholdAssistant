@@ -20,12 +20,14 @@ public sealed partial class SimulatorViewModel
     }
     public bool HasSelectedLineup => SelectedLineup != null;
     public bool IsLinked => _bound != null;
+    public string ActiveTemplate => _bound == null ? "在设置中应用或管理模板" : $"{_bound.Name} · {_bound.ShortId}";
     public string LinkHint => _bound == null ? "应用模板后切换地图自动布阵" : $"正在跟随 {_bound.Label} · 点击停止跟随";
     private void Bind(SavedLineup? lineup)
     {
         _bound = lineup;
         Notify(nameof(IsLinked));
         Notify(nameof(LinkHint));
+        Notify(nameof(ActiveTemplate));
     }
 
     internal void LoadSavedLineups()

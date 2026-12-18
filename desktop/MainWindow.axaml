@@ -190,44 +190,21 @@
   <TabControl x:Name="WorkspaceTabs" SelectionChanged="LeaveBoardTab">
     <TabItem Header="阵容模拟">
   <Grid RowDefinitions="Auto,Auto,8*,3.65*" RowSpacing="8" Margin="12,9,12,11">
-    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
+    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
       <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
         <TextBlock Text="阵容模拟" FontSize="{DynamicResource AssistantFont20}" FontWeight="SemiBold" VerticalAlignment="Center" />
         <Button Content="{Binding ModeButton}" Click="ToggleMode" />
         <ComboBox IsVisible="{Binding IsFullMap}" ItemsSource="{Binding FullMaps}" SelectedItem="{Binding Board, Mode=TwoWay}" MinWidth="120"
                   AutomationProperties.Name="简易模式或完整地图" />
       </StackPanel>
-      <Grid Grid.Column="1" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="5" VerticalAlignment="Center"
-            MaxWidth="448" IsEnabled="{Binding !Loading}">
-        <Button x:Name="SaveLineupButton" Content="保存模板" Click="SaveLineup" IsEnabled="{Binding HasLineup}" Padding="10,8"
-                IsVisible="{Binding !IsPlacingMapTemplate}" ToolTip.Tip="另存为新 ID，更新已有阵容请点管理" />
-        <ComboBox Grid.Column="1" x:Name="LineupSelector" ItemsSource="{Binding SavedLineups}" SelectedItem="{Binding SelectedLineup, Mode=TwoWay}"
-                  IsEnabled="{Binding !IsPlacingMapTemplate}" PlaceholderText="当前无模板" HorizontalAlignment="Stretch" AutomationProperties.Name="已保存模板">
-          <ComboBox.ItemTemplate>
-            <DataTemplate x:DataType="local:SavedLineup">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" ToolTip.Tip="{Binding Label}">
-                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="1" Text="{Binding ShortId}" Classes="muted" FontSize="{DynamicResource AssistantFont11}" VerticalAlignment="Center" />
-              </Grid>
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
-        <Button Grid.Column="2" x:Name="ApplyLineupButton" Content="应用" Click="ApplySavedLineup" IsEnabled="{Binding HasSelectedLineup}" Padding="10,8"
-                IsVisible="{Binding !IsPlacingMapTemplate}" ToolTip.Tip="替换当前棋盘与备战席，切图时自动重新布阵" />
-        <Button Grid.Column="3" x:Name="ManageTemplateButton" Content="管理" Click="ManageTemplate" IsEnabled="{Binding HasSelectedLineup}" IsVisible="{Binding !IsPlacingMapTemplate}" Padding="10,8"
-                ToolTip.Tip="查看 ID、更新阵容、重命名、手动放置或删除" />
-        <Button Grid.Column="3" Content="取消放置" Click="CancelMapTemplatePlacement" IsVisible="{Binding IsPlacingMapTemplate}" />
-      </Grid>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" IsEnabled="{Binding !Loading}">
+        <Button x:Name="NewTemplateButton" Content="新建模板" Click="CreateTemplate" IsEnabled="{Binding HasLineup}"
+                IsVisible="{Binding !IsPlacingMapTemplate}" ToolTip.Tip="用当前棋盘和备战席创建新 ID。已有模板请在设置中管理" />
+        <Button Content="取消放置" Click="CancelMapTemplatePlacement" IsVisible="{Binding IsPlacingMapTemplate}" />
+        <TextBlock Text="{Binding ActiveTemplate}" Classes="muted" VerticalAlignment="Center" MaxWidth="210" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
       <ToggleButton Grid.Column="2" x:Name="HighlightButton" Content="商店高亮" ToolTip.Tip="高亮目标干员、阵容装备和提供这些装备的干员" IsCheckedChanged="ToggleHighlight" />
-      <Button Grid.Column="3" IsVisible="{Binding HasMapImage}" Content="地图预览" PointerEntered="PreviewMap">
-        <ToolTip.Tip>
-          <Border Background="{DynamicResource AssistantTile}" BorderBrush="{DynamicResource AssistantBorder}"
-                  BorderThickness="1" CornerRadius="8" Padding="6">
-            <Image Source="{Binding MapImage}" Width="620" Height="380" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
-          </Border>
-        </ToolTip.Tip>
-      </Button>
-      <Button Grid.Column="4" Content="清空棋盘" Click="ClearBoard" IsEnabled="{Binding HasLineup}" />
+      <Button Grid.Column="3" x:Name="MapPreviewButton" IsVisible="{Binding IsFullMap}" Content="地图预览" Click="PreviewMap" ToolTip.Tip="查看地图和可部署区域" />
     </Grid>
 
     <StackPanel Grid.Row="1" Spacing="4">

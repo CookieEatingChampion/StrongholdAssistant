@@ -25,6 +25,18 @@ public sealed partial class MainWindow : SukiWindow
         InitializeComponent();
         DataContext = _simulator;
         SettingsPage.CaptureService = _capture;
+        SettingsPage.TemplatePanel.DataContext = _simulator;
+        SettingsPage.ManageTemplateButton.Click += ManageTemplate;
+        SettingsPage.ApplyLineupButton.Click += (_, _) =>
+        {
+            _simulator.ApplySavedLineup();
+            WorkspaceTabs.SelectedIndex = 0;
+        };
+        SettingsPage.ClearBoardButton.Click += (_, _) =>
+        {
+            _simulator.Clear();
+            WorkspaceTabs.SelectedIndex = 0;
+        };
         OpeningPage.PrepareRecommendations = RecommendationPage.PrepareCards;
         _capture.RoundChanged += round =>
         {
@@ -296,7 +308,55 @@ public sealed partial class MainWindow : SukiWindow
         await dialog.ShowDialog(this);
     }
 
-    private void PreviewMap(object? sender, PointerEventArgs e) => _simulator.LoadMapImage();
+    private async void PreviewMap(object? sender, RoutedEventArgs e)
+    {
+        var dialog = Dialog($"{_simulator.Board.Name} · 地图预览", 900, 560);
+        var tiles = new UniformGrid { Columns = _simulator.Columns, Margin = new Thickness(10) };
+        foreach (var slot in _simulator.Slots)
+        {
+            var label = slot.Marker.Length > 0 ? slot.Marker + "门" :
+                !slot.Deployable ? "禁放" : slot.High ? "高台" : "地面";
+            var tile = new Border
+            {
+                Background = slot.TileColor, CornerRadius = new CornerRadius(7), Margin = new Thickness(2),
+                Child = new TextBlock
+                {
+                    Text = label, Foreground = label == "禁放" && slot.TileColor is ISolidColorBrush brush &&
+                        brush.Color.R < 90 ? Brushes.White : Brushes.Black,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                }
+            };
+            ToolTip.SetTip(tile, $"{slot.Label} · {slot.TileName}");
+            tiles.Children.Add(tile);
+        }
+        using var bitmap = ReadReference(_simulator.MapReference);
+        if (bitmap == null) dialog.Content = tiles;
+        else
+        {
+            dialog.Content = new TabControl
+            {
+                Items =
+                {
+                    new TabItem { Header = "地图原图", Content = new Image { Source = bitmap, Stretch = Stretch.Uniform } },
+                    new TabItem { Header = "部署区域", Content = tiles }
+                }
+            };
+        }
+        dialog.KeyDown += (_, key) => { if (key.Key == Key.Escape) dialog.Close(); };
+        await dialog.ShowDialog(this);
+    }
+
+    private Avalonia.Media.Imaging.Bitmap? ReadReference(string path)
+    {
+        if (!File.Exists(path)) return null;
+        try { return new Avalonia.Media.Imaging.Bitmap(path); }
+        catch (Exception error)
+        {
+            AppendLog("地图预览", $"原图无法读取，显示部署区域 · {error.Message}");
+            return null;
+        }
+    }
 
     private void PreviewTemplateSlot(object? sender, PointerEventArgs e)
     {
@@ -339,13 +399,13 @@ public sealed partial class MainWindow : SukiWindow
         CanPin = false, CanFullScreen = false
     };
 
-    private async void SaveLineup(object? sender, RoutedEventArgs e)
+    private async void CreateTemplate(object? sender, RoutedEventArgs e)
     {
         if (!_simulator.HasLineup || _simulator.ChoosingFacing) return;
         var dialog = Dialog("新建模板", 410, 195);
         dialog.CanResize = false;
         var name = new TextBox { PlaceholderText = "模板名称", MaxLength = 40 };
-        var save = new Button { Content = "保存", IsDefault = true, IsEnabled = false };
+        var save = new Button { Content = "创建", IsDefault = true, IsEnabled = false };
         var cancel = new Button { Content = "取消", IsCancel = true };
         name.TextChanged += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(name.Text);
         save.Click += (_, _) => dialog.Close(name.Text?.Trim());
@@ -357,13 +417,8 @@ public sealed partial class MainWindow : SukiWindow
             Children = { new TextBlock { Text = _simulator.Board.Name + " · " + _simulator.BoardCount + " · 创建新 ID" },
                 name, new WrapPanel { ItemSpacing = 8, Children = { save, cancel } } }
         };
-        if (await dialog.ShowDialog<string?>(this) is { } title &&
-            _simulator.SaveTemplate(title) && sender is Button button)
-        {
-            button.Content = "保存成功";
-            await Task.Delay(1400);
-            button.Content = "保存模板";
-        }
+        if (await dialog.ShowDialog<string?>(this) is { } title)
+            _simulator.SaveTemplate(title);
     }
 
     private async void ManageTemplate(object? sender, RoutedEventArgs e)
@@ -422,12 +477,10 @@ public sealed partial class MainWindow : SukiWindow
             case "重命名": _simulator.RenameTemplate(item, name.Text ?? ""); break;
             case "更新": _simulator.SaveTemplate(item.Name, item); break;
             case "删除": _simulator.DeleteTemplate(item); break;
-            case "放置": ResetDrag(); _simulator.StartMapTemplatePlacement(); break;
+            case "放置": WorkspaceTabs.SelectedIndex = 0; ResetDrag(); _simulator.StartMapTemplatePlacement(); break;
         }
     }
 
-    private void ApplySavedLineup(object? sender, RoutedEventArgs e) => _simulator.ApplySavedLineup();
-    private void ClearBoard(object? sender, RoutedEventArgs e) => _simulator.Clear();
     private void ToggleMode(object? sender, RoutedEventArgs e) => _simulator.ToggleMode();
 
     private async void ToggleHighlight(object? sender, RoutedEventArgs e)

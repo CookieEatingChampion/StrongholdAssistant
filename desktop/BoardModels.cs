@@ -129,12 +129,13 @@ public sealed class BoardSlot : ObservableState
     private bool _showName;
     public bool ShowName { get => _showName; internal set => Set(ref _showName, value); }
 
-    internal BoardSlot(int index, int row, int col, bool bench = false, TileData? tile = null)
+    internal BoardSlot(int index, int row, int col, bool bench = false, TileData? tile = null, int columns = 5)
     {
         Index = index;
         Row = row;
         Col = col;
         Bench = bench;
+        Label = bench ? $"备战位 {index + 1}" : $"第 {index / columns + 1} 行第 {index % columns + 1} 格";
         Deployable = tile?.Deployable ?? true;
         High = tile?.High ?? false;
         TileName = tile?.Name ?? (bench ? "备战区" : "上阵槽位");
@@ -187,7 +188,7 @@ public sealed class BoardSlot : ObservableState
     public string TileName { get; }
     public IBrush? TileColor { get; }
     public string Marker { get; }
-    public string Label => Bench ? $"备战位 {Index + 1}" : $"第 {Row + 1} 行第 {Col + 1} 格";
+    public string Label { get; }
     public string Description => Operator is { } op
         ? $"{Label} · {op.Name}{(HasEquipment ? $" · {EquipmentLabel}" : "")}\n{TraitLabel}"
         : $"{Label} · {TileName}{(HasSummon ? $"\n召唤物建议 · {Summon}" : "")}";
@@ -271,7 +272,7 @@ internal sealed record BoardDraft(BoardSlot[] Slots, BoardSlot[] Bench, int Colu
         CreateBench(), 5, "");
 
     public static BoardDraft CreateMap(MapData map) => new(
-        map.Tiles.Select((tile, index) => new BoardSlot(index, tile.Row, tile.Col, tile: tile)).ToArray(),
+        map.Tiles.Select((tile, index) => new BoardSlot(index, tile.Row, tile.Col, tile: tile, columns: map.Columns)).ToArray(),
         CreateBench(), map.Columns, map.Reference);
 
     public static BoardDraft CreateUnrestricted(MapData source)
