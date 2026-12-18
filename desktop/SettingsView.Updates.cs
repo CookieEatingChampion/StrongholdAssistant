@@ -128,9 +128,9 @@ public sealed partial class SettingsView
             }
             else
             {
-                if (_ready != release) _ready = null;
+                if (_ready != release && _ready != release.Patch) _ready = null;
                 _availableUpdate = release;
-                UpdateStatus = Ready ? $"{release.Tag} 已就绪" : $"发现 {release.Tag} · {release.Size / 1048576.0:F1} MB";
+                UpdateStatus = Ready ? $"{release.Tag} 已就绪" : $"发现 {release.Tag} · {release.Description}";
                 if (!Ready && Packaged && AutoDownload) await TransferAsync(release);
             }
         }
@@ -154,14 +154,16 @@ public sealed partial class SettingsView
         _transfer = transfer;
         Percent = 0;
         RefreshUpdateUi();
-        UpdateStatus = $"正在下载 {release.Tag}…";
+        UpdateStatus = $"正在下载 {release.Tag} · {release.Description}";
         try
         {
             var progress = new Progress<int>(n => Percent = n);
-            await Task.Run(() => DesktopUpdate.DownloadAsync(release, progress, transfer.Token));
+            IProgress<string> fallback = new Progress<string>(message => UpdateStatus = message);
+            var package = await Task.Run(() => DesktopUpdate.PrepareAsync(release, progress, transfer.Token,
+                () => fallback.Report($"增量包不可用，正在下载完整包 {release.Size / 1048576.0:F1} MB")));
             transfer.Token.ThrowIfCancellationRequested();
-            _ready = release;
-            UpdateStatus = $"{release.Tag} 已校验，可安装。请先保存当前阵容和设置。";
+            _ready = package;
+            UpdateStatus = $"{release.Tag} {(package == release.Patch ? "增量包" : "完整包")}已校验，可安装。请先保存当前阵容和设置。";
         }
         catch (OperationCanceledException)
         { UpdateStatus = transfer.IsCancellationRequested ? "下载已取消" : "下载超时，请重试"; }

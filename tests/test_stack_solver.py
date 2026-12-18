@@ -5,7 +5,7 @@ from time import monotonic
 from weishu_app.application.stack_exact import fixed, optimize
 from weishu_app.application.stack_solver import DIRECTIONS, Problem, solve
 from weishu_app.domain.models import Placement
-from weishu_app.domain.stacking import warfarin_facing
+from weishu_app.domain.stacking import RoundContext, turn_stack_upper_bound, warfarin_facing
 from weishu_app.infrastructure.game_catalog import Game
 
 
@@ -88,6 +88,38 @@ class ExactTests(unittest.TestCase):
         first = run(range(9), "right")
         self.assertGreaterEqual(first[0], 832)
         self.assertEqual(first, run([0, 8, 3, 2, 5, 4, 7, 6, 1], "down"))
+
+    def test_suzuran_investor(self):
+        def unit(name, elite=True):
+            return Placement(self.ids[name], 0, 0, elite=elite)
+        suzu, tin, shu = unit("铃兰"), unit("锡人"), unit("黍")
+        before = {(0, 1): tin, (0, 2): shu}
+        def report(board, layers=0, bench=None):
+            return turn_stack_upper_bound(self.game, board, bench, context=RoundContext(investor=layers))["totals"]
+        self.assertEqual(report(before), {})
+        board = {(0, 0): suzu, **before}
+        self.assertEqual(report(board, 100), {"投资人": 8, "炎": 16, "远见": 8})
+        self.assertEqual(report({(0, 0): suzu, (0, 2): shu}), {"炎": 16, "远见": 8})
+        reserve = [unit("山"), unit("老鲤")]
+        self.assertEqual(report(board, 99, reserve), {"投资人": 16, "炎": 32, "远见": 16})
+        self.assertEqual(report(board, 100, reserve), {"投资人": 24, "炎": 48, "远见": 24})
+        suzu.elite = False
+        self.assertEqual(report(board, 100, reserve), {"投资人": 24})
+        self.assertEqual(report({(0, 0): suzu, (0, 1): unit("截云")}), {"炎": 10})
+        self.assertEqual(report({(0, 0): suzu, (0, 1): unit("诗怀雅")}), {})
+        self.assertEqual(report(before, 100, [suzu]), {})
+
+    def test_hidden_map_suzuran_search(self):
+        names = "塞雷娅 风絮 仇白 华法琳 阿米娅 Mon3tr 余 可露希尔 铃兰 锡人 老鲤".split()
+        cells = [(1,4),(1,5),(1,6),(1,7),(2,6),(2,7),(3,7),(4,3),(-1,0),(-1,1),(-1,2)]
+        units = [Placement(self.ids[n], r, c, elite=True, slot=c if r < 0 else 0,
+                           bench=r < 0, dir={3:"left", 4:"up"}.get(i, "right"))
+                 for i, (n, (r,c)) in enumerate(zip(names, cells))]
+        self.assertEqual(turn_stack_upper_bound(self.game, dict(zip(cells, units[:8])), units[8:])["total"], 273)
+        for layers, expected in [(99, 289), (100, 313)]:
+            result = solve(self.game, "act3autochess_m09", units, context=RoundContext(investor=layers))
+            self.assertGreaterEqual(result["score"], expected)
+            self.assertIn((-1,0), [(m["fromRow"], m["fromCol"]) for m in result["moves"]])
 
     def test_power_strike(self):
         for name in ("空弦", "隐德来希", "锏", "霍尔海雅"):

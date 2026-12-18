@@ -527,7 +527,6 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
             (!OnlyPreferred || op.Preferred) && (!HideBanned || !op.Banned)).ToArray();
         var filtered = term.Length > 0 || tier > 0 || OnlyPreferred ||
                        MainFilter != MainChoices[0] || SubFilter != SubChoices[0];
-        if (filtered) _visible = _visible.OrderBy(op => op.Name, StringComparer.Ordinal).ToArray();
         VisibleOperatorGroups = filtered
             ? (_visible.Count == 0 ? [] : [new OperatorTierGroup(0, _visible.ToArray())])
             : _visible.GroupBy(op => op.Tier)
@@ -571,7 +570,7 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
         {
             if (_disposed || revision != _revision)
                 return;
-            var result = await GameBridge.EvaluateAsync(full, units, squadBuff);
+            var result = await GameBridge.EvaluateAsync(full, units, squadBuff, Conditions);
             if (!_disposed && revision == _revision)
                 UpdateResults(result);
         }

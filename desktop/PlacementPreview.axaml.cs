@@ -8,13 +8,26 @@ public sealed partial class PlacementPreview : UserControl
     private SimulatorViewModel? _simulator;
     private AlphaLayout? _plan;
     private CancellationTokenSource? _running;
-    private const string Assumptions = "模拟条件 · 普通第 5 回合 / 复奏 / 18 生命 / 5 级 / 零层 / 未指定敌人";
+    private const string Assumptions = "普通战斗模拟 · 未指定敌人，回合数不会自动选择敌方波次";
 
     public PlacementPreview() => InitializeComponent();
 
     public void Attach(SimulatorViewModel simulator)
     {
         _simulator = simulator;
+        var current = simulator.Conditions;
+        RoundNumber.Value = current.Turn;
+        Life.Value = current.Life;
+        ShopLevel.Value = current.Level;
+        Investor.Value = current.Investor;
+        OtherLayers.Value = current.Other;
+        foreach (var input in new[] { RoundNumber, Life, ShopLevel, Investor, OtherLayers })
+            input.ValueChanged += (_, _) =>
+            {
+                simulator.SetConditions(new RoundContext((int)(RoundNumber.Value ?? 5), (int)(Life.Value ?? 18),
+                    (int)(ShopLevel.Value ?? 5), (int)(Investor.Value ?? 0), (int)(OtherLayers.Value ?? 0)));
+                Reset();
+            };
         Tiles.Tag = simulator.Columns;
         simulator.RefreshTransfers();
         Transfers.ItemsSource = simulator.VisibleTransfers;
@@ -73,6 +86,7 @@ public sealed partial class PlacementPreview : UserControl
         Compare.IsEnabled = false;
         Run.Content = "生成站位";
         SearchBar.IsVisible = Mode.SelectedIndex == 1;
+        ModelBar.IsVisible = !SearchBar.IsVisible;
         Summons.IsVisible = !SearchBar.IsVisible;
         Status.Text = SearchBar.IsVisible ? "仅计算确定的叠层上限，忽略战斗表现和召唤物" : Assumptions;
         ShowBoard();
@@ -130,7 +144,7 @@ public sealed partial class PlacementPreview : UserControl
                 Status.Text = $"{proof} · {priority}{search.Target ?? "合计"} {r.Score}{upper} · {r.Method} · {r.Trials} 次复核 · {r.Elapsed:0.00} 秒";
             }
             else if (r.Method == "均衡")
-                Status.Text = $"均衡 · 叠层 {r.Score} · 模型评分 {r.Rating} · {r.Trials} 个候选 · 普通第 5 回合，未指定敌人";
+                Status.Text = $"均衡 · 叠层 {r.Score} · 模型评分 {r.Rating} · {r.Trials} 个候选 · {Assumptions}";
             ShowBoard();
         }
         catch (Exception ex) { Status.Text = ex.Message; }

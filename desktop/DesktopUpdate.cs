@@ -4,7 +4,12 @@ using System.Text.Json;
 
 namespace StrongholdAssistant.Desktop;
 
-internal sealed record DesktopRelease(Version Version, string Tag, Uri DownloadUrl, string Hash, long Size);
+internal sealed record DesktopRelease(Version Version, string Tag, Uri DownloadUrl, string Hash, long Size,
+    DesktopRelease? Patch = null)
+{
+    internal string Description => Patch is null ? $"完整包 {Size / 1048576.0:F1} MB"
+        : $"增量包 {Patch.Size / 1048576.0:F1} MB · 完整包 {Size / 1048576.0:F1} MB";
+}
 
 internal static class DesktopUpdate
 {
@@ -38,22 +43,60 @@ internal static class DesktopUpdate
         var tag = release.GetProperty("tag_name").GetString() ?? "";
         if (!tag.StartsWith('v') || !Version.TryParse(tag[1..], out var version))
             throw new InvalidOperationException("发布版本号格式不正确");
-        var archive = $"StrongholdAssistant-Desktop-win-x86_64-{tag}.zip";
+        return Select(release, version, tag, CurrentVersion);
+    }
+
+    internal static DesktopRelease Select(JsonElement release, Version version, string tag, Version installed)
+    {
+        const string prefix = "StrongholdAssistant-Desktop-win-x86_64-";
+        var archive = $"{prefix}{tag}.zip";
+        var delta = $"{prefix}v{installed.ToString(3)}-to-{tag}.zip";
+        DesktopRelease? full = null, patch = null;
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
-            if (asset.GetProperty("name").GetString() != archive)
-                continue;
-            var address = asset.GetProperty("browser_download_url").GetString();
-            var expected = $"https://github.com/CookieEatingChampion/StrongholdAssistant/releases/download/{tag}/{archive}";
-            if (address != expected) throw new InvalidDataException("发布附件地址异常");
-            var size = asset.GetProperty("size").GetInt64();
-            var digest = asset.TryGetProperty("digest", out var field) ? field.GetString() : null;
-            if (size <= 0 || size > 1024L * 1024 * 1024 || digest is not { Length: 71 } ||
+            var name = asset.GetProperty("name").GetString();
+            if (name != archive && name != delta) continue;
+            var expected = $"https://github.com/CookieEatingChampion/StrongholdAssistant/releases/download/{tag}/{name}";
+            if (!asset.TryGetProperty("browser_download_url", out var address) || address.GetString() != expected ||
+                !asset.TryGetProperty("size", out var length) || !length.TryGetInt64(out long size) ||
+                size <= 0 || size > 1024L * 1024 * 1024 ||
+                !asset.TryGetProperty("digest", out var field) || field.GetString() is not { Length: 71 } digest ||
                 !digest.StartsWith("sha256:", StringComparison.Ordinal) || !digest[7..].All(Uri.IsHexDigit))
-                throw new InvalidDataException("发布附件缺少有效大小或 SHA-256");
-            return new DesktopRelease(version, tag, new Uri(expected), digest[7..].ToUpperInvariant(), size);
+            {
+                if (name == delta) continue;
+                throw new InvalidDataException("完整包地址、大小或 SHA-256 无效");
+            }
+            var package = new DesktopRelease(version, tag, new Uri(expected), digest[7..].ToUpperInvariant(), size);
+            if (name == archive) full = package;
+            else patch = package;
         }
-        throw new InvalidOperationException($"{tag} 尚无 Windows 桌面版下载包，请稍后重试");
+        if (full == null) throw new InvalidOperationException($"{tag} 尚无 Windows 桌面版下载包，请稍后重试");
+        return patch != null && patch.Size < full.Size ? full with { Patch = patch } : full;
+    }
+
+    internal static async Task<DesktopRelease> PrepareAsync(DesktopRelease release, IProgress<int> progress,
+        CancellationToken token, Action fallback)
+    {
+        if (release.Patch is { } patch)
+        {
+            try
+            {
+                await DownloadAsync(patch, progress, token);
+                using var file = DesktopInstaller.Verified(Path.Combine(DesktopInstaller.Folder, patch.Hash + ".zip"), patch.Hash);
+                using var zip = new System.IO.Compression.ZipArchive(file);
+                DesktopInstaller.CheckDelta(zip, DesktopInstaller.Root, patch.Version, token);
+                return patch;
+            }
+            catch (Exception error) when (!token.IsCancellationRequested && error is
+                IOException or InvalidDataException or UnauthorizedAccessException or HttpRequestException or
+                JsonException or OperationCanceledException)
+            {
+                fallback();
+                progress.Report(0);
+            }
+        }
+        await DownloadAsync(release, progress, token);
+        return release;
     }
 
     internal static async Task DownloadAsync(DesktopRelease release, IProgress<int> progress, CancellationToken token,

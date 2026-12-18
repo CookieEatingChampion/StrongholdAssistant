@@ -7,7 +7,7 @@ from weishu_app.application.scene_analysis import Scene, VisibleBond
 from weishu_app.application.tactics import recommend_turn
 from weishu_app.application.transfer_planner import arrange, check_inventory
 from weishu_app.domain.models import Placement
-from weishu_app.domain.stacking import turn_stack_upper_bound
+from weishu_app.domain.stacking import RoundContext, turn_stack_upper_bound
 from weishu_app.infrastructure.game_catalog import Game
 from weishu_app.infrastructure.alpha_ark import (
     build_catalog, placement_moves, query, resolve_piece, select_lineup, summon_markers, suggest,
@@ -32,6 +32,17 @@ class Tactics(unittest.TestCase):
         result = suggest(self.game, "act3autochess_m11", units, summons=True)
         self.assertEqual(result["summons"][0]["name"], "樱桃三号")
         service.assert_called_once()
+
+    def test_alpha_round_context(self):
+        units = [Placement(self.ids[n], 1, 3+i) for i, n in enumerate(["锡人", "山", "老鲤"])]
+        ctx = RoundContext(12, 3, 6, 100, 320)
+        def export(team):
+            return suggest(self.game, "act3autochess_m11", team, export_state=True, context=ctx)
+        state = export(units)
+        self.assertEqual([state[k] for k in ("round","lp","lvl","actLayers")], [12,3,6,420])
+        self.assertEqual(state["bonds"]["investShip"], [3,1,100])
+        self.assertEqual(export(units[:1])["actLayers"], 320)
+        self.assertNotIn("band", state)
 
     def test_support_and_highest(self):
         core = ["泡泡", "莎草", "卡涅利安"]

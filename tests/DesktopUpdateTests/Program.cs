@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text.Json;
 using StrongholdAssistant.Desktop;
 var root = Path.Combine(Path.GetTempPath(), "StrongholdTest-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
@@ -49,6 +50,70 @@ try
     if (!File.ReadAllBytes(nameOnDisk).SequenceEqual(bytes)) throw new Exception("resume");
     File.Delete(nameOnDisk);
     Console.WriteLine("PASS HTTP range resume");
+    const string prefix = "StrongholdAssistant-Desktop-win-x86_64-";
+    var target = new Version(1, 0, 1);
+    var from = DesktopUpdate.CurrentVersion.ToString(3);
+    var unchanged = Path.Combine(live, "same");
+    File.WriteAllBytes(unchanged, bytes);
+    var retired = Path.Combine(live, "obsolete");
+    File.WriteAllBytes(retired, bytes);
+    using var patch = new MemoryStream();
+    using (var z = new ZipArchive(patch, ZipArchiveMode.Create, true))
+    using (var output = z.CreateEntry("delta.json").Open())
+        JsonSerializer.Serialize(output, new { Base = "v" + from, Target = "v1.0.1",
+            Keep = new { same = hash }, Removed = new { obsolete = hash, app = hash } });
+    patch.Position = 0;
+    using (var zip = new ZipArchive(patch, ZipArchiveMode.Read, true))
+    {
+        var info = DesktopInstaller.CheckDelta(zip, live, target, default);
+        File.WriteAllText(unchanged, "changed");
+        try { DesktopInstaller.CheckDelta(zip, live, target, default); throw new Exception("bad base accepted"); }
+        catch (InvalidDataException) {}
+        try { DesktopInstaller.Replace(stage,live,backup, () => throw new IOException("fail"),info.Removed); }
+        catch (IOException e) when (e.Message == "fail") {}
+        if (!File.Exists(retired)) throw new Exception("failed to restore retired file");
+        DesktopInstaller.Replace(stage,live,backup, () => {}, info.Removed);
+        if (File.Exists(retired) || File.ReadAllText(old) != "new") throw new Exception("unsafe retirement");
+    }
+    object Asset(string name, long size, string sha) => new { name, size, digest = "sha256:" + sha,
+        browser_download_url = "https://github.com/CookieEatingChampion/StrongholdAssistant/releases/download/v1.0.1/" + name };
+    var patchBytes = patch.ToArray();
+    var patchHash = Convert.ToHexString(SHA256.HashData(patchBytes));
+    var metadata = JsonSerializer.SerializeToElement(new { assets = new[] {
+        Asset(prefix+"v1.0.1.zip", 10000, hash),
+        Asset(prefix+"v"+from+"-to-v1.0.1.zip", patchBytes.Length, patchHash) } });
+    var selected = DesktopUpdate.Select(metadata, target, "v1.0.1", DesktopUpdate.CurrentVersion);
+    if (selected.Patch?.Hash != patchHash || DesktopUpdate.Select(metadata, target, "v1.0.1", new Version(0,9,0)).Patch != null)
+        throw new Exception("wrong patch selection");
+    var patchPath = Path.Combine(DesktopInstaller.Folder, patchHash + ".zip");
+    File.WriteAllBytes(patchPath, patchBytes);
+    File.WriteAllBytes(nameOnDisk, bytes);
+    bool fallback = false;
+    var ready = await DesktopUpdate.PrepareAsync(selected,new Progress<int>(),default,() => fallback = true);
+    if (!fallback || ready.Hash != hash) throw new Exception("missing file fallback");
+    File.Delete(patchPath);
+    File.Delete(nameOnDisk);
+    Console.WriteLine("PASS delta selection, base check, fallback, retirement and rollback");
+    if (args is ["--delta", var previous, var changes, var full])
+    {
+        var install = Path.Combine(root, "upgrade");
+        ZipFile.ExtractToDirectory(previous, install);
+        var appDir = Path.Combine(install, "StrongholdAssistant");
+        var deltaStage = Path.Combine(root,"patch");
+        using var file = File.OpenRead(changes);
+        var remove = DesktopInstaller.Extract(file,deltaStage,target,appDir);
+        DesktopInstaller.Replace(deltaStage,appDir,Path.Combine(root,"restore"),() => {},remove);
+        using var expected = ZipFile.OpenRead(full);
+        foreach (var entry in expected.Entries.Where(e => e.Name != ""))
+        {
+            using var stream = entry.Open();
+            using var actual = File.OpenRead(Path.Combine(install,entry.FullName));
+            if (!SHA256.HashData(stream).SequenceEqual(SHA256.HashData(actual))) throw new Exception(entry.FullName);
+        }
+        if (Directory.GetFiles(appDir,"*",SearchOption.AllDirectories).Length != expected.Entries.Count(e => e.Name != ""))
+            throw new Exception("stale files");
+        Console.WriteLine("PASS upgraded directory matches full archive");
+    }
     if (args.Contains("--release"))
     {
         var release = await DesktopUpdate.CheckAsync() ?? throw new Exception("no release");

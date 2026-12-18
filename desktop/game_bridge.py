@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
 from weishu_app.domain.ban_rules import NON_BANNABLE_SUB, analyze
 from weishu_app.domain.models import Placement
-from weishu_app.domain.stacking import turn_stack_upper_bound
+from weishu_app.domain.stacking import RoundContext, turn_stack_upper_bound
 from weishu_app.infrastructure.game_catalog import Game
 from weishu_app.infrastructure.preferences import load_preferred_ids, preferences_path, save_preferred_ids
 
@@ -65,6 +65,7 @@ def describe(detail: dict) -> str:
 
 
 def evaluate(game: Game, request: dict) -> dict:
+    context = RoundContext(**request.get("context", {}))
     board, bench = {}, []
     for data in request["units"]:
         p = Placement(charId=data["charId"], row=data["row"], col=data["col"],
@@ -86,15 +87,13 @@ def evaluate(game: Game, request: dict) -> dict:
                 return solve(game, request["stage"], [*board.values(), *bench],
                              9 if request.get("personnel") else 8, request.get("transfers"),
                              squad_buff, request.get("target"), request.get("seconds", 3),
-                             request.get("locked", False), request.get("pin"), request.get("priority"))
-            if "turn" in request:
-                raise ValueError("选人规则已更新，请重启助手后重新生成")
+                             request.get("locked", False), request.get("pin"), request.get("priority"), context)
             return suggest(game, request["stage"], [*board.values(), *bench],
                            request.get("personnel", False), request.get("summons", False),
-                           request.get("transfers"), squad_buff, balanced=request.get("mode") == "balanced")
+                           request.get("transfers"), squad_buff, balanced=request.get("mode") == "balanced", context=context)
         except (ValueError, OSError) as error:
             return {"moves": [], "error": str(error)}
-    stack = turn_stack_upper_bound(game, board, bench, squad_buff) if request["full"] else {}
+    stack = turn_stack_upper_bound(game, board, bench, squad_buff, context) if request["full"] else {}
     by_bond = {}
     for detail in stack.get("details", []):
         by_bond.setdefault(detail["bond"], []).append(describe(detail))

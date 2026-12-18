@@ -31,6 +31,17 @@ public sealed class TransferOption(EquipmentCard orb, EquipmentCard item, string
 
 public sealed partial class SimulatorViewModel
 {
+    internal RoundContext Conditions { get; private set; } = new();
+
+    internal void SetConditions(RoundContext next)
+    {
+        var previous = Conditions;
+        if (next == previous) return;
+        Conditions = next;
+        if (next.Level != previous.Level || next.Investor != previous.Investor)
+            _ = UpdateBondsAsync(++_revision);
+    }
+
     private readonly Dictionary<string, TransferOption[]> _transferOptions = new();
     public TransferOption[] TransferOptions
     {
@@ -155,6 +166,7 @@ public sealed partial class SimulatorViewModel
     internal async Task<AlphaLayout> GeneratePlacementAsync(bool personnel, bool summons, SearchOptions search, CancellationToken cancel)
     {
         var stage = Board.Id;
+        var context = Conditions;
         var revision = _revision;
         var map = Catalog?.Maps.FirstOrDefault(m => m.Id == stage)
             ?? throw new InvalidOperationException("请先选择具体地图。");
@@ -168,7 +180,7 @@ public sealed partial class SimulatorViewModel
         var squadBuff = _jianleiTarget is { } buff ? new SquadBuffData(buff.Row, buff.Col, JianleiRounds) : null;
         var result = await GameBridge.RunAsync<AlphaResponse>(new
             {
-                action = "alphaPlacement", stage, units, personnel, summons, transfers, squadBuff,
+                action = "alphaPlacement", context, stage, units, personnel, summons, transfers, squadBuff,
                 search.Mode, search.Seconds, search.Target, search.Locked, search.Priority,
                 pin = search.Pin is { } pinned ? new { pinned.Row, pinned.Col } : null
             }, search.Seconds * 5 + 22, cancel);
@@ -186,7 +198,7 @@ public sealed partial class SimulatorViewModel
         var proposed = preview.Slots.Concat(preview.Bench).Select(s => s.ToPlacement()).OfType<PlacementData>().ToArray();
         var targetBuff = preview.Slots.FirstOrDefault(s => s.JianleiBuffed);
         var evaluation = await GameBridge.EvaluateAsync(true, proposed, targetBuff == null ? null :
-            new SquadBuffData(targetBuff.Row, targetBuff.Col, targetBuff.JianleiBonus));
+            new SquadBuffData(targetBuff.Row, targetBuff.Col, targetBuff.JianleiBonus), context);
         if (_revision != revision || _disposed)
             throw new InvalidOperationException("局面已变化，请重新生成。");
         if (search.Mode == "stack" && (result.Score != (search.Target == null ?

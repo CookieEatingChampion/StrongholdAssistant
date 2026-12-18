@@ -5,7 +5,7 @@ from time import monotonic
 
 from ortools.sat.python import cp_model
 
-from ..domain.stacking import DELTAS, TOP_LAYER, _modifiers, event_amount, stack_events
+from ..domain.stacking import DELTAS, TOP_LAYER, _modifiers, event_amount, stack_events, suzuran_events
 
 
 def assignments(problem, state):
@@ -47,6 +47,20 @@ def configurations(problem):
     for candidate in sorted(alternatives, key=problem.score, reverse=True):
         seen.add(signature(candidate))
         yield candidate
+    if not problem.locked and any(op.name == "铃兰" for op in problem.ops):
+        # 精修单次换人后的位置。换下上限加成干员可能让出更高的乘区。
+        reserve = sorted(set(range(len(problem.units))) - {m[0] for m in first})
+        swaps = []
+        for uid in reserve:
+            for j, (old, r, c, d, item) in enumerate(first):
+                if old == problem.pin or (r, c) not in problem.allowed[uid]:
+                    continue
+                changed = list(first)
+                changed[j] = (uid, r, c, d, item if item in problem.items[uid] else None)
+                swaps.append(tuple(sorted(changed)))
+        for candidate in sorted(swaps, key=problem.score, reverse=True):
+            seen.add(signature(candidate))
+            yield candidate
     for ids in problem.groups():
         seed = problem.seed(ids)
         if seed:
@@ -108,13 +122,24 @@ def fixed(problem, state, deadline):
         return primary, secondary
 
     # 无棋盘归属的助力、备战区事件与位置无关。
-    events, _ = stack_events(game, board, bench)
+    events, activated = stack_events(game, board, bench, context=problem.context)
     terms = [rewards(e for e in events if e["owner"] not in board)]
     scale = terms[0][1] + 1
     for k, (uid, *_) in enumerate(state):
         front, back, same_row = problem.deps[uid]
         same_row |= names[k] == "塞雷娅" and "罗比菈塔" in names
         others = [j for j in range(n) if j != k]
+        if names[k] == "铃兰":
+            # 第一、二格独立计分，第二格不要求第一格有人。
+            for j in others:
+                a, b = rewards(suzuran_events(game, None, pieces[j], activated, problem.context))
+                if not a and not b:
+                    continue
+                for step in range(1, 3 if pieces[k].elite else 2):
+                    hit = equals(positions[k] + step * directions[k], positions[j])
+                    terms.append((a * hit, b * hit))
+                    scale += b
+            continue
         eligible = problem.ops[uid].power_strike(pieces[k].elite)
         links = [j for j in others if names[j] in ("凛御银灰", "Mon3tr", "阿米娅")
                  or names[j] == "华法琳" and eligible]
@@ -142,7 +167,7 @@ def fixed(problem, state, deadline):
             pieces[k].dir = "up" if vertical else "right"
             active = {cells[j] for j, yes in zip(links, flags) if yes}
             grants = {cells[j]: cells[k] for j in links if names[j] == "华法琳" and cells[j] in active}
-            events, _ = stack_events(game, synthetic, bench, grants=grants)
+            events, _ = stack_events(game, synthetic, bench, grants=grants, context=problem.context)
             local_buff = (cells[k], buff[1]) if buff and buff[0] == list(board)[k] else None
             mods = _modifiers(game, cells[k], synthetic, local_buff, links=active)
             pieces[k].dir = old_direction

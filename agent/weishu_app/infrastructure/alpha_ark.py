@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .paths import DATA, INSTALL_DIR
 from ..domain.models import BENCH_SIZE
-from ..domain.stacking import warfarin_facing
+from ..domain.stacking import RoundContext, warfarin_facing
 from ..application.transfer_planner import arrange, check_inventory
 
 DIRECTIONS = {"LEFT", "RIGHT", "UP", "DOWN"}
@@ -176,7 +176,7 @@ def summon_markers(plan, records, tables, tokens, tiles):
 
 
 def suggest(game, stage, units, personnel=False, summons=False, transfers=None, squad_buff=None,
-            *, balanced=False, export_state=False):
+            *, balanced=False, export_state=False, context=RoundContext()):
     field = game.fields.get((stage, 1))
     if not field or not units:
         raise ValueError("请先选择普通地图，并在场上或备战席放置干员")
@@ -222,7 +222,7 @@ def suggest(game, stage, units, personnel=False, summons=False, transfers=None, 
         layout = {(p.row, p.col): p for p in placed}
         buff = next(((cell, squad_buff[1]) for cell, (i, _, _) in zip(layout, candidate)
                      if i == buff_uid), None)
-        return arrange(game, layout, bench, inventory, buff, width=4 if sum(inventory.values()) <= 5 else 2)
+        return arrange(game, layout, bench, inventory, buff, width=4 if sum(inventory.values()) <= 5 else 2, context=context)
 
     sources, pieces, board = {}, [], {}
     bench = [p for uid, p in roster.items() if uid not in positions]
@@ -247,14 +247,22 @@ def suggest(game, stage, units, personnel=False, summons=False, transfers=None, 
     counts = game.bond_counts(board, bench)
     bonds = {b.bid: [counts[b.name], int(counts[b.name] >= b.need), 0]
              for b in game.bonds if b.name in counts}
+    layers = {}
+    active_layers = context.other
+    if context.investor:
+        investor = bond_ids["投资人"]
+        entry = bonds.setdefault(investor, [0, 0, 0])
+        entry[2] = layers[investor] = context.investor
+        if entry[1]:
+            active_layers += context.investor
     routes = []
     for key in terrain["groundPaths"]:
         start, end = [list(map(int, v.split(","))) for v in key.split("->")]
         if end == [9, 2] and start in ([9, 10], [12, 10]):
             routes.append(dict(m="WALK", s=start, e=end, c=[]))
-    state = dict(stage=stage, round=5, boss=False, hidden=False, bossId=None,
-                 lp=18, lvl=5, cap=cap, band="band_bonus", actLayers=0,
-                 layers={}, bonds=bonds, pieces=pieces, deployMap=list(tiles.items()),
+    state = dict(stage=stage, round=context.turn, boss=False, hidden=False, bossId=None,
+                 lp=context.life, lvl=context.level, cap=cap, actLayers=active_layers,
+                 layers=layers, bonds=bonds, pieces=pieces, deployMap=list(tiles.items()),
                  wave=dict(id=None, enemies={}, routes=routes))
     if export_state:
         return state
@@ -310,7 +318,7 @@ def suggest(game, stage, units, personnel=False, summons=False, transfers=None, 
         top = [eligible[0], *sorted(eligible[1:], key=lambda row: -row[1])[:3]]
         ratings = []
         for _, _, _, _, proposed in top:
-            snapshot = suggest(game, stage, [*proposed.values(), *bench], personnel, export_state=True)
+            snapshot = suggest(game, stage, [*proposed.values(), *bench], personnel, export_state=True, context=context)
             ratings.append(query(snapshot, rating=True))
         def scale(value, values):
             return (value-min(values)) / (max(values)-min(values) or 1)

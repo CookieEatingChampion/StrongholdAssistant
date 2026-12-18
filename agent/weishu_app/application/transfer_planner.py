@@ -1,7 +1,7 @@
 """转职库存按完整组合计数。已有装备锁定，候选方案不改动输入副本。"""
 from dataclasses import replace
 
-from ..domain.stacking import turn_stack_upper_bound
+from ..domain.stacking import RoundContext, turn_stack_upper_bound
 
 ORB = "变形同构体"
 
@@ -16,14 +16,14 @@ def check_inventory(game, inventory):
     return {name: count for name, count in inventory.items() if count}
 
 
-def arrange(game, lineup, bench, inventory, buff=None, width=4):
+def arrange(game, lineup, bench, inventory, buff=None, width=4, context=RoundContext()):
     """以叠层上限、激活数、节省组合为序，保留多个分配分支以支持两组同时开盟约。"""
     cells = list(lineup)
     default = tuple(lineup.values())
 
     def score(pieces):
         board = dict(zip(cells, pieces))
-        stack = turn_stack_upper_bound(game, board, bench, buff)
+        stack = turn_stack_upper_bound(game, board, bench, buff, context)
         return stack["total"], len(stack["active"]), -sum(a is not b for a, b in zip(default, pieces))
 
     initial = (None,) * len(cells)

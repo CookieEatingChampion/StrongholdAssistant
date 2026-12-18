@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 
 from .models import GameData, Placement
 
@@ -16,7 +17,7 @@ NAMED_AMOUNT = re.compile(r"((?:【[^】]+】\s*)+)(?:盟约)?层数\s*\+\s*(\d+
 DELTAS = {"right": (0, 1), "down": (1, 0), "left": (0, -1), "up": (-1, 0)}
 UNRESOLVED = ("售出价格",)
 DYNAMIC_COUNTS = ("每获得过", "每进行过", "每消耗")
-SPECIAL = {"华法琳", "阿米娅", "薇薇安娜", "凛御银灰", "Mon3tr", "塞雷娅"}
+SPECIAL = {"铃兰", "华法琳", "阿米娅", "薇薇安娜", "凛御银灰", "Mon3tr", "塞雷娅"}
 ACTIVATION_ONLY = {"独行", "协防", "协防干员", "调和"}
 TOP_LAYER = "当前最高层数"
 
@@ -226,7 +227,47 @@ def warfarin_facing(game, board):
     return changes
 
 
-def stack_events(game, placements, bench=None, *, grants=None):
+@dataclass(frozen=True)
+class RoundContext:
+    turn: int = 5
+    life: int = 18
+    level: int = 5
+    investor: int = 0
+    other: int = 0
+
+    def __post_init__(self):
+        for value, low, high in ((self.turn, 1, 15), (self.life, 1, 999), (self.level, 1, 6),
+                                 (self.investor, 0, 99999), (self.other, 0, 99999)):
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError("回合、生命、商店等级或层数超出范围")
+
+
+def suzuran_events(game, owner, target, activated, context):
+    """仅复触目标的获得时段落。普通购买、刷新、装备奖励不计入叠层。"""
+    op = game.operators[target.charId]
+    text = op.trait_elite if target.elite else op.trait_base
+    if "「获得时」" not in text:
+        return
+    times = (3 if context.investor >= 100 else 2) if "投资人" in activated else 1
+    body = PHASE_MARKER.split(text.split("「获得时」", 1)[1], maxsplit=1)[0]
+    specs = [(["炎"], context.level * (2 if target.elite else 1), 0)] if op.name == "截云" else _layer_specs(body)
+    for named, per, _ in specs:
+        bonds = named or (game.effective_bonds(target) if "自身所属盟约" in body else [])
+        source = "铃兰→" + op.name + ("（精锐）" if target.elite else "")
+        amount = per * times
+        if op.name == "角峰":
+            # 缺少此前的触发历史，按初始值逐次升级。
+            amount = sum(min(8, per + i) for i in range(times))
+            source += "（按初始值递增）"
+        else:
+            source += f"（{per} × {times}）"
+        for bond in dict.fromkeys(bonds):
+            if bond not in ACTIVATION_ONLY and ("已激活" not in body or bond in activated):
+                yield dict(owner=owner, source=source, bond=bond, base=amount, per=per,
+                           cap=False, phase="下回合准备开始·获得时")
+
+
+def stack_events(game, placements, bench=None, *, grants=None, context=RoundContext()):
     """可重复触发事件假设达到上限；盟约激活状态取本回合场面的静态值。"""
     board = dict(placements)
     bench = bench or []
@@ -297,6 +338,12 @@ def stack_events(game, placements, bench=None, *, grants=None):
                                        "bond": bond, "base": cap,
                                        "per": per,
                                        "cap": True, "phase": "战斗中"})
+        elif op.name == "铃兰":
+            dr, dc = DELTAS[placement.dir]
+            for step in range(1, 3 if placement.elite else 2):
+                target = board.get((coord[0] + step * dr, coord[1] + step * dc))
+                if target and target.charId in game.operators:
+                    events.extend(suzuran_events(game, coord, target, activated, context))
         elif op.name == "塞雷娅":
             front = board.get(_relative(placement, "front", coord))
             if front:
@@ -322,9 +369,10 @@ def event_amount(event, modifiers):
 
 def turn_stack_upper_bound(game: GameData, placements: dict,
                            bench: list[Placement] | None = None,
-                           squad_buff: tuple[tuple[int, int], int] | None = None) -> dict:
+                           squad_buff: tuple[tuple[int, int], int] | None = None,
+                           context=RoundContext()) -> dict:
     board = placements
-    events, activated = stack_events(game, board, bench)
+    events, activated = stack_events(game, board, bench, context=context)
     totals: dict[str, int] = defaultdict(int)
     pending: list[str] = []
     details: list[dict] = []

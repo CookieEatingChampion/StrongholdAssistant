@@ -1,12 +1,12 @@
 """纯叠层搜索。状态用原始副本编号、行、列、方向、追加的转职道具表示。"""
 from collections import Counter
 from dataclasses import replace
-from itertools import combinations
+from itertools import combinations, islice
 from random import Random
 from time import monotonic
 
 from ..domain.models import BENCH_SIZE
-from ..domain.stacking import DELTAS, turn_stack_upper_bound, warfarin_facing
+from ..domain.stacking import DELTAS, RoundContext, suzuran_events, turn_stack_upper_bound, warfarin_facing
 from .transfer_planner import ORB, check_inventory
 
 DIRECTIONS = tuple(DELTAS)
@@ -14,11 +14,11 @@ DIRECTIONS = tuple(DELTAS)
 
 def dependencies(op, elite):
     text = op.trait_elite if elite else op.trait_base
-    return ("身前一格" in text, "身后一格" in text, "同一行" in text)
+    return ("身前一格" in text or op.name == "铃兰", "身后一格" in text, "同一行" in text)
 
 
 class Problem:
-    def __init__(self, game, stage, units, cap, inventory, buff, target, locked, pin, priority=None):
+    def __init__(self, game, stage, units, cap, inventory, buff, target, locked, pin, priority=None, context=RoundContext()):
         field = game.fields.get((stage, 1))
         if not field or not units:
             raise ValueError("请在具体地图或备战席放置干员")
@@ -31,6 +31,7 @@ class Problem:
         if priority not in (None, "投资人", "远见", "奇迹"):
             raise ValueError("未知优先盟约")
         self.priority = priority
+        self.context = context
         self.stock = dict(sorted(check_inventory(game, inventory).items()))
         self.cap, self.locked, self.pin = cap, locked, pin
         self.old = {i for i, p in enumerate(units) if not p.bench}
@@ -72,7 +73,7 @@ class Problem:
                     return invalid
                 corrected = tuple((i,r,c,changes.get((r,c),d),item) for i,r,c,d,item in state)
                 return self.score(corrected)
-            report = turn_stack_upper_bound(self.game, board, bench, buff)
+            report = turn_stack_upper_bound(self.game, board, bench, buff, self.context)
             total = report["total"]
             target = report["totals"].get(self.target, 0) if self.target else total
             objective = (report["totals"].get(self.priority, 0), target) if self.priority else target
@@ -108,6 +109,46 @@ class Problem:
             state.append((i, r, c, "right", None))
             free.remove((r, c))
         return tuple(sorted(state))
+
+    def seed_suzuran(self):
+        # 普通单步换人无法同时换上铃兰和她的目标。直接尝试同一直线的组合。
+        if not any(op.name == "铃兰" for op in self.ops):
+            return
+        for ids in islice(self.groups(), 256):
+            seed = self.seed(ids)
+            if not seed:
+                continue
+            board, bench, _ = self.unpack(seed)
+            counts = self.game.bond_counts(board, bench)
+            active = {b.name for b in self.game.bonds if counts.get(b.name, 0) >= b.need}
+            targets = []
+            for j in ids:
+                gains = list(suzuran_events(self.game, None, self.units[j], active, self.context))
+                if gains:
+                    totals = Counter()
+                    for event in gains:
+                        totals[event["bond"]] += event["base"]
+                    targets.append((totals[self.priority], totals[self.target], sum(totals.values()), j))
+            if not targets:
+                continue
+            targets.sort(reverse=True)
+            for i in ids:
+                if self.ops[i].name != "铃兰":
+                    continue
+                line = [i] + [t[-1] for t in targets[:2 if self.units[i].elite else 1]]
+                for d, (dr, dc) in DELTAS.items():
+                    for r, c in self.allowed[i]:
+                        placed = {u: (r + k*dr, c + k*dc) for k, u in enumerate(line)}
+                        if any(pos not in self.allowed[u] for u, pos in placed.items()):
+                            continue
+                        for u in sorted(set(ids) - set(line), key=lambda u: (len(self.allowed[u]), u)):
+                            pos = next((p for p in self.allowed[u] if p not in placed.values()), None)
+                            if pos is None:
+                                break
+                            placed[u] = pos
+                        if len(placed) == len(ids):
+                            self.score(tuple((u, *placed[u], d if u == i else "right", None) for u in ids))
+                            break
 
     def variants(self, state, rng):
         used = Counter(s[-1] for s in state)
@@ -191,7 +232,7 @@ class Problem:
 
 
 def solve(game, stage, units, cap=8, inventory=None, buff=None, target=None,
-          seconds=3, locked=False, pin=None, priority=None):
+          seconds=3, locked=False, pin=None, priority=None, context=RoundContext()):
     start = monotonic()
     if seconds not in (1, 3, 10, 60) or cap not in (8, 9):
         raise ValueError("无效搜索预算或人数上限")
@@ -208,11 +249,12 @@ def solve(game, stage, units, cap=8, inventory=None, buff=None, target=None,
                        (p.row, p.col) == (pin["row"], pin["col"])), None)
         if pinned is None:
             raise ValueError("锁定的干员不在场上")
-    problem = Problem(game, stage, units, cap, inventory or {}, buff, target, locked, pinned, priority)
+    problem = Problem(game, stage, units, cap, inventory or {}, buff, target, locked, pinned, priority, context)
     seed = next((s for ids in problem.groups() if (s := problem.seed(ids))), ())
     if not seed:
         raise ValueError("人数、锁定条件或部署位置冲突，请检查阵容")
     problem.score(seed)
+    problem.seed_suzuran()
     if not problem.best:
         for candidate in problem.variants(seed, Random(42)):
             problem.score(candidate)

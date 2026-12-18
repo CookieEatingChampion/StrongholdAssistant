@@ -5,7 +5,15 @@
   <Grid Margin="16,12,16,16" ColumnDefinitions="188,*,300" ColumnSpacing="12" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="12">
     <StackPanel Grid.ColumnSpan="3" Spacing="8" Name="ControlsBar">
     <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
-      <TextBlock Name="MapTitle" VerticalAlignment="Center" FontWeight="Bold" FontSize="18"/>
+      <WrapPanel>
+        <TextBlock Name="MapTitle" VerticalAlignment="Center" FontWeight="Bold" FontSize="18" Margin="0,0,18,0"/>
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <TextBlock Text="投资人层数" VerticalAlignment="Center" ToolTip.Tip="填已有层数。盟约未激活时铃兰触发一次，激活后触发两次，达到 100 层触发三次。"/>
+          <NumericUpDown Name="Investor" Minimum="0" Maximum="99999" Width="110" FormatString="0" Value="0" AutomationProperties.Name="投资人层数"/>
+          <TextBlock Text="商店等级" VerticalAlignment="Center" Margin="10,0,0,0" ToolTip.Tip="影响 AlphaArk 评分和铃兰复触截云的层数"/>
+          <NumericUpDown Name="ShopLevel" Minimum="1" Maximum="6" Width="82" FormatString="0" Value="5" AutomationProperties.Name="商店等级"/>
+        </StackPanel>
+      </WrapPanel>
       <CheckBox Grid.Column="1" Name="Personnel" Content="人事部档案" ToolTip.Tip="上场上限从 8 人提升至 9 人"/>
       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="14">
         <CheckBox Name="Summons" Content="考虑召唤物" ToolTip.Tip="在模型候选布局中优先容纳可部署召唤物，不占干员名额"/>
@@ -13,6 +21,15 @@
       </StackPanel>
       <Button Grid.Column="3" Name="Run" Content="生成站位" Click="Generate"/>
     </Grid>
+    <WrapPanel Name="ModelBar">
+      <TextBlock Text="普通回合" VerticalAlignment="Center" Margin="0,0,6,0"/>
+      <NumericUpDown Name="RoundNumber" Minimum="1" Maximum="15" Value="5" Width="88" FormatString="0" AutomationProperties.Name="普通回合"/>
+      <TextBlock Text="当前生命" VerticalAlignment="Center" Margin="18,0,6,0"/>
+      <NumericUpDown Name="Life" Minimum="1" Maximum="999" Value="18" Width="92" FormatString="0" AutomationProperties.Name="当前生命"/>
+      <TextBlock Text="其他已激活盟约总层数" VerticalAlignment="Center" Margin="18,0,6,0"/>
+      <NumericUpDown Name="OtherLayers" Minimum="0" Maximum="99999" Value="0" Width="110" FormatString="0" AutomationProperties.Name="其他已激活盟约总层数"/>
+      <TextBlock Text="不含投资人，激活后自动计入" VerticalAlignment="Center" Margin="10,0,0,0" Opacity=".7" FontSize="12"/>
+    </WrapPanel>
     <WrapPanel Name="SearchBar" IsVisible="False">
       <ComboBox Name="Priority" Width="146" Margin="0,0,10,0" ToolTip.Tip="先最大化所选盟约层数，同分时再优化右侧目标"/>
       <ComboBox Name="TargetBond" Width="145" Margin="0,0,10,0"/>

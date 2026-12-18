@@ -33,6 +33,8 @@ OperatorCard Card(string name) => sim.VisibleOperators.Single(o => o.Name == nam
 sim.MainFilter = "莱塔尼亚";
 if (sim.VisibleOperatorGroups.Count != 1 || sim.VisibleOperatorGroups[0].HasTier ||
     sim.VisibleOperators.Select(o => o.Tier).Distinct().Count() < 2) throw new Exception("筛选结果仍分阶");
+if (!sim.VisibleOperators.Select(o => o.Tier).SequenceEqual(sim.VisibleOperators.Select(o => o.Tier).Order()))
+    throw new Exception("筛选后未按阶数升序");
 sim.MainFilter = sim.MainChoices[0];
 var demo = sim.Slots.Single(s => s.Row == 2 && s.Col == 3);
 sim.Place(Card("空弦"), demo);
@@ -68,6 +70,15 @@ win.Show();
 T Get<T>(string name) where T : Control => preview.FindControl<T>(name)!;
 void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 string Display() => State(Get<ItemsControl>("Tiles").ItemsSource!.Cast<BoardSlot>());
+Get<NumericUpDown>("RoundNumber").Value = 11;
+Get<NumericUpDown>("Life").Value = 7;
+Get<NumericUpDown>("Investor").Value = 100;
+Get<NumericUpDown>("ShopLevel").Value = 6;
+if (sim.Conditions != new RoundContext(11,7,6,100,0)) throw new Exception("模拟条件未同步");
+Get<NumericUpDown>("RoundNumber").Value = 5;
+Get<NumericUpDown>("Life").Value = 18;
+Get<NumericUpDown>("Investor").Value = 0;
+Get<NumericUpDown>("ShopLevel").Value = 5;
 Get<CheckBox>("Summons").IsChecked = true;
 IEnumerable<BoardSlot> Cells(string key) => Get<ItemsControl>(key).ItemsSource!.Cast<BoardSlot>();
 void Generate(int count)
@@ -272,4 +283,38 @@ if (Inventory() != full || !sim.IsPlacingMapTemplate) throw new Exception("容�
 sim.CancelMapTemplatePlacement();
 Until(() => !sim.ShowUpdating);
 Console.WriteLine("模板保存、备战席预留和容量校验通过。");
+sim.Clear();
+sim.Board = sim.Boards.Single(b => b.Id == "act3autochess_m09");
+var names = "塞雷娅 风絮 仇白 华法琳 阿米娅 Mon3tr 余 可露希尔 铃兰 锡人 老鲤".Split(' ');
+var positions = new[] { (1,4),(1,5),(1,6),(1,7),(2,6),(2,7),(3,7),(4,3) };
+for (int i = 0; i < names.Length; i++)
+{
+    var cell = i >= 8 ? sim.Bench[i-8] : sim.Slots.Single(s => (s.Row,s.Col) == positions[i]);
+    sim.Place(Card(names[i]), cell);
+    sim.ToggleElite(cell);
+    if (i < 8) sim.Face(cell, i == 3 ? "left" : i == 4 ? "up" : "right");
+}
+Until(() => !sim.ShowUpdating);
+if (sim.LastEvaluation.Totals.Values.Sum() != 273) throw new Exception(sim.StackSummary);
+preview = new PlacementPreview();
+preview.Attach(sim);
+win = new Window { Width = 1220, Height = 710, Content = preview };
+win.Show();
+Get<ComboBox>("Mode").SelectedIndex = 1;
+if (Get<WrapPanel>("ModelBar").IsVisible) throw new Exception("离线叠层不应展示模型参数");
+Get<NumericUpDown>("Investor").Value = 99;
+Generate(8);
+if (!Get<TextBlock>("Status").Text!.Contains("合计 289")) throw new Exception(Get<TextBlock>("Status").Text);
+Get<NumericUpDown>("Investor").Value = 100;
+if (Get<Button>("Apply").IsEnabled) throw new Exception("修改层数后未清除旧站位");
+Generate(8);
+if (!Get<TextBlock>("Status").Text!.Contains("合计 313")) throw new Exception(Get<TextBlock>("Status").Text);
+Dispatcher.UIThread.RunJobs();
+using var suzuFrame = win.CaptureRenderedFrame();
+if (args.Length > 0) suzuFrame!.Save(Path.Combine(Path.GetDirectoryName(args[0])!, "suzuran-108.png"));
+Click("Apply");
+Until(() => !sim.ShowUpdating);
+if (sim.LastEvaluation.Totals.Values.Sum() != 313 || !sim.StackDetails.Contains("铃兰→仇白"))
+    throw new Exception(sim.StackDetails);
+Console.WriteLine("隐匿图 273 → 289 → 313，铃兰复触与应用后复核通过");
 mainWindow.Close();
