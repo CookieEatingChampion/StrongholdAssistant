@@ -96,7 +96,8 @@ public sealed partial class MainWindow
                    message.Contains("失败", StringComparison.Ordinal) ||
                    message.Contains("不可用", StringComparison.Ordinal);
         }
-        if (source == "截图连接" && message.StartsWith("PC 游戏窗口已连接")) return true;
+        if (source == "设置" && (message.StartsWith("截图失败") || message.StartsWith("截图成功"))) return true;
+        if (source == "截图连接" && (message.StartsWith("PC 游戏窗口已连接") || message.StartsWith("PC 切换失败"))) return true;
         if (source == "截图连接" && message.Contains("已连接", StringComparison.Ordinal))
         {
             if (_connectionShown) return false;

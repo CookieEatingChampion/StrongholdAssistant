@@ -120,7 +120,29 @@ def test_pc_background_recovery() -> None:
         background.assert_called_once()
 
 
+def test_pc_failed_switch_retains_working_reader() -> None:
+    session = capture_devices.CaptureSession()
+    first, fresh = object(), object()
+    reader = Mock(return_value=fresh)
+    with patch.object(capture_devices, "_connect_pc", side_effect=[
+            (first, reader, 7), RuntimeError("PrintWindow 连接失败")
+    ]) as connect:
+        assert session.capture(CaptureDevice.PC) is first
+        session.pc_method = "PrintWindow"
+        try:
+            session.capture(CaptureDevice.PC, wait_for_foreground=True)
+        except RuntimeError as exc:
+            assert "PrintWindow" in str(exc)
+        else:
+            raise AssertionError("不能把 WGC 的帧当成 PrintWindow 的结果")
+        session.pc_method = "FramePool"
+        assert session.capture_with_window(CaptureDevice.PC) == (fresh, 7)
+        assert connect.call_count == 2
+        reader.assert_called_once()
+
+
 def main() -> None:
+    test_pc_failed_switch_retains_working_reader()
     test_pc_framepool_startup()
     test_pc_background_recovery()
     assert adb_capture._ldplayer_addresses(

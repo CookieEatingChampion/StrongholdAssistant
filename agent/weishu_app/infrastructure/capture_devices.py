@@ -12,6 +12,7 @@ from time import monotonic, sleep
 from PySide6.QtGui import QImage
 
 from . import adb_capture
+from .window_capture import client_size, print_client
 from .maa_runtime import CaptureReader, GameNotForeground, capture_image, prepare_maa
 
 
@@ -85,8 +86,17 @@ def _connect_pc(*, wait_for_foreground: bool = False,
         )
         if not controller.set_screenshot_use_raw_size(True):
             raise RuntimeError("无法启用原始分辨率截图")
-        if not controller.post_connection().wait().succeeded:
-            raise RuntimeError("MAA 无法连接 PC 游戏窗口")
+        # 连接阶段就可能因首帧未就绪而失败，此时还没有进入 read。
+        attempts = 1 if foreground_only else 3
+        started = monotonic()
+        for attempt in range(attempts):
+            if controller.post_connection().wait().succeeded:
+                break
+            width, height = client_size(hwnd)
+            if attempt + 1 == attempts or monotonic() - started >= 2:
+                raise RuntimeError(f"MAA 连接失败（客户区 {width} × {height}，已尝试 {attempt + 1} 次）")
+            sleep(.15 * (attempt + 1))
+
         def read(_check_game: bool, wait: bool) -> QImage:
             if not is_window(hwnd):
                 raise RuntimeError("原 PC 游戏窗口已关闭")
@@ -127,6 +137,16 @@ def _connect_pc(*, wait_for_foreground: bool = False,
             raise
         except (OSError, RuntimeError) as exc:
             errors.append(str(exc))
+            if method_name == "PrintWindow":
+                try:
+                    def native_read(_check_game: bool, _wait: bool, target=hwnd) -> QImage:
+                        return print_client(target)
+
+                    frame = native_read(False, False)
+                    _LOG.info("PC 游戏窗口已连接 · Windows 原生 PrintWindow · %d × %d", frame.width(), frame.height())
+                    return frame, native_read, hwnd
+                except (OSError, RuntimeError) as native_error:
+                    errors.append(f"原生 PrintWindow · {native_error}")
     reason = "；".join(dict.fromkeys(errors))
     _LOG.info("PC 截图失败 · %s · %s", method_name, reason)
     raise RuntimeError(f"{method_name} · {reason}")
@@ -141,6 +161,8 @@ class CaptureSession:
         self._pc_hwnd: int | None = None
         self._pc_retry_at = 0.
         self._active_method = self.pc_method = "FramePool"
+        self._failed_method = None
+        self._retry_delay = 0.
 
     def capture(self, device: CaptureDevice, *, require_game: bool = True,
                 wait_for_foreground: bool = False, log_reuse: bool = False,
@@ -155,15 +177,13 @@ class CaptureSession:
         # 在同一把锁下取得帧与来源窗口，避免重连后把旧帧画到另一客户端。
         with _CAPTURE_LOCK:
             method = self.pc_method
-            if device == CaptureDevice.PC and self._active_method != method:
-                self._release("PC 截图方式已切换")
-                self._active_method = method
-                self._pc_retry_at = 0.
             if self._reader is not None and self._device != device:
                 self._release("截图设备已切换")
             if device == CaptureDevice.PC and pc_hwnd is not None and self._pc_hwnd != pc_hwnd:
                 self._release("PC 游戏窗口已切换")
-            if self._reader is not None:
+            # 切换方式时保留原控制器。只有新方式拿到有效帧才提交切换。
+            switching = device == CaptureDevice.PC and self._active_method != method
+            if self._reader is not None and not switching:
                 try:
                     frame = self._reader(require_game, wait_for_foreground)
                 except GameNotForeground:
@@ -176,6 +196,9 @@ class CaptureSession:
                         _LOG.info("已复用 %s 截图连接", DEVICE_LABELS[device])
                     return frame, self._pc_hwnd
 
+            if (device == CaptureDevice.PC and self._failed_method == method
+                    and not wait_for_foreground and monotonic() < self._pc_retry_at):
+                raise RuntimeError(f"{method} 等待重试")
             self._device = device
             _LOG.info("正在查找 %s 截图设备", DEVICE_LABELS[device])
             if device == CaptureDevice.MUMU:
@@ -183,16 +206,20 @@ class CaptureSession:
             elif device == CaptureDevice.LDPLAYER:
                 frame, self._reader = adb_capture.connect_ldplayer(require_game=require_game, continuous=True)
             else:
-                if not wait_for_foreground and monotonic() < self._pc_retry_at:
-                    raise RuntimeError(f"{method} 等待重试")
                 try:
                     frame, self._reader, self._pc_hwnd = _connect_pc(
                         wait_for_foreground=wait_for_foreground, pc_hwnd=pc_hwnd, method_name=method)
                 except GameNotForeground:
                     raise
                 except (OSError, RuntimeError):
-                    self._pc_retry_at = monotonic() + 5
+                    self._retry_delay = min(60., self._retry_delay * 2) if self._failed_method == method else 5.
+                    self._failed_method = method
+                    self._pc_retry_at = monotonic() + self._retry_delay
+                    if switching and self._reader is not None and wait_for_foreground:
+                        _LOG.info("PC 切换失败 · 已保留 %s 连接，切回该方式可重试", self._active_method)
                     raise
+                self._active_method = method
+                self._failed_method = None
                 self._pc_retry_at = 0.
             return frame, self._pc_hwnd
 
@@ -201,6 +228,7 @@ class CaptureSession:
             return
         device = self._device
         self._reader = None
+        self._failed_method = None
         self._pc_hwnd = None
         self._device = None
         _LOG.info("已释放 %s 截图控制器 · %s", DEVICE_LABELS[device], reason)
