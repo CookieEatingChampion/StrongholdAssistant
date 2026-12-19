@@ -10,7 +10,7 @@ namespace StrongholdAssistant.Desktop;
 
 internal sealed record UnitCandidate(string Name, double Score);
 internal sealed record SceneSpot(int Row, int Col, int X, int Y, int Size, int Tier, int BadgeX, int BadgeY,
-    string Name, bool? Elite, UnitCandidate[] Candidates);
+    string Name, bool? Elite, UnitCandidate[] Candidates, string Kind = "operator");
 internal sealed record SceneBond(string Name, bool? Active, int? Stacks, bool ActivationOnly = false);
 internal sealed record SceneReview(string Summary, string Note, bool Ready, int Width, int Top,
     double Scale, bool Collapsed, SceneSpot[] Units, SceneBond[] Bonds,
@@ -243,7 +243,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         if (result.Ready)
         {
             panel.Children.Add(new TextBlock { Text = "场上与备战区", FontSize = 18, FontWeight = FontWeight.Bold });
-            panel.Children.Add(new TextBlock { Text = "候选分数仅表示图像相似度。可更换位置、姓名和精锐状态，误检请选“忽略”。",
+            panel.Children.Add(new TextBlock { Text = "候选分数来自模型或模板，仅供核对。可更换位置、姓名和精锐状态，误检请选“忽略”。",
                 TextWrapping = TextWrapping.Wrap });
             panel.Children.Add(rows);
         }
@@ -259,7 +259,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             var choices = new[] { "待确认", "忽略" }.Concat(spot?.Candidates.Select(c => c.Name) ?? [])
                 .Concat(names).Distinct().ToArray();
             var identity = new ComboBox { ItemsSource = choices, Width = 144,
-                SelectedIndex = Math.Max(0, Array.IndexOf(choices,spot?.Name)) };
+                SelectedIndex = spot?.Kind == "nonOperator" ? 1 : Math.Max(0, Array.IndexOf(choices,spot?.Name)) };
             var elite = new ComboBox { ItemsSource = states, Width = 105,
                 SelectedIndex = spot?.Elite switch { true => 2, false => 1, _ => 0 } };
             var save = new CheckBox { Content = "留样", IsVisible = spot != null };
@@ -286,9 +286,14 @@ public sealed partial class SceneView : UserControl, IDisposable
                 control.Margin = new Thickness(0,0,6,3);
                 fields.Children.Add(control);
             }
-            string reason = spot == null ? "手动补录" :
-                (spot.Tier > 0 ? $"{spot.Tier} 阶" : "阶数被遮挡") + "  ·  " +
-                string.Join("   ",spot.Candidates.Select(c => $"{c.Name} {c.Score:F2}"));
+            string reason = spot switch
+            {
+                null => "手动补录",
+                { Kind: "nonOperator" } => "疑似召唤物或道具，可改选干员",
+                { Kind: "unknown" } => "类型待确认，请核对或忽略",
+                _ => (spot.Tier > 0 ? $"{spot.Tier} 阶" : "阶数被遮挡") + "  ·  " +
+                    string.Join("   ",spot.Candidates.Select(c => $"{c.Name} {c.Score:F2}"))
+            };
             var details = new StackPanel { Spacing = 4, Children = { fields,
                 new TextBlock { Text = reason, TextWrapping = TextWrapping.Wrap, Opacity = .8 } } };
             Grid.SetColumn(details,1);

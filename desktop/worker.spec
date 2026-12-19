@@ -25,7 +25,7 @@ a = Analysis(
     [str(desktop / "game_bridge.py")],
     pathex=[str(agent), str(desktop)],
     datas=datas,
-    binaries=collect_dynamic_libs("ortools"),
+    binaries=collect_dynamic_libs("ortools") + collect_dynamic_libs("onnxruntime"),
     hiddenimports=collect_submodules("maa"),
     excludes=["tkinter", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtNetwork"],
 )

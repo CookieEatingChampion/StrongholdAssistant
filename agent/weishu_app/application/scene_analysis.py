@@ -307,6 +307,12 @@ def _unit_text(units):
     for item in units:
         pos = (f"备战第{item['col']+1}格" if item["row"] < 0
                else f"场上第{item['row']+1}行第{item['col']+1}列")
+        if item.get("kind") == "nonOperator":
+            lines.append(f"{pos} · 疑似召唤物或道具")
+            continue
+        if item.get("kind") == "unknown":
+            lines.append(f"{pos} · 类型待确认")
+            continue
         elite = {None:"精锐待确认", True:"精锐", False:"普通"}[item["elite"]]
         lines.append(f"{pos} · {item['name'] or '身份待确认'} · {elite}")
     return lines

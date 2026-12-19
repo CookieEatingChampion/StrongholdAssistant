@@ -8,7 +8,7 @@ def recommend_turn(game, scene, units, preferred=()):
     ops = {op.name: op for op in game.operators.values()}
     board, bench = {}, []
     for u in units:
-        if u["name"] not in ops:
+        if u.get("kind", "operator") != "operator" or u["name"] not in ops:
             continue
         p = Placement(ops[u["name"]].charId, u["row"], u["col"], elite=u.get("elite") is True)
         if p.row < 0:
@@ -21,7 +21,8 @@ def recommend_turn(game, scene, units, preferred=()):
         return {b.name for b in game.bonds if counts.get(b.name, 0) >= b.need}
 
     known = active(board, bench) | {b.name for b in scene.bonds if b.active}
-    incomplete = any(u["name"] not in ops for u in units)
+    incomplete = any(u.get("kind") == "unknown" or u["name"] not in ops
+                     for u in units if u.get("kind") != "nonOperator")
 
     def gain(p, reserve):
         if incomplete:

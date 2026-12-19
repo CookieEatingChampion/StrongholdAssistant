@@ -42,9 +42,10 @@ class UnitTests(unittest.TestCase):
         for tier in (op.tier, op.tier % 6 + 1):
             spot = vision.Spot(0, 1, 90, 100, tier, 72, 60, 10, .75)
             with (patch.object(vision, '_available', return_value=None),
+                  patch.object(vision, 'classifier', return_value=None),
                   patch.object(vision, '_examples', return_value=[(op.name, body, marker, None)]),
                   patch.object(vision, 'locate_spots', return_value=[spot]),
-                  patch.object(vision, '_load_rgb', return_value=body),
+                  patch.object(vision, '_load_rgb', return_value=np.zeros((160,180,3), dtype=np.uint8)),
                   patch.object(vision, '_descriptor', return_value=(shifted, marker))):
                 units, _ = vision.read_units(game, None)
             self.assertEqual(units[0]['candidates'][0]['name'], op.name)
@@ -110,7 +111,8 @@ class UnitTests(unittest.TestCase):
             self.assertNotIn("candidates",scene_text(result))
             choice = dict(row=-1,col=9,name='旅骨',elite=False)
             self.assertEqual(vision.save_corrections(g,image,[choice]),1)
-            with patch.object(vision,'_available',return_value=None):
+            with (patch.object(vision,'_available',return_value=None),
+                  patch.object(vision,'classifier',return_value=None)):
                 units,available = vision.read_units(g,image)
                 self.assertFalse(available)
                 self.assertEqual(units[-1]['name'],'旅骨')

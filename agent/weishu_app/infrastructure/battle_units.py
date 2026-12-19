@@ -13,6 +13,7 @@ from PySide6.QtGui import QImage
 
 from .ban_image import _load_rgb
 from .paths import DATA, ASSETS, config_dir
+from .scene_classifier import classifier
 
 
 @lru_cache(maxsize=1)
@@ -253,8 +254,74 @@ def _available(game):
         return None
 
 
+def _object_shape(tile):
+    """Look for detail concentrated at the feet and a dark ×N badge above it."""
+    gray = tile.mean(2)
+    foot = len(gray) - 6
+    def texture(area):
+        return ((np.abs(np.diff(area, axis=0)) > 20).mean()
+                + (np.abs(np.diff(area, axis=1)) > 20).mean()) / 2
+
+    upper = texture(gray[round(foot*.26):round(foot*.58), 29:67])
+    lower = texture(gray[round(foot*.64):foot, 29:67])
+    compact = upper < .105 and lower > max(.105, upper * 1.65)
+    # Textured backgrounds can hide the silhouette. Check for an X with a
+    # neighbouring digit on the same dark capsule, never just a bright digit.
+    y, x = np.mgrid[-4:5, -4:5]
+    cross = np.abs(np.abs(y)*.75 - np.abs(x)) <= .8
+    header = gray[:26, 35:73]
+    if (header < 100).mean() < .25:
+        return compact, False
+    windows = np.lib.stride_tricks.sliding_window_view(header, (9, 25))
+    letters = windows[:, :, :, 4:13]
+    stroke = letters[:, :, cross].mean(-1)
+    contrast = stroke - letters[:, :, ~cross].mean(-1)
+    digit = (windows[:, :, :, 13:22] > 145).sum((-1, -2))
+    dark = (windows < 105).mean((-1, -2))
+    stacked = ((contrast > 48) & (stroke > 130) & (digit >= 9) & (dark > .52)).any()
+    return compact, bool(stacked)
+
+
+def _decide(spot, ranked, conflict, prediction, tiers, compact, stacked, sample_match):
+    """Return kind, confirmed name and candidates without pooling unrelated scores."""
+    key, score = ranked[0] if ranked else ('', 0.)
+    gap = score - (ranked[1][1] if len(ranked) > 1 else 0.)
+    template = score >= .60 and gap >= .12
+    if sample_match and template:
+        return "operator", key if not conflict else "", ranked
+    if compact and stacked:
+        if template or (prediction and prediction.stable):
+            return "unknown", "", []
+        return "nonOperator", "", []
+    if compact or stacked:
+        if not (template and prediction and prediction.stable and prediction.name == key):
+            return "unknown", "", []
+    if prediction is None:
+        return "operator", key if template and not conflict else "", ranked
+
+    name = prediction.name
+    if prediction.stable:
+        if name not in tiers:
+            return "unknown", "", []
+        # A high model score may challenge, but cannot overrule, a strong
+        # contradictory template or tier. The UI displays the model hit first.
+        choices = [(name, prediction.score)] + [(n, s) for n, s in ranked if n != name][:2]
+        aligned = not spot.tier or tiers[name] == spot.tier
+        supported = key == name and score >= .48
+        unanimous = prediction.votes == 4 and prediction.score >= .85 and spot.tier
+        confirmed = (aligned and not conflict and not (template and key != name)
+                     and (supported or unanimous))
+        return "operator", name if confirmed else "", choices
+    if template and not conflict and (name == key or score >= .78):
+        return "operator", key, ranked
+    if prediction.score < .30 and not template:
+        return "unknown", "", []
+    return "operator", "", ranked
+
+
 def read_units(game, frame, *, collapsed=False, factor=1.):
     gallery = _available(game)
+    model = classifier()
     examples = list(_examples())
     tiers = {op.name: op.tier for op in game.operators.values()}
     samples = _body_bank(examples, tiers)
@@ -275,24 +342,34 @@ def read_units(game, frame, *, collapsed=False, factor=1.):
                 if value >= .86:
                     scores[name] = max(scores.get(name, 0.), value)
         conflict = False
+        matches = set()
         for name, value in _body_matches(body, samples):
             if value >= .94:
+                matches.add(name)
                 scores[name] = max(scores.get(name, 0.), float(value))
                 # 实拍身份和徽标矛盾时，展示候选供核对，不自动认定。
                 if spot.tier and tiers[name] != spot.tier:
                     conflict = True
         ranked = sorted(scores.items(), key=lambda item: -item[1])[:3]
-        key, score = ranked[0] if ranked else ('', 0.)
-        gap = score - (ranked[1][1] if len(ranked)>1 else 0.)
-        confirmed = not conflict and score >= .60 and gap >= .12
-        if not spot.tier and not confirmed:
+        tile = rgb[spot.y-spot.size-24:spot.y+6, spot.x-48:spot.x+48].astype('uint8')
+        compact, stacked = _object_shape(tile)
+        prediction = None
+        if model is not None:
+            try:
+                prediction = model.predict(tile)
+            except Exception as exc:
+                logging.getLogger("stronghold.capture").warning("场面模型推理失败，回退到模板 · %s", exc)
+                model = None
+        kind, key, ranked = _decide(spot, ranked, conflict, prediction, tiers, compact, stacked,
+                                    bool(ranked and ranked[0][0] in matches))
+        if not spot.tier and not key:
             continue
-        elite = _status(marker, [(e,m) for n,_,m,e in examples if n == key]) if confirmed and spot.tier else None
+        elite = _status(marker, [(e,m) for n,_,m,e in examples if n == key]) if key and spot.tier else None
         results.append(dict(row=spot.row, col=spot.col, x=spot.x, y=spot.y, size=spot.size,
                             badgeX=spot.badge_x, badgeY=spot.badge_y, tier=spot.tier,
-                            name=key if confirmed else '', elite=elite,
+                            name=key, kind=kind, elite=elite,
                             candidates=[dict(name=n, score=round(s,3)) for n,s in ranked]))
-    return results, gallery is not None
+    return results, gallery is not None or model is not None
 
 
 def save_corrections(game, frame, corrections, *, collapsed=False, factor=1., reviewed=False):

@@ -168,6 +168,9 @@ def main() -> None:
         serve(Game())
         return
     if "--check-scene-index" in sys.argv:
+        import onnxruntime as ort
+        if "CPUExecutionProvider" not in ort.get_available_providers():
+            raise RuntimeError("Missing ONNX CPU provider")
         from weishu_app.infrastructure.battle_units import Gallery, index_path, season
         game = Game()
         gallery = Gallery(game, index_path())
