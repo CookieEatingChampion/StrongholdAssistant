@@ -163,6 +163,10 @@ def main() -> None:
     log.setLevel(logging.INFO)
     log.propagate = False
 
+    if "--feedback-server" in sys.argv:
+        from feedback_server import serve
+        serve(Game())
+        return
     if "--check-scene-index" in sys.argv:
         from weishu_app.infrastructure.battle_units import Gallery, index_path, season
         game = Game()

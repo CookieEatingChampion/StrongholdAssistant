@@ -9,6 +9,7 @@
         <Button Content="置顶顾问" Click="OpenAdvisor"/>
         <Button Content="导入截图" Click="ImportScene"/>
         <Button Content="重新识别" Name="Retry" Click="RetryScene" IsEnabled="False"/>
+        <Button Content="上传诊断" Name="ReportButton" Click="ReportScene" IsEnabled="False"/>
       </StackPanel>
       <TextBlock Grid.Column="1" Name="Feedback" VerticalAlignment="Center" TextWrapping="Wrap"
                  Text="快捷截图会在本机保存原图和识别结果"/>

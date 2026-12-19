@@ -363,8 +363,8 @@ def scene_text(result):
     return "\n".join([result['summary'],result['note'],*_unit_text(result['units'])])
 
 
-def remember_scene(game, image, request):
+def remember_scene(game, image, request, *, reviewed=False):
     from ..infrastructure.battle_units import save_corrections
     frame = _shop_frame(_client_frame(image))
     return save_corrections(game,frame,request["corrections"],collapsed=request["collapsed"],
-                            factor=.9 if request.get("scale") == .9 else 1.)
+                            factor=.9 if request.get("scale") == .9 else 1., reviewed=reviewed)

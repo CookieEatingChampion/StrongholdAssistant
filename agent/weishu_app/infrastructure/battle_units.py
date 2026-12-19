@@ -232,7 +232,10 @@ def _status(marker, references):
 
 def _examples():
     path = config_dir() / 'scene' / season()
-    for file in sorted(path.glob('*.npz'), key=lambda p: p.stat().st_mtime, reverse=True)[:500]:
+    # Local corrections take precedence over reviewed submissions of the same crop.
+    files = {p.name: p for p in (path / 'reviewed').glob('*.npz')}
+    files.update((p.name, p) for p in path.glob('*.npz'))
+    for file in sorted(files.values(), key=lambda p: p.stat().st_mtime, reverse=True)[:500]:
         try:
             with np.load(file, allow_pickle=False) as data:
                 value = int(data['elite'])
@@ -292,12 +295,14 @@ def read_units(game, frame, *, collapsed=False, factor=1.):
     return results, gallery is not None
 
 
-def save_corrections(game, frame, corrections, *, collapsed=False, factor=1.):
+def save_corrections(game, frame, corrections, *, collapsed=False, factor=1., reviewed=False):
     """仅用户显式确认时保存两块小样本。坐标必须在本帧的棋盘或备战区内。"""
     from hashlib import sha256
     from uuid import uuid4
 
     folder = config_dir() / 'scene' / season()
+    if reviewed:
+        folder /= 'reviewed'
     names = {op.name for op in game.operators.values()}
     rgb = _load_rgb(frame).astype('f')
     spots = {(s.row,s.col):s for s in locate_spots(rgb,collapsed,factor)}
@@ -312,7 +317,8 @@ def save_corrections(game, frame, corrections, *, collapsed=False, factor=1.):
         entries.append((folder/(digest+'.npz'), name, body, marker, elite if spot.tier else None))
     folder.mkdir(parents=True,exist_ok=True)
     for path, name, body, marker, elite in entries:
-        tmp = folder/(uuid4().hex+'.npz')
-        np.savez_compressed(tmp, name=name, body=body, marker=marker, elite=-1 if elite is None else int(elite))
+        tmp = folder/(uuid4().hex+'.tmp')
+        with tmp.open('wb') as stream:
+            np.savez_compressed(stream, name=name, body=body, marker=marker, elite=-1 if elite is None else int(elite))
         tmp.replace(path)
     return len(entries)

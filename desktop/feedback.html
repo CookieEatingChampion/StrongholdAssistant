@@ -1,0 +1,83 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StrongholdAssistant · 诊断审核</title>
+<style>
+body{font:15px/1.6 "Microsoft YaHei UI",sans-serif;background:#f0f4fa;color:#203451;margin:28px auto;max-width:1500px;padding:0 18px}
+header,section,article{background:white;padding:18px;border-radius:12px;margin-bottom:12px}
+main{display:grid;grid-template-columns:38% 1fr;gap:12px}article,section{min-width:0;overflow:auto;max-height:73vh}
+button,input,select{font:inherit;padding:6px 10px;margin:4px;border:1px solid #cad5e2;border-radius:7px;background:white}
+button{cursor:pointer;color:#1952ac}button:hover,.on{background:#e1edff}
+strong{margin-right:20px;font-size:19px}section button{text-align:left;width:97%;white-space:pre-line}
+img{max-width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere}#error{color:#b32625}
+@media(max-width:900px){main{display:block}section{max-height:35vh}}
+</style>
+<header><strong>诊断审核</strong><input id="date" type="date" title="接收日期">
+<span id="menus"></span><label><input type="checkbox" id="pending">仅待审核</label>
+<button id="refresh">刷新</button><span id="count"></span><div id="error"></div></header>
+<main><section id="list"></section><article id="details">选择记录查看截图和识别结果。只有通过的留样才会用于本机识别。</article></main>
+<script>
+const $=id=>document.getElementById(id), token=location.hash.slice(1)||sessionStorage.admin
+history.replaceState(null,'','/')
+if(token)sessionStorage.admin=token
+let rows=[], active='', sequence=0
+async function api(body){
+ $('error').textContent=''
+ const r=await fetch('/admin',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)})
+ if(!r.ok) throw Error(r.status===403?'会话已过期，请从助手重新打开后台':'操作失败，请检查样本位置、名称或刷新审核状态')
+ return r.json()
+}
+window.onunhandledrejection=e=>$('error').textContent=e.reason.message
+function add(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
+const pretty=x=>({pc:'PC',mumu:'MuMu',ldplayer:'雷电',import:'手动导入',simulator:'站位模拟',FramePool:'WGC / FramePool',NativePrintWindow:'Windows 原生 PrintWindow',PrintWindow:'MAA PrintWindow',unknown:'未取到帧',file:'文件',local:'本地'})[x]||x
+const fields={version:'版本',alias:'测试机',device:'设备',requested:'所选方式',actual:'实际来源',issue:'问题类型'}
+async function refresh(){
+ rows=await api({action:'list'})
+ for(const [key,title] of Object.entries(fields)){
+  const box=$(key)||add($('menus'),'select',''), old=box.value
+  box.id=key;box.title=title;box.replaceChildren(new Option(title,''))
+  for(const value of new Set(rows.map(r=>r[key])))box.add(new Option(pretty(value),value))
+  box.value=old;box.onchange=render
+ }
+ render()
+}
+function render(){
+ $('list').replaceChildren()
+ for(const r of rows){
+  const left=r.count-Object.keys(JSON.parse(r.decisions)).length
+  if(($('pending').checked&&!left)||!r.received.startsWith($('date').value)||Object.keys(fields).some(k=>$(k).value&&$(k).value!==r[k]))continue
+  const b=add($('list'),'button',r.received.slice(0,19).replace('T',' ')+' · v'+r.version+' · '+r.issue+'\n'+pretty(r.device)+' · '+pretty(r.actual)+(r.actual===r.requested?'':'（选择 '+pretty(r.requested)+'）')+' · 待审 '+left)
+  b.onclick=()=>show(r.id);if(active===r.id)b.className='on'
+ }
+ $('count').textContent=$('list').childElementCount+' 条'
+}
+async function show(id){
+ const turn=++sequence
+ const {report,decisions,names}=await api({action:'detail',id})
+ if(turn!==sequence)return
+ active=id;render()
+ const pane=$('details'),{image,labels,...data}=report,s=data.source
+ pane.replaceChildren()
+ add(pane,'strong',pretty(s.device)+' · '+pretty(s.actual)+' · '+s.width+' × '+s.height)
+ add(pane,'p',data.note)
+ if(image)add(pane,'img','').src='data:image/png;base64,'+image
+ labels.forEach((v,i)=>{
+  const row=add(pane,'p',(v.row<0?'备战席 '+(v.col+1):'第 '+(v.row+1)+' 行 '+(v.col+1)+' 列')+' · 提交 '+v.name+' ')
+  const status=x=>x==null?'精锐未知':x?'精锐':'普通'
+  if(decisions[i]){
+   const d=decisions[i];add(row,'b',d.action==='approve'?'已通过 · '+d.label.name+' '+status(d.label.elite):'已拒绝');return
+  }
+  const name=add(row,'select',''),elite=add(row,'select','')
+  for(const n of names)name.add(new Option(n,n));name.value=v.name
+  for(const x of [null,false,true])elite.add(new Option(status(x),JSON.stringify(x)))
+  elite.value=JSON.stringify(v.elite??null)
+  for(const action of ['approve','reject'])add(row,'button',action==='approve'?'通过并学习':'拒绝').onclick=async()=>{
+   if(action==='approve'&&!confirm('确认加入本机样本库？ '+name.value+' · '+elite.selectedOptions[0].text))return
+   await api({action,id,index:i,name:name.value,elite:JSON.parse(elite.value)})
+   await refresh();if(active===id)await show(id)
+  }
+ })
+ if(data.log){add(pane,'h3','运行日志');add(pane,'pre',data.log);delete data.log}
+ add(pane,'pre',JSON.stringify({...data,labels,decisions},null,2))
+}
+$('date').onchange=$('pending').onchange=render;$('refresh').onclick=refresh;refresh()
+</script></html>

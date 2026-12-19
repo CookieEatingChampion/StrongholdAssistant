@@ -142,6 +142,7 @@ def _connect_pc(*, wait_for_foreground: bool = False,
                     def native_read(_check_game: bool, _wait: bool, target=hwnd) -> QImage:
                         return print_client(target)
 
+                    native_read.capture_method = "NativePrintWindow"
                     frame = native_read(False, False)
                     _LOG.info("PC 游戏窗口已连接 · Windows 原生 PrintWindow · %d × %d", frame.width(), frame.height())
                     return frame, native_read, hwnd
@@ -174,7 +175,17 @@ class CaptureSession:
     def capture_with_window(self, device: CaptureDevice, *, require_game: bool = True,
                             wait_for_foreground: bool = False, log_reuse: bool = False,
                             pc_hwnd: int | None = None) -> tuple[QImage, int | None]:
-        # 在同一把锁下取得帧与来源窗口，避免重连后把旧帧画到另一客户端。
+        return self.capture_with_source(device, require_game=require_game,
+                                        wait_for_foreground=wait_for_foreground,
+                                        log_reuse=log_reuse, pc_hwnd=pc_hwnd)[:2]
+
+    def capture_with_source(self, device, *, require_game=True, wait_for_foreground=False,
+                            log_reuse=False, pc_hwnd=None):
+        # 在同一把锁下取得帧、窗口和实际后端，避免重连后误标来源。
+        def result(frame):
+            actual = getattr(self._reader, "capture_method", method) if device == CaptureDevice.PC else "ADB"
+            return frame, self._pc_hwnd, actual
+
         with _CAPTURE_LOCK:
             method = self.pc_method
             if self._reader is not None and self._device != device:
@@ -194,7 +205,7 @@ class CaptureSession:
                 else:
                     if log_reuse:
                         _LOG.info("已复用 %s 截图连接", DEVICE_LABELS[device])
-                    return frame, self._pc_hwnd
+                    return result(frame)
 
             if (device == CaptureDevice.PC and self._failed_method == method
                     and not wait_for_foreground and monotonic() < self._pc_retry_at):
@@ -221,7 +232,7 @@ class CaptureSession:
                 self._active_method = method
                 self._failed_method = None
                 self._pc_retry_at = 0.
-            return frame, self._pc_hwnd
+            return result(frame)
 
     def _release(self, reason: str) -> None:
         if self._reader is None:

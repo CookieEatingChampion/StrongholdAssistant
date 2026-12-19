@@ -7,7 +7,7 @@ from PyInstaller.utils.hooks import collect_submodules, collect_dynamic_libs
 desktop = Path(SPECPATH)
 root = desktop.parent
 agent = root / "agent"
-datas = [(str(root / "assets"), "assets")]
+datas = [(str(root / "assets"), "assets"), (str(desktop / "feedback.html"), ".")]
 
 maa_keep = {
     "MaaFramework.dll", "MaaUtils.dll", "MaaCustomControlUnit.dll", "MaaToolkit.dll",

@@ -27,6 +27,13 @@ public sealed partial class SceneView : UserControl, IDisposable
     private Window? _advisor;
     private string? _path;
     private SceneArchive? _archive;
+    private DiagnosticSource? _source;
+    private Func<DiagnosticSample>? _report;
+
+    private void ReportScene(object? sender, RoutedEventArgs e)
+    {
+        if (_report != null) _settings?.Report(_report(), TopLevel.GetTopLevel(this) as Window);
+    }
     private static string ArchiveRoot => Path.Combine(GameBridge.ConfigDirectory, "agnet-analysis");
 
     public SceneView() => InitializeComponent();
@@ -135,6 +142,12 @@ public sealed partial class SceneView : UserControl, IDisposable
         if (_settings == null || !Actions.IsEnabled || TopLevel.GetTopLevel(this) is not Window owner) return;
         Actions.IsEnabled = false;
         Retry.IsEnabled = false;
+        _report = null;
+        _source = archive?.Source ?? (path == null ? _settings.RequestedSource() : new("import", "file", "file"));
+        _path = null;
+        _archive = null;
+        var created = DateTimeOffset.Now;
+        byte[]? snapshot = null;
         Results.Content = null;
         _preview?.Dispose();
         _preview = null;
@@ -143,10 +156,10 @@ public sealed partial class SceneView : UserControl, IDisposable
             if (path == null)
             {
                 var device = _settings.Selected;
-                archive = new SceneArchive(ArchiveRoot, device.Id);
+                archive = new SceneArchive(ArchiveRoot, device.Id) { Source = _source };
                 archive.Record("capturing");
                 Feedback.Text = device.Id == "pc" ? "正在截图，请切回游戏窗口" : $"正在截图 · {device.Name}";
-                await _settings.CaptureAsync(archive.ImagePath);
+                _source = archive.Source = _source.WithFrame(await _settings.CaptureAsync(archive.ImagePath));
                 path = archive.ImagePath;
             }
             else archive?.BeginRetry();
@@ -156,24 +169,30 @@ public sealed partial class SceneView : UserControl, IDisposable
             archive?.Record("analyzing");
             Feedback.Text = "正在本地识别场面和干员…";
             _preview = new Bitmap(path);
+            _source = _source with { Width = _preview.PixelSize.Width, Height = _preview.PixelSize.Height };
+            using var stream = new MemoryStream();
+            _preview.Save(stream);
+            snapshot = stream.ToArray();
             Results.Content = new Image { Source = _preview, Stretch = Stretch.Uniform };
             var result = await GameBridge.RunAsync<SceneReview>(new { action = "sceneReview", file = path }, 60);
             archive?.Record("completed", result);
             archive = null;
-            ShowResult(path, _preview, result, owner);
+            ShowResult(path, _preview, result, owner, new(_source, "场面识别", result, snapshot) { Created = created });
             Feedback.Text = _archive == null ? "识别完成 · 手动导入" : "识别完成 · 截图和结果已归档";
         }
         catch (Exception error)
         {
             Feedback.Text = error.Message;
+            _report = () => new(_source, "场面识别", new { error = error.Message }, snapshot) { Created = created };
             try { archive?.Record("failed", error: error.Message); }
             catch (Exception io) { Feedback.Text += $" · 归档失败 {io.Message}"; }
         }
-        finally { Actions.IsEnabled = true; }
+        finally { Actions.IsEnabled = true; ReportButton.IsEnabled = _report != null; }
     }
 
-    private void ShowResult(string path, Bitmap preview, SceneReview result, Window owner)
+    private void ShowResult(string path, Bitmap preview, SceneReview result, Window owner, DiagnosticSample sample)
     {
+        _report = () => sample;
         if (_simulator?.Catalog is not { } catalog) return;
         var panel = new StackPanel { Spacing = 10, Margin = new Thickness(18) };
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
@@ -277,6 +296,11 @@ public sealed partial class SceneView : UserControl, IDisposable
             rows.Children.Add(grid);
         }
         foreach (var spot in result.Units) AddRow(spot);
+        _report = () => sample with {
+            Edits = editors.Select(e => e.Read()).ToArray(),
+            Labels = editors.Where(e => e.Save.IsChecked == true && e.Save.IsEnabled)
+                .Select(e => e.Read()).Where(u => names.Contains(u.Name)).ToArray()
+        };
         add.Click += (_,_) => AddRow(null);
         ReviewedUnit[] Current() => editors.Select(e => e.Read()).Where(u => u.Name != "忽略").ToArray();
         bool Unique(ReviewedUnit[] items)

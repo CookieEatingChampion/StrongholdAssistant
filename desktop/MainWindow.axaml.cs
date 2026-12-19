@@ -78,6 +78,7 @@ public sealed partial class MainWindow : SukiWindow
             _tray?.Dispose();
             _capture.Dispose();
             SettingsPage.StopUpdates();
+            SettingsPage.StopDiagnostics();
             OpeningPage.Dispose();
             ScenePage.Dispose();
             _simulator.Dispose();

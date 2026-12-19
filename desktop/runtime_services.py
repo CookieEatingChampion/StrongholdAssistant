@@ -10,19 +10,19 @@ from PySide6.QtGui import QImage
 from weishu_app.application.opening_analysis import build_record, match_boss_panel
 from weishu_app.domain.ban_rules import NON_BANNABLE_SUB, analyze
 from weishu_app.infrastructure.analysis_records import load_records, save_record
-from weishu_app.infrastructure.capture_devices import CaptureDevice, capture_arknights
+from weishu_app.infrastructure.capture_devices import CAPTURE_SESSION, CaptureDevice
 from weishu_app.infrastructure.opening_ocr import recognize_opening
 from weishu_app.infrastructure.paths import config_file
 from weishu_app.infrastructure.preferences import load_preferred_ids, preferences_path
 from weishu_app.infrastructure.workbench_settings import WorkbenchSettings
 
 
-def screenshot(request: dict) -> QImage:
-    shot = capture_arknights(CaptureDevice(request["device"]), require_game=False,
-                             wait_for_foreground=True)
+def screenshot(request: dict) -> tuple[QImage, str]:
+    shot, _, actual = CAPTURE_SESSION.capture_with_source(
+        CaptureDevice(request["device"]), require_game=False, wait_for_foreground=True, log_reuse=True)
     if shot.isNull():
         raise RuntimeError("设备返回空画面")
-    return shot
+    return shot, actual
 
 
 def recognize(game, image: QImage) -> dict:
@@ -88,10 +88,10 @@ def handle_runtime(game, request: dict):
                 raise ValueError("无法读取图片")
             return recognize(game, image)
         case "capture":
-            image = screenshot(request)
+            image, actual = screenshot(request)
             if not image.save(str(Path(request["output"])), "PNG"):
                 raise RuntimeError("无法保存捕获的画面")
-            return {"width": image.width(), "height": image.height()}
+            return {"width": image.width(), "height": image.height(), "actual": actual}
         case "analyze":
             return analyze_bans(game, request)
         case "history":

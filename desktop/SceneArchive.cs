@@ -15,6 +15,7 @@ internal sealed class SceneArchive
 
     private readonly DateTimeOffset _created = DateTimeOffset.Now;
     private readonly string _device;
+    internal DiagnosticSource Source { get; set; } = new("unknown", "unknown", "unknown");
     public string Folder { get; }
     public string ImagePath => Path.Combine(Folder, "screenshot.png");
 
@@ -33,7 +34,7 @@ internal sealed class SceneArchive
     public void Record(string status, object? result = null, string? error = null)
     {
         var file = Path.Combine(Folder, _file);
-        var data = new { created = _created, device = _device, status,
+        var data = new { created = _created, device = _device, source = Source, status,
             version = typeof(SceneArchive).Assembly.GetName().Version?.ToString(),
             image = File.Exists(ImagePath) ? "screenshot.png" : null, result, error };
         File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(data, Options));

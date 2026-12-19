@@ -33,6 +33,7 @@ public sealed class TransferOption(EquipmentCard orb, EquipmentCard item, string
 
 public sealed partial class SimulatorViewModel
 {
+    internal DiagnosticSample? PlacementSample { get; private set; }
     internal RoundContext Conditions { get; private set; } = new();
 
     internal void SetConditions(RoundContext next)
@@ -180,12 +181,24 @@ public sealed partial class SimulatorViewModel
         var cap = personnel ? 9 : 8;
         var transfers = Inventory(search.Reassign);
         var squadBuff = _jianleiTarget is { } buff ? new SquadBuffData(buff.Row, buff.Col, JianleiRounds) : null;
-        var result = await GameBridge.RunAsync<AlphaResponse>(new
+        var input = new
             {
                 action = "alphaPlacement", context, stage, units, personnel, summons, transfers, squadBuff,
                 search.Mode, search.Seconds, search.Target, search.Locked, search.Priority, search.Wave, search.CompareModel,
                 pin = search.Pin is { } pinned ? new { pinned.Row, pinned.Col } : null
-            }, search.Seconds * 5 + 22, cancel);
+            };
+        AlphaResponse result;
+        var source = new DiagnosticSource("simulator", "local", "local");
+        try
+        {
+            result = await GameBridge.RunAsync<AlphaResponse>(input, search.Seconds * 5 + 22, cancel);
+            PlacementSample = new(source, "站位计算", new { input, result });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            PlacementSample = new(source, "站位计算", new { input, error = ex.Message });
+            throw;
+        }
         if (!string.IsNullOrEmpty(result.Error))
             throw new InvalidOperationException(result.Error);
         var local = await BuildLayout(result);

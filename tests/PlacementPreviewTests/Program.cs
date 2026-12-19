@@ -24,6 +24,11 @@ void Until(Func<bool> done)
     }
 }
 using var sim = new SimulatorViewModel();
+if (args.Contains("--diagnostics"))
+{
+    DiagnosticTests.Run(Until);
+    return;
+}
 var loading = sim.LoadAsync();
 Until(() => loading.IsCompleted);
 loading.GetAwaiter().GetResult();
