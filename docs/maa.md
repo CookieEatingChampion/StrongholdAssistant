@@ -16,11 +16,6 @@ python -m venv .venv
 
 ## GitHub 发版
 
-`v1.0.0` 已存在；修复后的工作流从 `v1.0.1` 开始使用。先将版本号同步到 `assets/interface.json`、`pyproject.toml` 和 `desktop/StrongholdAssistant.Desktop.csproj`，提交并推送 `main`，再在同一提交创建并推送新 tag：
+重大更新验证通过后，同步提升 `desktop/StrongholdAssistant.Desktop.csproj`、`assets/interface.json` 和 `pyproject.toml` 的版本并推送到 main。桌面项目中的三段式版本号必须高于推送前版本和现有最高稳定标签。普通提交和拉取请求不会自动创建正式版。
 
-```powershell
-git tag -a v1.0.1 -m "StrongholdAssistant v1.0.1"
-git push origin v1.0.1
-```
-
-`.github/workflows/install.yml` 会构建六种 Maa 平台/架构组合（Windows、macOS、Linux × x64、arm64），另构建独立桌面版 Windows x64。所有任务成功后才创建同一个 GitHub Release，标题为 `StrongholdAssistant v1.0.1`，并上传七个 ZIP。单纯推送 `main` 不会重新运行旧 tag 的发版工作流；旧版 `v1.0.0` 的失败可在 Actions 中单独重试。
+`.github/workflows/install.yml` 构建六种 Maa 平台包及 Windows x64 桌面版，成功后签署更新清单并在本次提交创建对应的 v 标签和 GitHub Release。不要同时手动推送相同标签。失败时检查 Actions 日志，修复后重试原工作流或发布更高版本。仍支持单独推送版本标签的手动发版方式。
