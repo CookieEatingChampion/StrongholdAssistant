@@ -42,7 +42,13 @@ static class ManifestTests
             if (child.ExitCode != 0) throw new Exception("signer");
             var signed = DesktopUpdate.Verify(File.ReadAllText(Path.Combine(assets.FullName,"latest.json")),pub);
             if (signed.Size != 1024 || signed.Patch?.Size != 64) throw new Exception("signed delta");
-            Console.WriteLine("PASS Node release signer to .NET full and delta verification");
+            File.WriteAllBytes(Path.Combine(assets.FullName, "desktop-index.json"), new byte[512]);
+            using var indexed = System.Diagnostics.Process.Start(start)!;
+            await indexed.WaitForExitAsync();
+            var latest = DesktopUpdate.Verify(File.ReadAllText(Path.Combine(assets.FullName,"latest.json")),pub);
+            if (indexed.ExitCode != 0 || latest.Index?.Size != 512 || latest.Patch != null)
+                throw new Exception("signed index");
+            Console.WriteLine("PASS Node release signer to .NET full, delta and file index verification");
         }
         string Sign(string tag, bool corrupt = false)
         {

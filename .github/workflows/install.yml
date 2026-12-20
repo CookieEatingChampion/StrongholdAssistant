@@ -183,21 +183,6 @@ jobs:
       - name: Build standalone desktop package
         shell: pwsh
         run: .\desktop\build.ps1 -Version '${{ needs.meta.outputs.tag }}'
-      - name: Cache desktop file hashes by archive digest
-        uses: actions/cache@v4
-        continue-on-error: true
-        with:
-          path: .desktop-indexes
-          key: desktop-indexes-v1-${{ github.sha }}
-          restore-keys: desktop-indexes-v1-
-      - name: Build direct desktop deltas from compatible stable releases
-        shell: pwsh
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET: ${{ needs.meta.outputs.tag }}
-        run: |
-          python tools/desktop_delta.py --history "desktop/dist/$env:TARGET/StrongholdAssistant-Windows-$env:TARGET.zip" "$env:TARGET" .desktop-indexes
       - uses: actions/upload-artifact@v7
         with:
           name: StrongholdAssistant-Desktop-win-x86_64
@@ -274,9 +259,7 @@ jobs:
           desktop="artifacts/StrongholdAssistant-Desktop-win-x86_64/StrongholdAssistant-Windows-${RELEASE_TAG}.zip"
           test -f "$desktop"
           cp "$desktop" "release-assets/StrongholdAssistant-Desktop-win-x86_64-${RELEASE_TAG}.zip"
-          for patch in artifacts/StrongholdAssistant-Desktop-win-x86_64/*-to-"${RELEASE_TAG}".zip; do
-            if [ -f "$patch" ]; then cp "$patch" release-assets/; fi
-          done
+          python3 tools/desktop_index.py "release-assets/StrongholdAssistant-Desktop-win-x86_64-${RELEASE_TAG}.zip"
 
       - name: Sign desktop manifest
         if: needs.meta.outputs.is_prerelease == 'false'

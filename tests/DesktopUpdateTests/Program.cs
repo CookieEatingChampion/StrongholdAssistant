@@ -7,6 +7,7 @@ Directory.CreateDirectory(root);
 try
 {
     await ManifestTests.Run(root);
+    await IndexTests.Run(root);
     var live = Path.Combine(root, "live");
     var stage = Path.Combine(root, "stage");
     var backup = Path.Combine(root, "backup");

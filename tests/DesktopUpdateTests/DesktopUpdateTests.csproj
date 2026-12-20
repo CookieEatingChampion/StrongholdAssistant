@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="../../desktop/DesktopInstaller.cs" />
     <Compile Include="../../desktop/DesktopUpdate.cs" />
+    <Compile Include="../../desktop/DesktopIndex.cs" />
     <Compile Include="../../desktop/UpdateManifest.cs" />
     <EmbeddedResource Include="../../desktop/update-public.pem" LogicalName="update-public.pem" />
   </ItemGroup>

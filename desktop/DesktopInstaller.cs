@@ -109,7 +109,7 @@ internal static class DesktopInstaller
     internal sealed record Delta(string Base, string Target, Dictionary<string, string> Keep,
         Dictionary<string, string> Removed);
 
-    private static void CheckPath(string relative)
+    internal static void CheckPath(string relative)
     {
         var parts = relative.Split('/');
         if (relative.Contains('\\') || parts.Any(p => p.Length == 0 || p.EndsWith('.') || p.EndsWith(' ') ||
@@ -119,7 +119,7 @@ internal static class DesktopInstaller
             throw new InvalidDataException("安装包包含不允许的路径");
     }
 
-    private static string LivePath(string root, string relative)
+    internal static string LivePath(string root, string relative)
     {
         var path = root;
         foreach (var part in relative.Split('/'))

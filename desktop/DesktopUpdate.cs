@@ -5,9 +5,9 @@ using System.Text.Json;
 namespace StrongholdAssistant.Desktop;
 
 internal sealed record DesktopRelease(Version Version, string Tag, Uri DownloadUrl, string Hash, long Size,
-    DesktopRelease? Patch = null)
+    DesktopRelease? Patch = null, DesktopRelease? Index = null)
 {
-    internal string Description => Patch is null ? $"完整包 {Size / 1048576.0:F1} MB"
+    internal string Description => Index != null ? "按文件索引增量更新" : Patch is null ? $"完整包 {Size / 1048576.0:F1} MB"
         : $"增量包 {Patch.Size / 1048576.0:F1} MB · 完整包 {Size / 1048576.0:F1} MB";
 }
 
@@ -18,11 +18,11 @@ internal static partial class DesktopUpdate
         const string prefix = "StrongholdAssistant-Desktop-win-x86_64-";
         var archive = $"{prefix}{tag}.zip";
         var delta = $"{prefix}v{installed.ToString(3)}-to-{tag}.zip";
-        DesktopRelease? full = null, patch = null;
+        DesktopRelease? full = null, patch = null, index = null;
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
             var name = asset.GetProperty("name").GetString();
-            if (name != archive && name != delta) continue;
+            if (name != archive && name != delta && name != "desktop-index.json") continue;
             var expected = $"https://github.com/CookieEatingChampion/StrongholdAssistant/releases/download/{tag}/{name}";
             if (!asset.TryGetProperty("browser_download_url", out var address) || address.GetString() != expected ||
                 !asset.TryGetProperty("size", out var length) || !length.TryGetInt64(out long size) ||
@@ -30,24 +30,35 @@ internal static partial class DesktopUpdate
                 !asset.TryGetProperty("digest", out var field) || field.GetString() is not { Length: 71 } digest ||
                 !digest.StartsWith("sha256:", StringComparison.Ordinal) || !digest[7..].All(Uri.IsHexDigit))
             {
-                if (name == delta) continue;
+                if (name != archive) continue;
                 throw new InvalidDataException("完整包地址、大小或 SHA-256 无效");
             }
             var package = new DesktopRelease(version, tag, new Uri(expected), digest[7..].ToUpperInvariant(), size);
             if (name == archive) full = package;
-            else patch = package;
+            else if (name == delta) patch = package;
+            else if (size <= 8 * 1024 * 1024) index = package;
         }
         if (full == null) throw new InvalidOperationException($"{tag} 尚无 Windows 桌面版下载包，请稍后重试");
+        if (index != null) return full with { Index = index };
         return patch != null && patch.Size < full.Size ? full with { Patch = patch } : full;
     }
 
     internal static async Task<DesktopRelease> PrepareAsync(DesktopRelease release, IProgress<int> progress,
         CancellationToken token, Action fallback, string proxy = "system")
     {
-        if (release.Patch is { } patch)
+        if (release.Index != null || release.Patch != null)
         {
             try
             {
+                if (release.Index is { } index)
+                {
+                    await DownloadAsync(index, new Progress<int>(), token, proxy: proxy);
+                    using var input = DesktopInstaller.Verified(Path.Combine(DesktopInstaller.Folder, index.Hash + ".zip"), index.Hash);
+                    using var client = new HttpClient(Handler(proxy));
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("StrongholdAssistant/" + CurrentVersion);
+                    return await BuildIndexedAsync(release, input, DesktopInstaller.Root, client, progress, token);
+                }
+                var patch = release.Patch!;
                 await DownloadAsync(patch, progress, token, proxy: proxy);
                 using var file = DesktopInstaller.Verified(Path.Combine(DesktopInstaller.Folder, patch.Hash + ".zip"), patch.Hash);
                 using var zip = new System.IO.Compression.ZipArchive(file);
