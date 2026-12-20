@@ -183,19 +183,21 @@ jobs:
       - name: Build standalone desktop package
         shell: pwsh
         run: .\desktop\build.ps1 -Version '${{ needs.meta.outputs.tag }}'
-      - name: Build optional desktop delta from previous stable release
+      - name: Cache desktop file hashes by archive digest
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: .desktop-indexes
+          key: desktop-indexes-v1-${{ github.sha }}
+          restore-keys: desktop-indexes-v1-
+      - name: Build direct desktop deltas from compatible stable releases
         shell: pwsh
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ needs.meta.outputs.tag }}
         run: |
-          $target = '${{ needs.meta.outputs.tag }}'
-          $base = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq '.tag_name'
-          if ($LASTEXITCODE -ne 0 -or $base -notmatch '^v\d+\.\d+\.\d+$' -or $base -eq $target) { exit 0 }
-          $old = Join-Path $env:RUNNER_TEMP 'previous-desktop.zip'
-          gh release download $base --pattern "StrongholdAssistant-Desktop-win-x86_64-$base.zip" --output $old
-          if ($LASTEXITCODE -ne 0) { exit 0 }
-          python tools/desktop_delta.py $old "desktop/dist/$target/StrongholdAssistant-Windows-$target.zip" $base $target
+          python tools/desktop_delta.py --history "desktop/dist/$env:TARGET/StrongholdAssistant-Windows-$env:TARGET.zip" "$env:TARGET" .desktop-indexes
       - uses: actions/upload-artifact@v7
         with:
           name: StrongholdAssistant-Desktop-win-x86_64
