@@ -268,6 +268,11 @@ def analyze_scene(game, image: QImage, *, detailed=True) -> Scene:
             theme, frozen = candidate, ice > normal
             break
     if not theme:
+        from ..infrastructure.battle_units import infer_layout
+        collapsed = infer_layout(frame)
+        if collapsed is not None:
+            phase = "准备 · 商店收起" if collapsed else "准备 · 商店展开"
+            return Scene(phase, turn, bonds=_bonds(game, frame))
         return Scene("未识别到商店或战斗", turn)
     if not detailed:
         return Scene("准备 · 商店展开", turn, theme, bonds=_bonds(game, frame))

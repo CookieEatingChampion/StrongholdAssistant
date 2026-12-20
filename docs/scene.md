@@ -12,6 +12,14 @@
 
 等级优先用实拍模板，未覆盖的罗马数字按笔画间距判断。二级和五级当前只有合成笔画测试，仍需真实截图验证。截图中的费用以界面显示为准。实战地图仍需自行核对。当前商店中的人选不能推断为已拥有。
 
+## 棋盘定位
+
+v1.0.21 在归一化画面上搜索不同尺寸的阶数牌。先根据暗底与边框的亮度差找方框，再核对罗马数字笔画并合并重复目标。至少三个可信标牌支持同一组行列时，校正棋盘的缩放、偏移和左右位置。备战区使用独立列间距。标牌太少时仍沿用预设投影，在预期位置复查笔画。
+
+标牌被挡住时会检查格子上下两段的纹理，再用身份识别复核。没有可靠身份的无牌目标不输出。小人较大且原裁剪结果不稳定时，会扩大裁剪范围，要求阶数和原模型首选或模板首选支持新结果。留样和识别共用同一套定位方法。
+
+未匹配商店主题且没有检测到战斗时，至少四个标牌跨两行对齐、拟合分数和主体检查通过，才尝试按准备阶段核对。此时没有可靠的商店价格和金币数据，不据此给出消费建议。遮挡严重、缺少标牌或只有一排单位时仍可能漏检。定位数量、自动填名数量和正确填名数量应分开统计。
+
 ## 内置识别索引
 
 v1.0.20 支持本地 ONNX 干员模型，沿用原有核对页。模型和类别表不随本项目分发。已验证的流形终端 v2.0.14 资源位于其 `app/assets/operator-model/`。保留原始文件名 `sprite-model.onnx` 和 `sprite-model-classes.json`，按以下任一种方式使用：
@@ -43,7 +51,7 @@ node tools/render_spine.cjs ../Stronghold-RL/Stronghold-Protocol
 
 ```powershell
 $env:PYTHONPATH = (Resolve-Path agent).Path
-.venv\Scripts\python.exe -B -m unittest tests.test_scene tests.test_shop_themes tests.test_battle_units
+.venv\Scripts\python.exe -B -m unittest tests.test_scene tests.test_shop_themes tests.test_battle_units tests.test_scene_geometry tests.test_scene_classifier tests.test_tactics
 .venv\Scripts\python.exe -B -m tests.test_shop_cards
 ```
 

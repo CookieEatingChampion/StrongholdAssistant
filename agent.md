@@ -36,6 +36,8 @@
 
 ## 开发规范
 
+- 场面定位由 `scene_geometry.py` 搜索阶数牌并估计棋盘位置，`battle_units.py` 复核格子、主体与身份。修改投影或补检规则时运行 `tests.test_scene_geometry`，并对照同一批整图的站位、误检与自动填名变化。
+
 - 场面识别的可选本地 ONNX 推理由 `scene_classifier.py` 加载配对权重与类别表。模型文件保留在用户本地，分发包只携带运行库和原有内置索引。类型判定与身份复核见 `battle_units.py`，修改后覆盖 `tests.test_scene_classifier`、`tests.test_battle_units`、`tests.test_scene` 和 `tests.test_tactics`。
 
 - 独立场面分析页的快捷截图归档在 config/agnet-analysis/，不进入版本库。场面识别由 `desktop/runtime_services.py` 调用 `agent/weishu_app/application/scene_analysis.py`，读取 `assets/resource/pipeline/scene.json`。对外只提供受控纯文本。战斗小人素材及派生索引保留在 `debug/spine/`，校正样本保留在 config/scene/。battle_units.py 负责站位和候选，低置信度保留待确认。scene_advisor.py 只读本地阵容库，不转发原图、路径或 OCR 原文。生成方法和验证范围见 `docs/scene.md`。

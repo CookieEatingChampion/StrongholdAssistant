@@ -14,6 +14,7 @@ from PySide6.QtGui import QImage
 from .ban_image import _load_rgb
 from .paths import DATA, ASSETS, config_dir
 from .scene_classifier import classifier
+from .scene_geometry import ROWS, fit_board, scan
 
 
 @lru_cache(maxsize=1)
@@ -38,21 +39,19 @@ class Spot:
     strength: float
 
 
-def _grid(width, collapsed, factor):
-    # 相机收起商店时会重新取景。阶数牌在角色脚点的左上方。
-    if collapsed:
-        rows = [(148, 78), (210, 82), (279, 86), (353, 90)]
-    else:
-        rows = [(103, 65.5), (156, 68), (212, 70), (273, 73.5)]
-    for row, (top, pitch) in enumerate(rows):
+def _grid(width, collapsed, factor, fit):
+    center = (3 if collapsed else 3.5) + (2 if fit.left else 0)
+    for row, (top, pitch) in enumerate(ROWS[collapsed]):
         for col in range(1, 8):
-            foot = width / 2 + (col - 3 if collapsed else col - 3.5) * pitch
-            y = top + (98 if collapsed else 90)
-            yield row, col, round(foot), y, round(foot - 31 * factor), round(top + 90 * (1-factor))
+            x = width / 2 + (col - center) * pitch * fit.scale + fit.dx
+            y = 300 + (top - 300 + (98 if collapsed else 90)) * fit.scale + fit.dy
+            yield row, col, round(x), round(y), round(x - 31 * factor), round(
+                y - ((98 if collapsed else 90) - 90*(1-factor)) * fit.scale)
     for col in range(10):
-        x = width / 2 + (col - 5.5) * (97 if collapsed else 81)
-        y = 611 if collapsed else 495
-        yield -1, col, round(x), y, round(x - 33 * factor), round(y - 98 * factor)
+        # 收起商店时，镜头横移半个备战格，备战区与场地不共享列原点。
+        x = width / 2 + (col - (5 if collapsed else 5.5)) * (99 if collapsed else 81) * fit.scale
+        y = 300 + (311 if collapsed else 195) * fit.scale + fit.dy
+        yield -1, col, round(x), round(y), round(x - 33*factor), round(y - 98*factor*fit.scale)
 
 
 def _symbols():
@@ -85,32 +84,69 @@ def _badge(gray, x, y, delta):
     return float(scores[i,t]), int(t+1), int(i%11-5), int(i//11-3-delta)
 
 
+def _presence(gray, x, y, size):
+    """Two distinct textured regions reduce false triggers from floors and UI lines."""
+    body = gray[y-size:y-3, x-20:x+20]
+    if body.shape != (size-3, 40):
+        return False
+    for part in np.array_split(body, 2):
+        if (part.std() < 22 or (np.abs(np.diff(part, axis=1)) > 26).mean() < .13
+                or (np.abs(np.diff(part, axis=0)) > 26).mean() < .10):
+            return False
+    return True
+
+
+def infer_layout(frame):
+    """For unknown shop themes require several badges across two distinct rows."""
+    gray = _load_rgb(frame).mean(2, dtype='f')
+    badges = scan(gray, _SYMBOLS)
+    fits = [fit_board(frame.width(), badges, mode) for mode in (False, True)]
+    best = max(fits, key=lambda item: item.quality)
+    if (best.support >= 4 and best.rows >= 2 and best.quality >= 3.2
+            and sum(_presence(gray, b.x+31, b.y+round(94*best.scale), round(80*best.scale))
+                    for b in badges if b.y < 395 and b.score >= .7) >= 2):
+        return best.collapsed
+    return None
+
+
 def locate_spots(rgb, collapsed=False, factor=1.):
-    gray = rgb.mean(2)
-    for row, col, x, y, bx, by in _grid(rgb.shape[1], collapsed, factor):
-        if x < 53 or x + 53 >= gray.shape[1]:
-            continue
-        delta = 5 if row < 0 else 21
-        quality, tier, dx, dy = _badge(gray, bx, by, delta)
-        # 顶部盟约可能遮挡一阶数字，按预期位置复核残留的竖笔和暗底。
-        if quality < .72 and row == 0 and not collapsed:
-            patch = gray[by-7:by+8,bx-5:bx+8]
-            if patch.shape == (15,13):
-                best = max(range(2,10), key=lambda k: patch[2:13,k:k+2].mean())
-                if (patch[2:13,best:best+2].mean() > 70 and
-                        patch[2:13,best+2:best+4].mean() < 46 and
-                        patch[2:13,best:best+2].std() < 26):
-                    quality, tier, dx, dy = .73, 1, best-5, 0
-        if quality < .72:
-            if row != 0 or col not in (2,3,4,5) or collapsed:
-                continue
-            # 顶部图标覆盖徽标时，另用全阶模型检索，仅强匹配可补位。
-            body = gray[y-50:y-3, x-21:x+21]
-            if (np.abs(np.diff(body, axis=1)) > 32).mean() < .10:
-                continue
-            tier, dx, dy = 0, 0, 0
+    gray = rgb.mean(2, dtype='f')
+    badges = scan(gray, _SYMBOLS)
+    fit = fit_board(rgb.shape[1], badges, collapsed, factor)
+    for row, col, x, y, bx, by in _grid(rgb.shape[1], collapsed, factor, fit):
         size = (95 if row < 0 else 85) if collapsed else (82 if row < 0 else 72 + 2*row)
-        yield Spot(row, col, x, y + min(dy+2, 0), tier, size, bx+dx, by+dy, quality)
+        size = round(size * fit.scale)
+        if x < 75 or x + 75 >= gray.shape[1] or y < size+50 or y+34 >= gray.shape[0] or by < 36:
+            continue
+        # Search windows are smaller than half a cell, so two cells cannot own
+        # the same anchor. A raised platform shifts a badge upward, never sideways.
+        above, below = (24, 23) if row < 0 else (25, 13)
+        hit = max((b for b in badges if abs(b.x-bx) <= 20 and -above <= b.y-by <= below),
+                  key=lambda b: b.score, default=None)
+        if hit and hit.score >= (.64 if fit.support else .72):
+            quality, tier, dx, dy = hit.score, hit.tier, hit.x-bx, hit.y-by
+        else:
+            # Local fallback for missing/occluded borders, notably the top row.
+            quality, tier, dx, dy = _badge(gray, bx, by, 5 if row < 0 else 21)
+        if quality < .72 and row == 0 and not collapsed and not hit:
+            patch = gray[by-7:by+8,bx-5:bx+8]
+            best = max(range(2,10), key=lambda k: patch[2:13,k:k+2].mean())
+            if (patch[2:13,best:best+2].mean() > 70 and
+                    patch[2:13,best+2:best+4].mean() < 46 and
+                    patch[2:13,best:best+2].std() < 26):
+                quality, tier, dx, dy = .73, 1, best-5, 0
+        foot_x = x + dx if abs(dx) > 3 else x
+        foot_y = y + dy if abs(dy) > 3 else y
+        if quality < .72 and not (fit.support and quality >= .62 and _presence(gray, foot_x, foot_y, size)):
+            # Occlusion rescue still requires independent identity verification.
+            if not _presence(gray, x, y, size):
+                continue
+            tier, dx, dy, foot_x, foot_y = 0, 0, 0, x, y
+        # A badge on the next row can intrude into the sides of an empty cell.
+        core = gray[foot_y-size:foot_y-3, foot_x-12:foot_x+12]
+        if core.std() < 9 or (np.abs(np.diff(core, axis=1)) > 18).mean() < .025:
+            continue
+        yield Spot(row, col, foot_x, foot_y, tier, size, bx+dx, by+dy, quality)
 
 
 class Gallery:
@@ -357,6 +393,20 @@ def read_units(game, frame, *, collapsed=False, factor=1.):
         if model is not None:
             try:
                 prediction = model.predict(tile)
+                # Preserve the original crop for ordinary matches. Large sprites
+                # can extend outside it, especially with the shop collapsed.
+                if (not prediction.stable and spot.tier and not compact and not stacked
+                        and spot.strength >= .7 and not matches):
+                    half = round(spot.size * .86)
+                    mid = spot.badge_y + round(spot.size * .6)
+                    height = round(half * 1.16)
+                    if (half <= spot.x <= rgb.shape[1]-half and height <= mid <= rgb.shape[0]-height):
+                        wide = rgb[mid-height:mid+height, spot.x-half:spot.x+half].astype('uint8')
+                        other = model.predict(wide)
+                        if (other.stable and tiers.get(other.name) == spot.tier
+                                and (other.name == prediction.name or
+                                     (ranked and other.name == ranked[0][0]))):
+                            prediction = other
             except Exception as exc:
                 logging.getLogger("stronghold.capture").warning("场面模型推理失败，回退到模板 · %s", exc)
                 model = None
