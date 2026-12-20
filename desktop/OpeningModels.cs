@@ -15,7 +15,8 @@ internal sealed record Recognition(bool Ok, string Reason, string[] Main, string
 internal sealed record BanGroup(string Name, string[] Ids);
 internal sealed record OpeningBans(BanGroup[] Groups, string[] Banned, string[] PreferredBanned);
 internal sealed record RecommendationContext(string[] BannedBonds, string Boss, string[] Training, string Map);
-internal sealed record CaptureSize(int Width, int Height, string Actual = "unknown");
+internal sealed record CaptureSize(int Width, int Height, string Actual = "unknown",
+    bool Paired = false, string? CaptureNote = null);
 internal sealed record CaptureSettings(string Device, bool Tray, string? Font, string? HighlightScope, bool Configured, int FontSize = 15, string PcMethod = "FramePool");
 internal sealed record StartupWarmup(bool Connected, string DeviceError, bool OcrReady, string OcrError);
 

@@ -304,7 +304,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
 
     internal CaptureWorker? CaptureService { get; set; }
 
-    internal async Task<CaptureSize> CaptureAsync(string output)
+    internal async Task<CaptureSize> CaptureAsync(string output, string? sceneShopOutput = null)
     {
         var device = Selected;
         var mode = IsPc ? PcMethod.Name : device.Name;
@@ -313,7 +313,8 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         try
         {
             var service = CaptureService ?? throw new InvalidOperationException("截图服务尚未就绪");
-            var result = await service.CaptureAsync(device.Id, output);
+            var result = sceneShopOutput == null ? await service.CaptureAsync(device.Id, output)
+                : await service.CaptureSceneAsync(device.Id, output, sceneShopOutput);
             Status = $"截图成功 · {mode} · {result.Width} × {result.Height}";
             return result;
         }

@@ -6,7 +6,7 @@ import logging
 import sys
 from ctypes import wintypes
 from enum import StrEnum
-from threading import Lock
+from threading import RLock
 from time import monotonic, sleep
 
 from PySide6.QtGui import QImage
@@ -30,7 +30,7 @@ DEVICE_LABELS = {
 
 PC_METHODS = ("FramePool", "PrintWindow", "DXGI_DesktopDup_Window", "ScreenDC")
 _PC_TITLES = {"明日方舟", "明日方舟 pc", "arknights", "アークナイツ", "명일방주"}
-_CAPTURE_LOCK = Lock()
+_CAPTURE_LOCK = RLock()
 _LOG = logging.getLogger("stronghold.capture")
 
 
@@ -233,6 +233,39 @@ class CaptureSession:
                 self._failed_method = None
                 self._pc_retry_at = 0.
             return result(frame)
+
+    def capture_scene(self, device, output, shop_output):
+        from ..application.scene_capture import capture_board
+
+        # Pin the reader for the whole transaction. Never reconnect to another
+        # emulator/window between detecting the button and sending the click.
+        with _CAPTURE_LOCK:
+            first, hwnd, actual = self.capture_with_source(
+                device, require_game=True, wait_for_foreground=True, log_reuse=True)
+            reader = self._reader
+
+            def collapse(x, y):
+                if device == CaptureDevice.PC:
+                    from maa.toolkit import Toolkit
+                    if hwnd not in {w.hwnd for w in _pc_windows(Toolkit.find_desktop_windows())}:
+                        raise RuntimeError("原游戏窗口已切换")
+                    if client_size(hwnd) != (first.width(), first.height()):
+                        raise RuntimeError("游戏窗口尺寸发生变化")
+                    post = ctypes.WinDLL("user32", use_last_error=True).PostMessageW
+                    post.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+                    post.restype = wintypes.BOOL
+                    point = (y << 16) | x
+                    # Address only this Unity client. Never move the system cursor.
+                    for message, buttons in ((0x200, 0), (0x201, 1), (0x202, 0)):
+                        if not post(hwnd, message, buttons, point):
+                            raise ctypes.WinError(ctypes.get_last_error())
+                        if buttons:
+                            sleep(.06)
+                else:
+                    reader.collapse_shop(x, y)
+
+            result = capture_board(first, lambda: reader(True, False), collapse, output, shop_output)
+            return dict(result, actual=actual)
 
     def _release(self, reason: str) -> None:
         if self._reader is None:

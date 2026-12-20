@@ -12,14 +12,14 @@
         <Button Content="上传诊断" Name="ReportButton" Click="ReportScene" IsEnabled="False"/>
       </StackPanel>
       <TextBlock Grid.Column="1" Name="Feedback" VerticalAlignment="Center" TextWrapping="Wrap"
-                 Text="快捷截图会在本机保存原图和识别结果"/>
+                 Text="快捷截图和顾问会记录并收起已展开的商店"/>
       <Button Grid.Column="2" Content="打开归档" Click="OpenArchive"/>
     </Grid>
     <suki:GlassCard Grid.Row="1" Padding="12">
       <ContentControl Name="Results" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="460">
           <TextBlock Text="场面分析" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
-          <TextBlock Text="在准备阶段截取完整游戏画面，查看顶部盟约激活状态和层数，核对场上与备战区干员后可导入模拟器。"
+          <TextBlock Text="准备阶段使用快捷截图，自动记录并收起商店，再核对场上干员。已收起时直接截图。"
                      TextWrapping="Wrap" TextAlignment="Center"/>
           <TextBlock Text="手动导入的图片不会自动归档" Opacity="0.7" HorizontalAlignment="Center"/>
         </StackPanel>

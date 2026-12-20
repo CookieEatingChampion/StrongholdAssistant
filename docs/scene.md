@@ -1,10 +1,20 @@
 # 本地场面分析和战斗小人素材
 
-打开「场面分析」，选择「快捷截图」或「导入截图」查看原始截图对应的建议，选择「置顶顾问」打开独立小窗。点击「给个建议」时小窗暂时隐藏，读取一次画面后显示本地规则建议。临时截图用完删除。建议从截图完成起保留 15 秒，操作后要重新点一次。没有持续监控，手动纠错也不会重算原始快照。只在点击导入时修改模拟器，不操作游戏。模型接入与示例见[战术顾问与站位预览](tactics.md)。
+打开「场面分析」，选择「快捷截图」或在「置顶顾问」中点「给个建议」。准备阶段若确认商店展开，助手先保存商店原图，再复查同一设备的画面，向右下角收起按钮发送一次点击。商店保持收起，不会购买、刷新或再次切换。PC 只向目标游戏客户区发送消息，模拟器使用同一 ADB 连接并复查前台应用。收起动作期间请勿切换设备或操作游戏。
+
+商店已收起时直接读取棋盘。战斗或不确定时不点击。未取得稳定的收起画面时保留原图，提示手动收起后重试。导入图片、重新识别、设置页截图和开局分析不会操作商店。顾问隐藏小窗后读取画面，与快捷截图使用相同的识别入口，临时截图用完删除。建议显示截图时间和识别耗时，从返回起保留 15 秒，局面变化后请重新分析，手动纠错不会重算建议。模型接入与示例见[战术顾问与站位预览](tactics.md)。
+
+## 收起商店后的识别
+
+收起后连续检测棋盘稳定性，等待最多约 4 秒，单次设备读取耗时另计。商店商品、费用、金币和冻结状态从收起前的截图提取。回合、盟约和站位以棋盘截图为准。若两图的已知回合、主题、尺寸或商店状态冲突，不合并商店数据。场上识别保留原画幅和顶部盟约，遮掉备战和装备区域，按末排位置保留人物脚部。备战区另取一张保留顶部盟约和下方备战排的画面，两路在隔离的浏览器会话分别调用完整识别入口。备战区按原格号返回，行号为 -1，空位不前移，同名干员按位置分别保留。核对页和留样仍使用未遮挡的原图。
+
+快捷截图、重新识别和导入收起画面优先在本机调用流形终端 v2.0.25 的完整截图识别流程。需要 Edge 和该版解压目录中的 app 文件夹（含 runtime/node.exe）。源码运行先执行 `npm ci --prefix tools/liuxing-driver --ignore-scripts`。桌面打包会安装驱动，不附带流形程序、权重或测试图。可将 `SHCALC_APP_DIR` 指向 app 文件夹，或把 `流形终端-v2.0.25/流形终端/app` 放在助手目录或上级目录。也支持当前用户的标准安装目录及项目内 `debug/liuxing/v2.0.25/流形终端/app`。识别前校验本地服务、页面、Node 和模型文件。会话不继承浏览器历史订正，不提交反馈。
+
+只自动填写流形采纳且当前赛季可用的身份。未采纳或未收录的身份显示“未识别干员”。普通和精锐以最终已识别卡片为准，其余位置读取 form 字段，不依赖身份是否采纳。无明确状态时保留待确认。流形不可用时显示原因并回退到本地识别。若只配置了 `STRONGHOLD_SCENE_MODEL_DIR` 并希望同时启用独立流形程序，可另设 `SHCALC_APP_DIR`。
 
 ## 快捷截图归档
 
-「打开归档」进入 config/agnet-analysis/。每次快捷截图按日期和时间分目录，screenshot.png 为原图，result.json 为原始结果，包含设备、时间、应用版本、状态、候选和错误信息。截图失败时可能仅有错误记录。重新识别在原目录追加 retry-*.json，不覆盖首次结果。手动导入不自动归档。归档仅在本机保存，不自动清理，可自行删除不需要的子目录。
+「打开归档」进入 config/agnet-analysis/。每次快捷截图按日期和时间分目录，screenshot.png 为核对页原图，shop.png 为收起前的商店截图。result.json 保存设备、时间、应用版本、双帧状态、商店、候选和错误信息。截图失败时可能仅有错误记录。重新识别在原目录追加 retry-*.json，仅在 paired 为真时复用商店原图。手动导入不自动归档。归档仅在本机保存，不自动清理，可自行删除不需要的子目录。
 
 ## 场面字段
 
@@ -51,7 +61,7 @@ node tools/render_spine.cjs ../Stronghold-RL/Stronghold-Protocol
 
 ```powershell
 $env:PYTHONPATH = (Resolve-Path agent).Path
-.venv\Scripts\python.exe -B -m unittest tests.test_scene tests.test_shop_themes tests.test_battle_units tests.test_scene_geometry tests.test_scene_classifier tests.test_tactics
+.venv\Scripts\python.exe -B -m unittest tests.test_scene_capture tests.test_scene tests.test_shop_themes tests.test_battle_units tests.test_scene_geometry tests.test_scene_classifier tests.test_tactics
 .venv\Scripts\python.exe -B -m tests.test_shop_cards
 ```
 

@@ -14,7 +14,7 @@ internal sealed record SceneSpot(int Row, int Col, int X, int Y, int Size, int T
 internal sealed record SceneBond(string Name, bool? Active, int? Stacks, bool ActivationOnly = false);
 internal sealed record SceneReview(string Summary, string Note, bool Ready, int Width, int Top,
     double Scale, bool Collapsed, SceneSpot[] Units, SceneBond[] Bonds,
-    string? Advice = null, string[]? Economy = null);
+    string? Advice = null, string[]? Economy = null, System.Text.Json.JsonElement? Shop = null);
 internal sealed record ReviewedUnit(int Row, int Col, string Name, bool? Elite);
 
 public sealed partial class SceneView : UserControl, IDisposable
@@ -27,6 +27,7 @@ public sealed partial class SceneView : UserControl, IDisposable
     private Window? _advisor;
     private string? _path;
     private SceneArchive? _archive;
+    private bool _capturing;
     private DiagnosticSource? _source;
     private Func<DiagnosticSample>? _report;
 
@@ -82,7 +83,10 @@ public sealed partial class SceneView : UserControl, IDisposable
         window.Closed += (_, _) => { expiry.Stop(); _advisor = null; };
         ask.Click += async (_, _) =>
         {
+            if (_capturing) { answer.Text = "正在截取场面，请稍后再试"; return; }
+            _capturing = true;
             var path = SettingsView.TempScreenshot();
+            var shop = SettingsView.TempScreenshot();
             expiry.Stop();
             ask.IsEnabled = false;
             answer.Text = "正在读取局面…";
@@ -91,16 +95,17 @@ public sealed partial class SceneView : UserControl, IDisposable
                 window.Hide();
                 await Task.Delay(120);
                 if (_advisor != window) return;
-                await settings.CaptureAsync(path);
+                var capture = await settings.CaptureAsync(path, shop);
                 if (_advisor != window) return;
                 window.Show();
                 var stamp = DateTime.Now;
-                var result = await GameBridge.RunAsync<SceneReview>(new { action = "sceneReview", file = path }, 30);
-                var remaining = TimeSpan.FromSeconds(15) - (DateTime.Now - stamp);
+                var result = await GameBridge.RunAsync<SceneReview>(new { action = "sceneReview", file = path,
+                    shopFile = capture.Paired ? shop : null }, 150);
+                var age = (int)(DateTime.Now - stamp).TotalSeconds;
                 if (_advisor != window) return;
-                if (remaining <= TimeSpan.Zero) { answer.Text = "画面已过期，请重试"; return; }
-                answer.Text = $"{stamp:HH:mm:ss} 快照 · 操作后请重算\n{result.Advice}";
-                expiry.Interval = remaining;
+
+                answer.Text = $"{stamp:HH:mm:ss} 快照 · 已过 {age} 秒，操作后请重算\n{capture.CaptureNote}\n{result.Advice}";
+                expiry.Interval = TimeSpan.FromSeconds(15);
                 expiry.Start();
             }
             catch (Exception ex) { answer.Text = ex.Message; }
@@ -108,8 +113,12 @@ public sealed partial class SceneView : UserControl, IDisposable
             {
                 if (_advisor == window && !window.IsVisible) window.Show();
                 ask.IsEnabled = true;
-                try { File.Delete(path); }
-                catch (Exception ex) { answer.Text += $"\n临时截图清理失败 · {ex.Message}"; }
+                _capturing = false;
+                foreach (var temp in new[] { path, shop })
+                {
+                    try { File.Delete(temp); }
+                    catch (Exception ex) { answer.Text += $"\n临时截图清理失败 · {ex.Message}"; }
+                }
             }
         };
         window.Show();
@@ -140,6 +149,7 @@ public sealed partial class SceneView : UserControl, IDisposable
     private async Task Run(string? path, SceneArchive? archive = null)
     {
         if (_settings == null || !Actions.IsEnabled || TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (_capturing) { Feedback.Text = "正在截取场面，请稍后再试"; return; }
         Actions.IsEnabled = false;
         Retry.IsEnabled = false;
         _report = null;
@@ -158,8 +168,16 @@ public sealed partial class SceneView : UserControl, IDisposable
                 var device = _settings.Selected;
                 archive = new SceneArchive(ArchiveRoot, device.Id) { Source = _source };
                 archive.Record("capturing");
-                Feedback.Text = device.Id == "pc" ? "正在截图，请切回游戏窗口" : $"正在截图 · {device.Name}";
-                _source = archive.Source = _source.WithFrame(await _settings.CaptureAsync(archive.ImagePath));
+                Feedback.Text = "正在记录商店并等待棋盘稳定，请勿操作游戏";
+                _capturing = true;
+                try
+                {
+                    var frame = await _settings.CaptureAsync(archive.ImagePath, archive.ShopPath);
+                    archive.Paired = frame.Paired;
+                    archive.CaptureNote = frame.CaptureNote;
+                    _source = archive.Source = _source.WithFrame(frame);
+                }
+                finally { _capturing = false; }
                 path = archive.ImagePath;
             }
             else archive?.BeginRetry();
@@ -167,14 +185,17 @@ public sealed partial class SceneView : UserControl, IDisposable
             _archive = archive;
             Retry.IsEnabled = true;
             archive?.Record("analyzing");
-            Feedback.Text = "正在本地识别场面和干员…";
+            Feedback.Text = (archive?.CaptureNote is { Length: > 0 } note ? note + " · " : "") + "正在本地识别场面和干员…";
             _preview = new Bitmap(path);
             _source = _source with { Width = _preview.PixelSize.Width, Height = _preview.PixelSize.Height };
             using var stream = new MemoryStream();
             _preview.Save(stream);
             snapshot = stream.ToArray();
             Results.Content = new Image { Source = _preview, Stretch = Stretch.Uniform };
-            var result = await GameBridge.RunAsync<SceneReview>(new { action = "sceneReview", file = path }, 60);
+            var result = await GameBridge.RunAsync<SceneReview>(new { action = "sceneReview", file = path,
+                shopFile = archive is { Paired: true } ? archive.ShopPath : null }, 150);
+            if (archive?.CaptureNote is { Length: > 0 } captureNote)
+                result = result with { Note = captureNote + " · " + result.Note };
             archive?.Record("completed", result);
             archive = null;
             ShowResult(path, _preview, result, owner, new(_source, "场面识别", result, snapshot) { Created = created });
@@ -242,7 +263,8 @@ public sealed partial class SceneView : UserControl, IDisposable
         var states = new[] { "待确认", "普通", "精锐" };
         if (result.Ready)
         {
-            panel.Children.Add(new TextBlock { Text = "场上与备战区", FontSize = 18, FontWeight = FontWeight.Bold });
+            panel.Children.Add(new TextBlock { Text = "场上与备战区",
+                FontSize = 18, FontWeight = FontWeight.Bold });
             panel.Children.Add(new TextBlock { Text = "候选分数来自模型或模板，仅供核对。可更换位置、姓名和精锐状态，误检请选“忽略”。",
                 TextWrapping = TextWrapping.Wrap });
             panel.Children.Add(rows);
@@ -256,19 +278,19 @@ public sealed partial class SceneView : UserControl, IDisposable
             if (pos < 0) { message.Text = "没有可补录的空位"; return; }
             var location = new ComboBox { ItemsSource = slots.Select(s => Location(s.row,s.col)).ToArray(),
                 SelectedIndex = pos, Width = 152 };
-            var choices = new[] { "待确认", "忽略" }.Concat(spot?.Candidates.Select(c => c.Name) ?? [])
+            var choices = new[] { "未识别干员", "忽略" }.Concat(spot?.Candidates.Select(c => c.Name) ?? [])
                 .Concat(names).Distinct().ToArray();
             var identity = new ComboBox { ItemsSource = choices, Width = 144,
                 SelectedIndex = spot?.Kind == "nonOperator" ? 1 : Math.Max(0, Array.IndexOf(choices,spot?.Name)) };
             var elite = new ComboBox { ItemsSource = states, Width = 105,
                 SelectedIndex = spot?.Elite switch { true => 2, false => 1, _ => 0 } };
             var save = new CheckBox { Content = "留样", IsVisible = spot != null };
-            identity.SelectionChanged += (_, _) => { elite.SelectedIndex = 0; save.IsChecked = false; };
+            identity.SelectionChanged += (_, _) => { save.IsChecked = false; };
             location.SelectionChanged += (_, _) => { save.IsChecked = false; save.IsEnabled = location.SelectedIndex == pos; };
             ReviewedUnit Read()
             {
                 var (row,col) = slots[Math.Max(0, location.SelectedIndex)];
-                return new(row,col,identity.SelectedItem as string ?? "待确认",
+                return new(row,col,identity.SelectedIndex <= 0 ? "待确认" : (string)identity.SelectedItem!,
                     elite.SelectedIndex switch { 2 => true, 1 => false, _ => null });
             }
             editors.Add((Read,save,spot));
@@ -289,8 +311,8 @@ public sealed partial class SceneView : UserControl, IDisposable
             string reason = spot switch
             {
                 null => "手动补录",
+                { Kind: "unknown" } => "未识别干员",
                 { Kind: "nonOperator" } => "疑似召唤物或道具，可改选干员",
-                { Kind: "unknown" } => "类型待确认，请核对或忽略",
                 _ => (spot.Tier > 0 ? $"{spot.Tier} 阶" : "阶数被遮挡") + "  ·  " +
                     string.Join("   ",spot.Candidates.Select(c => $"{c.Name} {c.Score:F2}"))
             };
@@ -300,7 +322,14 @@ public sealed partial class SceneView : UserControl, IDisposable
             grid.Children.Add(details);
             rows.Children.Add(grid);
         }
-        foreach (var spot in result.Units) AddRow(spot);
+        foreach (var bench in new[] { false, true })
+        {
+            var group = result.Units.Where(u => (u.Row < 0) == bench).ToArray();
+            if (result.Ready)
+                rows.Children.Add(new TextBlock { Text = $"{(bench ? "备战区" : "场上")} · {group.Length} 格",
+                    FontWeight = FontWeight.SemiBold });
+            foreach (var spot in group) AddRow(spot);
+        }
         _report = () => sample with {
             Edits = editors.Select(e => e.Read()).ToArray(),
             Labels = editors.Where(e => e.Save.IsChecked == true && e.Save.IsEnabled)

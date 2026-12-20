@@ -80,13 +80,20 @@ def handle_runtime(game, request: dict):
                 raise ValueError("无法读取场面截图")
             if request["action"] == "sceneConfirm":
                 return remember_scene(game, image, request)
-            result = review_scene(game, image, tactical=request["action"] == "sceneReview")
+            shop = QImage(request["shopFile"]) if request.get("shopFile") else None
+            if shop is not None and shop.isNull():
+                raise ValueError("无法读取已记录的商店截图")
+            result = review_scene(game, image, tactical=request["action"] == "sceneReview",
+                                  shop_image=shop, full=True)
             return result if request["action"] == "sceneReview" else scene_text(result)
         case "recognize":
             image = QImage(request["file"])
             if image.isNull():
                 raise ValueError("无法读取图片")
             return recognize(game, image)
+        case "sceneCapture":
+            return CAPTURE_SESSION.capture_scene(CaptureDevice(request["device"]),
+                                                 request["output"], request["shopOutput"])
         case "capture":
             image, actual = screenshot(request)
             if not image.save(str(Path(request["output"])), "PNG"):

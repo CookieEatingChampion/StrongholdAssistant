@@ -36,6 +36,8 @@
 
 ## 开发规范
 
+- 仅场面快捷截图和置顶顾问主动请求 `sceneCapture` 时，`scene_capture.py` 可在确认准备阶段商店展开后保存原图并收起一次。普通截图、导入与重试不发送输入。收起画面由 `liuxing_scene.py` 裁剪并适配已校验的本地流形程序，驱动依赖锁在 `tools/liuxing-driver`。修改后运行 `tests.test_scene_capture` 并检查归档配对和失败回退。
+
 - 场面定位由 `scene_geometry.py` 搜索阶数牌并估计棋盘位置，`battle_units.py` 复核格子、主体与身份。修改投影或补检规则时运行 `tests.test_scene_geometry`，并对照同一批整图的站位、误检与自动填名变化。
 
 - 场面识别的可选本地 ONNX 推理由 `scene_classifier.py` 加载配对权重与类别表。模型文件保留在用户本地，分发包只携带运行库和原有内置索引。类型判定与身份复核见 `battle_units.py`，修改后覆盖 `tests.test_scene_classifier`、`tests.test_battle_units`、`tests.test_scene` 和 `tests.test_tactics`。

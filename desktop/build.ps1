@@ -36,10 +36,17 @@ if ($LASTEXITCODE -ne 0) { throw '场面识别索引校验失败' }
 
 $serviceTools = Join-Path $pack 'tools'
 [void][IO.Directory]::CreateDirectory($serviceTools)
-foreach ($script in @('AlphaArk.cmd', 'setup_alpha_ark.py', 'start_alpha_ark.py')) {
+foreach ($script in @('AlphaArk.cmd', 'setup_alpha_ark.py', 'start_alpha_ark.py', 'run_liuxing.cjs')) {
     Copy-Item -LiteralPath (Join-Path $root "tools/$script") -Destination $serviceTools
 }
 Copy-Item -LiteralPath (Join-Path $root 'docs/tactics.md') -Destination $serviceTools
+$driver = Join-Path $serviceTools 'liuxing-driver'
+[void][IO.Directory]::CreateDirectory($driver)
+foreach ($file in @('package.json', 'package-lock.json')) {
+    Copy-Item -LiteralPath (Join-Path $root "tools/liuxing-driver/$file") -Destination $driver
+}
+& npm.cmd ci --prefix $driver --ignore-scripts --no-audit --no-fund --no-bin-links
+if ($LASTEXITCODE -ne 0) { throw '流形本地浏览器驱动安装失败' }
 $exe = Join-Path $pack 'StrongholdAssistant.exe'
 Move-Item -LiteralPath (Join-Path $pack 'StrongholdAssistant.Desktop.exe') -Destination $exe -Force
 foreach ($file in @($exe, (Join-Path $pack 'coreclr.dll'),

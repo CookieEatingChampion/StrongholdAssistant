@@ -355,7 +355,7 @@ def _decide(spot, ranked, conflict, prediction, tiers, compact, stacked, sample_
     return "operator", "", ranked
 
 
-def read_units(game, frame, *, collapsed=False, factor=1.):
+def read_units(game, frame, *, collapsed=False, factor=1., field_only=False, bench_only=False):
     gallery = _available(game)
     model = classifier()
     examples = list(_examples())
@@ -364,6 +364,10 @@ def read_units(game, frame, *, collapsed=False, factor=1.):
     rgb = _load_rgb(frame).astype('f')
     results = []
     for spot in locate_spots(rgb, collapsed, factor):
+        if bench_only and (spot.row >= 0 or spot.badge_y < 490):
+            continue
+        if field_only and (spot.row < 0 or spot.badge_y >= 400):
+            continue
         body, marker = _descriptor(rgb, spot)
         scores = dict(gallery.rank(rgb, spot)) if gallery else {}
         # 透视与脚底光圈可能让脚点偏低。只复核有可靠徽标的临界候选，

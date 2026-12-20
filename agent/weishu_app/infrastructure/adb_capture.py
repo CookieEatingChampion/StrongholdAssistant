@@ -198,6 +198,15 @@ def _connect_adb(adb_path: Path, targets: list[tuple[str, dict]], name: str, *,
                 last_verified = monotonic()
             return capture_image(adb)
 
+        def collapse_shop(x, y):
+            # Bypass the screenshot verification cache immediately before input.
+            foreground = adb.post_shell("dumpsys activity activities", timeout=3000).wait()
+            if not foreground.succeeded or not _arknights_in_foreground(foreground.get()):
+                raise GameNotForeground("模拟器前台已切换，未收起商店")
+            if not adb.post_click(x, y).wait().succeeded:
+                raise RuntimeError("模拟器收起商店操作失败")
+
+        read.collapse_shop = collapse_shop
         return read(require_game, False), read
 
     errors = []

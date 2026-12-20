@@ -1,5 +1,7 @@
-"""单帧场面分析。只将受控字段转换为文本，不转发截图或自由 OCR 原文。"""
-from dataclasses import asdict, dataclass
+"""场面分析。商店和站位可来自同一次采集的两帧。"""
+from dataclasses import asdict, dataclass, replace
+import logging
+import subprocess
 import re
 from unicodedata import normalize as unicode_normalize
 
@@ -230,10 +232,18 @@ class Scene:
 
 
 def _client_frame(image: QImage) -> QImage:
-    """仅在顶部存在纯色标题栏且剩余画面接近 16:9 时去掉窗口装饰。"""
+    """识别 Windows 浅色标题栏，保留客户区原始比例及坐标。"""
     from ..infrastructure.shop_themes import _gray
 
     width = image.width()
+    if width >= 900 and image.height() >= 480:
+        band = _gray(image.copy(width//4, 0, width//2, 86))
+        if band[4:17].std() < 6 and band[8].mean() > 195:
+            for y in range(18, 85):
+                if band[y].std() > 14 or band[y].mean() < band[8].mean()-60:
+                    if 1.45 <= width/(image.height()-y) <= 2.5:
+                        return image.copy(0, y, width, image.height()-y)
+                    break
     height = round(width * 9 / 16)
     extra = image.height() - height
     if 18 <= extra <= 84:
@@ -254,9 +264,10 @@ def analyze_scene(game, image: QImage, *, detailed=True) -> Scene:
     if not cards:
         if is_battle_frame(frame):
             return Scene("战斗", turn, bonds=_bonds(game, frame))
-        for theme in THEMES:
-            if _matches(frame, "Scene" + theme.title() + "Collapsed", frame.width() - 1280):
-                return Scene("准备 · 商店收起", turn, theme, bonds=_bonds(game, frame))
+        from .scene_capture import shop_state
+        state = shop_state(frame)
+        if state and not state.opened:
+            return Scene("准备 · 商店收起", turn, state.theme, bonds=_bonds(game, frame))
     theme = cards[0].theme if cards else None
     dx = shop.width() - 1280
     frozen = None
@@ -338,10 +349,34 @@ def _options(scene):
             lines.append(f"{action}，花费 {price}，剩余 {scene.gold-price}")
     return lines
 
-def review_scene(game, image, *, tactical=False):
+def _field_units(game, client, frame, scale, full):
+    from ..infrastructure import liuxing_scene as engine
+    from ..infrastructure.battle_units import read_units
+    field, grid, fit = engine.crop_field(client, frame, scale)
+    bench = engine.crop_bench(client)
+    reason = "快速顾问" if not full else "未找到已校验的流形 v2.0.25"
+    if full:
+        try:
+            app = engine.installation()
+            if app:
+                placed, reserve = engine.run(app, field, bench)
+                units = engine.map_units(game, placed, frame.width(), grid, fit, scale)
+                waiting = engine.map_units(game, reserve, frame.width(), grid, fit, scale, bench=True)
+                return units + waiting, (f"场上 {len(units)} 格 · 备战区 {len(waiting)} 格 · "
+                                         "普通和精锐为识别结果，请核对")
+        except (OSError, RuntimeError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError) as exc:
+            logging.getLogger("stronghold.capture").warning("流形识别失败 · %s", exc)
+            reason = str(exc) if isinstance(exc, RuntimeError) else "流形识别失败或超时"
+    units, available = read_units(game, _shop_frame(field), collapsed=True, factor=scale, field_only=True)
+    reserve, _ = read_units(game, _shop_frame(bench), collapsed=True, factor=scale, bench_only=True)
+    return units + reserve, reason + (" · 使用本地模型或模板" if available else " · 索引不可用，请手动补录")
+
+
+def review_scene(game, image, *, tactical=False, shop_image=None, full=False):
     from ..infrastructure.battle_units import read_units
     scene = analyze_scene(game, image, detailed=tactical)
-    frame = _shop_frame(_client_frame(image))
+    client = _client_frame(image)
+    frame = _shop_frame(client)
     ready = scene.phase.startswith("准备")
     collapsed = scene.phase.endswith("收起")
     units = []
@@ -349,13 +384,31 @@ def review_scene(game, image, *, tactical=False):
     scale = 1.
     if ready:
         _, _, scale = locate_shop(frame, pc=True)
-        units, available = read_units(game, frame, collapsed=collapsed, factor=scale)
-        note = "位置从左上角起算，遮挡可能导致漏检" if available else "内置场面索引缺失或损坏，仍可手动确认干员"
+        if collapsed and tactical:
+            from .scene_capture import shop_state
+            state = shop_state(frame)
+            if state and not state.opened:
+                scale = state.scale
+            units, note = _field_units(game, client, frame, scale, full)
+        else:
+            units, available = read_units(game, frame, collapsed=collapsed, factor=scale)
+            note = "位置从左上角起算，遮挡可能导致漏检" if available else "内置场面索引缺失或损坏，仍可手动确认干员"
     summary = scene.text(detailed=False)
     result = dict(summary=summary, note=note, units=units, ready=ready, width=frame.width(),
                 bonds=[dict(asdict(b), activationOnly=b.name in ACTIVATION_ONLY) for b in scene.bonds],
-                top=image.height()-_client_frame(image).height(), scale=scale, collapsed=collapsed)
+                top=image.height()-client.height(), scale=scale, collapsed=collapsed)
     if tactical:
+        if shop_image is not None:
+            shop = analyze_scene(game, shop_image, detailed=True)
+            if (collapsed and shop.phase == "准备 · 商店展开" and image.size() == shop_image.size()
+                    and (not shop.theme or not scene.theme or shop.theme == scene.theme)
+                    and (shop.turn is None or scene.turn is None or shop.turn == scene.turn)):
+                scene = replace(shop, turn=scene.turn or shop.turn, bonds=scene.bonds)
+                result["summary"] = replace(scene, phase="准备 · 商店已记录并收起").text(detailed=False)
+            else:
+                result["note"] += " · 两帧回合或商店状态不一致，未合并商店信息"
+        if scene.phase == "准备 · 商店展开":
+            result["shop"] = {k: v for k, v in asdict(scene).items() if k not in ("bonds", "phase")}
         from .tactics import recommend_turn
         from ..infrastructure.preferences import load_preferred_ids, preferences_path
         try:

@@ -33,9 +33,13 @@ def _folders():
     root = Path(INSTALL_DIR)
     if root.name == "backend":
         root = root.parent
+    yield root / "debug/liuxing/v2.0.25/流形终端/app/assets/operator-model"
     for base in (root, root.parent):
         yield base / "流形终端/app/assets/operator-model"
+        yield base / "流形终端-v2.0.25/流形终端/app/assets/operator-model"
         yield base / "流形终端-v2.0.14/流形终端/app/assets/operator-model"
+    if local := os.environ.get("LOCALAPPDATA"):
+        yield Path(local) / "Programs/流形终端/assets/operator-model"
 
 
 @dataclass(frozen=True)

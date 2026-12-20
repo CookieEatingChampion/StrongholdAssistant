@@ -18,6 +18,9 @@ internal sealed class SceneArchive
     internal DiagnosticSource Source { get; set; } = new("unknown", "unknown", "unknown");
     public string Folder { get; }
     public string ImagePath => Path.Combine(Folder, "screenshot.png");
+    public string ShopPath => Path.Combine(Folder, "shop.png");
+    public bool Paired { get; set; }
+    public string? CaptureNote { get; set; }
 
     public SceneArchive(string root, string device)
     {
@@ -36,7 +39,9 @@ internal sealed class SceneArchive
         var file = Path.Combine(Folder, _file);
         var data = new { created = _created, device = _device, source = Source, status,
             version = typeof(SceneArchive).Assembly.GetName().Version?.ToString(),
-            image = File.Exists(ImagePath) ? "screenshot.png" : null, result, error };
+            image = File.Exists(ImagePath) ? "screenshot.png" : null,
+            shopImage = File.Exists(ShopPath) ? "shop.png" : null, paired = Paired,
+            captureNote = CaptureNote, result, error };
         File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(data, Options));
         File.Move(file + ".tmp", file, true);
     }
