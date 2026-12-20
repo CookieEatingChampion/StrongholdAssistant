@@ -47,9 +47,10 @@ def write_patch(current, base, target, new, before, after):
     output = current.with_name(f"{NAME}{base}-to-{target}.zip")
     temp = output.with_suffix(".tmp")
     keep = {n: h for n, (h, _) in after.items() if n in before and before[n] == h}
-    removed = {n: h for n, h in before.items() if n not in after}
-    if {n.lower() for n in removed}.intersection(n.lower() for n in after):
-        return  # A case-only rename needs the full updater.
+    # Windows treats case-only renames as replacements. Ship the new spelling
+    # in the payload, never also schedule that path for removal.
+    target_paths = {name.lower() for name in after}
+    removed = {n: h for n, h in before.items() if n.lower() not in target_paths}
     manifest = json.dumps(dict(Base=base, Target=target, Keep=keep, Removed=removed))
     if len(manifest) > 8 * 1024 * 1024 or len(keep) + len(removed) > 50000:
         return

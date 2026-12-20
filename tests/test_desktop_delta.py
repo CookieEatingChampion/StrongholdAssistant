@@ -55,6 +55,21 @@ class DesktopDeltaTests(unittest.TestCase):
                     self.assertEqual(result, versions[target])
                     self.assertIn("shared", manifest["Keep"])
 
+    def test_windows_runtime_case_change(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            old, new = root / "old.zip", root / "new.zip"
+            shared = os.urandom(8192)
+            for archive, name in [(old, "VCRUNTIME140.dll"), (new, "vcruntime140.dll")]:
+                with ZipFile(archive, "w") as z:
+                    z.writestr(delta.PREFIX + "app", shared)
+                    z.writestr(delta.PREFIX + name, b"runtime")
+            with ZipFile(delta.build(old, new, "v1.0.19", "v1.0.24")) as z:
+                manifest = json.loads(z.read("delta.json"))
+                self.assertEqual(manifest["Removed"], {})
+                self.assertEqual(list(manifest["Keep"]), ["app"])
+                self.assertEqual(z.read(delta.PREFIX + "vcruntime140.dll"), b"runtime")
+
     def test_filter(self):
         def row(tag, draft=False, prerelease=False):
             return dict(tag_name=tag, draft=draft, prerelease=prerelease,
