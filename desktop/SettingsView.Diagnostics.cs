@@ -13,8 +13,6 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class SettingsView
 {
-    private readonly DiagnosticHost _host = new();
-    private DiagnosticSample? _testSample;
     private string _address = DiagnosticTransport.Local, _uploadKey = "", _alias = "";
     private CancellationTokenSource? _retry;
     private static readonly JsonSerializerOptions PreviewOptions = new(JsonSerializerDefaults.Web)
@@ -22,49 +20,7 @@ public sealed partial class SettingsView
 
     internal DiagnosticSource RequestedSource() => new(Selected.Id, IsPc ? PcMethod.Id : "ADB", "unknown");
 
-    internal void StopDiagnostics()
-    {
-        _retry?.Cancel();
-        _host.Dispose();
-    }
-
-    private async void OpenDiagnostics(object? sender, RoutedEventArgs e)
-    {
-        HostButton.IsEnabled = false;
-        try
-        {
-            await _host.Open();
-            DiagnosticStatus.Text = $"已启动 · {DiagnosticTransport.Local} · 关闭助手后停止";
-        }
-        catch (Exception ex) { DiagnosticStatus.Text = ex.Message; }
-        finally { HostButton.IsEnabled = true; }
-    }
-
-    private void StopHost(object? sender, RoutedEventArgs e)
-    {
-        _host.Dispose();
-        DiagnosticStatus.Text = "本机接收已关闭";
-    }
-
-    private async void CopyUploadKey(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            if (_host.UploadKey is not { } key || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
-                throw new InvalidOperationException("请先启动本机后台");
-            await clipboard.SetTextAsync(key);
-            DiagnosticStatus.Text = "已复制上传密钥，仅分享给测试者";
-        }
-        catch (Exception ex) { DiagnosticStatus.Text = ex.Message; }
-    }
-
-    private void TestReport(object? sender, RoutedEventArgs e) => Report(_testSample);
-    private void PlacementReport(object? sender, RoutedEventArgs e)
-    {
-        if (_simulator?.PlacementSample is { } sample) Report(sample);
-        else DiagnosticStatus.Text = "请先生成一次站位";
-    }
-    private void QueueReport(object? sender, RoutedEventArgs e) => Report(null);
+    internal void StopDiagnostics() => _retry?.Cancel();
 
     private static string RecentLog()
     {
@@ -170,9 +126,7 @@ public sealed partial class SettingsView
                     var endpoint = DiagnosticTransport.Endpoint(address.Text ?? "");
                     var secret = key.Text?.Trim() ?? "";
                     if (address.Text != _address && secret == _uploadKey) secret = "";
-                    if (secret.Length == 0 && endpoint == DiagnosticTransport.Endpoint(DiagnosticTransport.Local))
-                        secret = _host.UploadKey ?? "";
-                    if (!Regex.IsMatch(secret, @"^[a-zA-Z0-9_-]{32,128}$")) throw new ArgumentException("请填写上传密钥或启动本机后台");
+                    if (!Regex.IsMatch(secret, @"^[a-zA-Z0-9_-]{32,128}$")) throw new ArgumentException("请填写上传密钥");
                     _address = address.Text!.Trim();
                     _uploadKey = endpoint == DiagnosticTransport.Endpoint(DiagnosticTransport.Local) ? "" : secret;
                     _alias = alias.Text ?? "";
@@ -187,7 +141,7 @@ public sealed partial class SettingsView
             };
             await dialog.ShowDialog(owner);
         }
-        catch (Exception ex) { DiagnosticStatus.Text = ex.Message; }
+        catch (Exception ex) { Status = ex.Message; }
     }
 
     private async Task Deliver(Uri endpoint, string key, TextBlock status, CancellationToken cancel)
@@ -198,13 +152,13 @@ public sealed partial class SettingsView
             status.Text = "正在上传…";
             try
             {
-                DiagnosticStatus.Text = status.Text = await DiagnosticTransport.Flush(endpoint, key, cancel);
+                status.Text = await DiagnosticTransport.Flush(endpoint, key, cancel);
                 return;
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or JsonException)
             {
                 if (cancel.IsCancellationRequested) return;
-                DiagnosticStatus.Text = status.Text = "连接失败，数据已保留 · " + (delay == 60 ? "请在设置中重试" : "稍后自动重试");
+                status.Text = "连接失败，数据已保留 · " + (delay == 60 ? "请在设置中重试" : "稍后自动重试");
             }
         }
     }

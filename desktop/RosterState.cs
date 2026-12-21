@@ -1,0 +1,261 @@
+using System.Buffers.Binary;
+using System.Text.Json;
+
+namespace StrongholdAssistant.Desktop;
+
+// Only the current player's roster and positions are kept. Never decode the spawn plan.
+internal sealed class RosterState
+{
+    private sealed record Definition(string Name, bool Elite, bool Item);
+    private sealed record Owned(Definition Card, uint[] Gear);
+    private static readonly Definition[] Cards = Load();
+    private static Definition[] Load()
+    {
+        using var stream = typeof(RosterState).Assembly.GetManifestResourceStream("roster-v311.json")!;
+        return JsonSerializer.Deserialize<Definition[]>(stream)!;
+    }
+
+    private Dictionary<uint, Owned> pieces = [];
+    private Dictionary<uint, string> equipment = [];
+    private int seat, round, viewing;
+    private bool outsidePrep;
+    private string? syncIssue;
+    private long activity, session;
+    private CurrentRoster? current;
+    private string status = "等待本机对局，请在进入对局前开启";
+    internal static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    internal string Status => activity != 0 && Now - activity > 12000 ? "对局连接已中断，等待新的同步" : status;
+
+    internal CurrentRoster? Latest => Now - activity <= 12000 ? current : null;
+    internal CurrentRoster Read() => Latest ?? throw new InvalidDataException(Status);
+
+    internal void Reset(string message)
+    {
+        session++;
+        seat = round = viewing = 0;
+        outsidePrep = false;
+        activity = 0;
+        syncIssue = null;
+        Clear(message);
+    }
+
+    private void Clear(string message)
+    {
+        current = null;
+        status = message;
+        pieces.Clear();
+        equipment.Clear();
+    }
+
+    internal void Accept(bool server, int kind, ReadOnlySpan<byte> body)
+    {
+        if (activity != 0 && Now - activity > 12000) Reset("连接恢复，等待阵容同步");
+        activity = Now;
+        if (kind is 1 or 2)
+        {
+            if (current == null && round == 0 && seat == 0 && viewing == 0)
+                status = "只收到心跳，等待购买、换位或下一回合同步";
+            return;
+        }
+        if (!server)
+        {
+            if (kind == 355 && body.Length == 1)
+            {
+                viewing = body[0];
+                current = null;
+                status = "切换视角，等待本人棋盘同步";
+            }
+            else if (kind == 327 && body.Length >= 3 && !outsidePrep &&
+                (viewing == 0 || viewing == seat))
+            {
+                SetPositions(body[3..], body[2]);
+            }
+            return;
+        }
+        if (kind == 311)
+        {
+            outsidePrep = true;
+            Clear("回合结算，等待下一回合");
+            return;
+        }
+        if (kind == 300)
+        {
+            Reset("已连接对局，等待本人阵容");
+            activity = Now;
+            var tail = SyncTail(body);
+            if (tail.Length >= 11) Accept(true, 302, tail);
+            return;
+        }
+        if (kind == 302 && body.Length >= 11 && body[2] is >= 1 and <= 30)
+        {
+            syncIssue = "回合同步中未匹配本人阵容";
+            Clear("等待本人阵容同步");
+            outsidePrep = body[1] is not (2 or 3 or 101 or 102 or 103);
+            if (outsidePrep) { status = "非休整期，等下一回合再读取"; return; }
+            round = body[2];
+            if (body[0] is >= 1 and <= 4) seat = body[0];
+            if (seat == 0 || (viewing != 0 && viewing != seat)) return;
+            // A team sync contains multiple player sections. Only match the receiver's header.
+            for (int i = 16; i + 8 <= body.Length; i++)
+            {
+                var h = body[(i-16)..i];
+                if (h[0] != 0 || h[1] != 0 || h[2] != 0 || h[4] != seat || h[5] != 0 ||
+                    h[6] > 50 || h[7] != round || h[8] is < 1 or > 6 || h[11] != 1 ||
+                    BinaryPrimitives.ReadUInt32BigEndian(h[12..]) != 0) continue;
+                if (ReadContents(body[i..])) return;
+            }
+            return;
+        }
+        if (kind is not (306 or 354)) return;
+        int offset = kind == 354 ? 7 : 0;
+        if (body.Length < offset + 13) return;
+        var player = body[offset..];
+        if (player[0] is < 1 or > 4 || player[1] != 0 || player[2] > 50 || player[3] is < 1 or > 30) return;
+        // A view-only snapshot cannot establish identity after spectating.
+        if (kind == 306 && (seat == 0 && viewing != 0 || seat != 0 && player[0] != seat)) return;
+        if (kind == 354 && seat != 0 && player[0] != seat) return;
+        if (viewing != 0 && viewing != player[0]) return;
+        if (outsidePrep && player[3] == round) return;
+        outsidePrep = false;
+        seat = player[0];
+        round = player[3];
+        syncIssue = "阵容同步格式不匹配";
+        Clear("收到阵容同步，数据格式不匹配，可使用快捷截图");
+        ReadContents(player[12..]);
+    }
+
+    // Reconnect messages can carry the current phase directly after the last bond map.
+    private static ReadOnlySpan<byte> SyncTail(ReadOnlySpan<byte> data)
+    {
+        static ReadOnlySpan<byte> Token(ref ReadOnlySpan<byte> src, int max)
+        {
+            if (src.Length < 2) { src = default; return default; }
+            int n = BinaryPrimitives.ReadUInt16BigEndian(src);
+            if (n > max || n + 2 > src.Length) { src = default; return default; }
+            var result = src.Slice(2, n);
+            src = src[(2+n)..];
+            return result;
+        }
+        if (!Token(ref data, 64).StartsWith("mode_"u8) ||
+            !Token(ref data, 64).StartsWith("act3autochess_m"u8)) return default;
+        Token(ref data, 64);
+        Token(ref data, 64);
+        if (data.Length < 7) return default;
+        int count = BinaryPrimitives.ReadUInt16BigEndian(data[5..]);
+        if (count is < 1 or > 24) return default;
+        data = data[7..];
+        var bonds = new HashSet<string>();
+        for (int i = 0; i < count; i++)
+        {
+            var bond = Token(ref data, 32);
+            if (!bond.EndsWith("Ship"u8) || !bonds.Add(System.Text.Encoding.ASCII.GetString(bond))) return default;
+        }
+        var original = data;
+        int remaining = 0;
+        while (data.Length >= 11)
+        {
+            var candidate = data[2..];
+            bool match = BinaryPrimitives.ReadUInt16BigEndian(data) == count;
+            data = data[1..];
+            if (!match) continue;
+            var missing = new HashSet<string>(bonds);
+            while (missing.Count != 0)
+            {
+                var bond = Token(ref candidate, 32);
+                if (candidate.Length < 2 || !missing.Remove(System.Text.Encoding.ASCII.GetString(bond))) break;
+                int n = BinaryPrimitives.ReadUInt16BigEndian(candidate);
+                if (n > 40 || candidate.Length < 2 + n*2) { match = false; break; }
+                candidate = candidate[(2 + n*2)..];
+            }
+            if (match && missing.Count == 0) { data = candidate; remaining = candidate.Length; }
+        }
+        return remaining >= 11 ? original[^remaining..] : default;
+    }
+
+    private ref struct Reader(ReadOnlySpan<byte> data)
+    {
+        internal ReadOnlySpan<byte> Rest = data;
+        internal ushort Count()
+        {
+            var n = BinaryPrimitives.ReadUInt16BigEndian(Rest);
+            Rest = Rest[2..];
+            return n;
+        }
+        internal uint Id()
+        {
+            var n = BinaryPrimitives.ReadUInt32BigEndian(Rest);
+            Rest = Rest[4..];
+            return n;
+        }
+    }
+
+    private bool ReadContents(ReadOnlySpan<byte> data)
+    {
+        if (data.IsEmpty || data[0] > 6 || data.Length < 4 + data[0] * 5) return false;
+        var r = new Reader(data[(2 + data[0] * 5)..]);
+        int count = r.Count();
+        if (count > 38) return false;
+        var owned = new Dictionary<uint, Owned>();
+        var items = new Dictionary<uint, string>();
+        for (var i = 0; i < count; i++)
+        {
+            if (r.Rest.Length < 11) return false;
+            var id = r.Id();
+            var n = r.Count();
+            if (id == 0 || n > 4 || r.Rest.Length < 4*n + 5) return false;
+            var gear = new uint[n];
+            for (var j = 0; j < n; j++) gear[j] = r.Id();
+            var c = r.Count();
+            if (c >= Cards.Length || Cards[c].Item || !owned.TryAdd(id, new(Cards[c], gear))) return false;
+            r.Rest = r.Rest[3..];
+        }
+        if (r.Rest.Length < 2) return false;
+        int itemCount = r.Count();
+        if (itemCount > 64 || r.Rest.Length < itemCount*6 + 4) return false;
+        for (int i = 0; i < itemCount; i++)
+        {
+            var id = r.Id();
+            var c = r.Count();
+            if (id == 0 || c >= Cards.Length || !Cards[c].Item || owned.ContainsKey(id) ||
+                !items.TryAdd(id, Cards[c].Name)) return false;
+        }
+        if (r.Count() != 0) return false;
+        var positions = r.Count();
+        if (positions > 40 || r.Rest.Length < positions * 10) return false;
+        syncIssue = null;
+        pieces = owned;
+        equipment = items;
+        SetPositions(r.Rest[..(positions * 10)], positions);
+        return true;
+    }
+
+    private void SetPositions(ReadOnlySpan<byte> data, int count)
+    {
+        current = null;
+        status = "布局不完整，等待重新同步";
+        if (count > 40 || data.Length != count * 10) return;
+        var occupied = new HashSet<(int, int)>();
+        var seen = new HashSet<uint>();
+        var units = new List<CurrentPiece>();
+        for (int i = 0; i < count; i++)
+        {
+            var cell = data.Slice(i*10, 10);
+            if (cell[9] != 0) continue; // includes devices, summons and loose equipment
+            var id = BinaryPrimitives.ReadUInt32BigEndian(cell);
+            int x = BinaryPrimitives.ReadInt16BigEndian(cell[4..]);
+            int y = BinaryPrimitives.ReadInt16BigEndian(cell[6..]);
+            int row = x <= 0 ? -1 : 5 - x;
+            int col = x <= 0 ? -y : y - 2;
+            if (id == 0 || !seen.Add(id) || !occupied.Add((row, col)) ||
+                (x <= 0 ? col is < 0 or > 9 : row is < 0 or > 3 || col is < 1 or > 7)) return;
+            var direction = x <= 0 ? "" : cell[8] switch { 0 => "up", 1 => "right", 2 => "down", 3 => "left", _ => "" };
+            var unit = pieces.GetValueOrDefault(id);
+            var gear = unit?.Gear.Select(e => equipment.GetValueOrDefault(e, "未识别装备")).ToArray() ?? [];
+            units.Add(new(row, col, unit?.Card.Name ?? "未识别干员", unit?.Card.Elite, direction, gear));
+        }
+        if (pieces.Keys.Any(id => !seen.Contains(id))) return;
+        current = new(Now, round, units.OrderBy(u => u.Row).ThenBy(u => u.Col).ToArray(), session);
+        status = units.Any(u => u.Elite == null) ? (syncIssue ?? (round == 0 ? "仅收到站位，未收到本人阵容同步" : "站位已更新，部分身份待同步")) :
+            $"{current.Turn} · 场上 {units.Count(u => u.Row >= 0)} 人 · 备战 {units.Count(u => u.Row < 0)} 人";
+    }
+}

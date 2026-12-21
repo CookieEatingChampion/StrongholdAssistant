@@ -2,20 +2,25 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:suki="https://github.com/kikipoulet/SukiUI"
              x:Class="StrongholdAssistant.Desktop.SceneView">
-  <Grid RowDefinitions="Auto,*" Margin="12" RowSpacing="10">
+  <Grid RowDefinitions="Auto,Auto,*" Margin="12" RowSpacing="10">
     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
       <StackPanel Orientation="Horizontal" Spacing="6" Name="Actions" IsEnabled="False">
         <Button Content="快捷截图" Click="CaptureScene"/>
         <Button Content="置顶顾问" Click="OpenAdvisor"/>
         <Button Content="导入截图" Click="ImportScene"/>
         <Button Content="重新识别" Name="Retry" Click="RetryScene" IsEnabled="False"/>
-        <Button Content="上传诊断" Name="ReportButton" Click="ReportScene" IsEnabled="False"/>
       </StackPanel>
       <TextBlock Grid.Column="1" Name="Feedback" VerticalAlignment="Center" TextWrapping="Wrap"
                  Text="快捷截图和顾问会记录并收起已展开的商店"/>
       <Button Grid.Column="2" Content="打开归档" Click="OpenArchive"/>
     </Grid>
-    <suki:GlassCard Grid.Row="1" Padding="12">
+    <WrapPanel Grid.Row="1" ItemSpacing="10" LineSpacing="4">
+      <CheckBox Name="ListenRoster" Content="自动同步阵容" IsCheckedChanged="ToggleRoster"
+                ToolTip.Tip="建议开局前开启。仅在本机监听，关闭后清空。需要 Npcap。"/>
+      <Button Name="ResumeRoster" Content="恢复自动同步" Click="ResumeSync" IsVisible="False" IsEnabled="{Binding #Actions.IsEnabled}"/>
+      <TextBlock Name="RosterStatus" VerticalAlignment="Center" Text="建议开局前开启。中途加入时先显示站位，收到身份后自动补全。" TextWrapping="Wrap"/>
+    </WrapPanel>
+    <suki:GlassCard Grid.Row="2" Padding="12">
       <ContentControl Name="Results" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="460">
           <TextBlock Text="场面分析" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>

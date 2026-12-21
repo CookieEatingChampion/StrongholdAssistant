@@ -1,0 +1,222 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using StrongholdAssistant.Desktop;
+using System.Buffers.Binary;
+
+internal static class CurrentRosterTests
+{
+    private static byte[] Sync(int round)
+    {
+        // Two copies of the same operator, a third board unit, one reserve, a summon and loose gear.
+        byte[] payload = Convert.FromHexString(
+            "01001E04030102010000000000000004" +
+            "0000001900010000002A008B0000010000001A0000008A000001" +
+            "0000001B000001060000010000001C000000D1000001" +
+            "00020000002A01380000002B013900000006" +
+            "000000190005000300000000001A0002000903000000001B000400050200" +
+            "0000001C0000FFF70000000000190004000400030000002B0000FFFF0001");
+        payload[3] = (byte)round;
+        return payload;
+    }
+
+    private static byte[] Packet(byte[] payload, int kind, uint seq = 10)
+    {
+        var data = new byte[62 + payload.Length];
+        data[12] = 8;
+        data[14] = 0x45;
+        data[23] = 6;
+        BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(16), (ushort)(data.Length-14));
+        BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(34), 6101);
+        BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(36), 51843);
+        BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(38), seq);
+        data[46] = 0x50;
+        BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(54), payload.Length);
+        BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(58), kind);
+        payload.CopyTo(data,62);
+        return data;
+    }
+
+    private static void Replay(string file, SceneView scene, Window window)
+    {
+        var monitor = scene.Monitor;
+        monitor.Stop();
+        int best = 0;
+        CurrentRoster? previous = null;
+        using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new BinaryReader(input);
+        long end = input.Length;
+        int frames = 0;
+        var links = new List<ushort>();
+        string initial = monitor.Status;
+        while (input.Position + 12 <= end)
+        {
+            long pos = input.Position;
+            int type = reader.ReadInt32(), length = reader.ReadInt32();
+            if (length < 12 || pos + length > end) break;
+            if (type == 0x0A0D0D0A) links.Clear();
+            if (type == 1) links.Add(reader.ReadUInt16());
+            if (type == 6 && length >= 32)
+            {
+                int index = reader.ReadInt32();
+                int prefix = links[index] switch { 1 => 0, 101 => 14, _ => throw new InvalidDataException() };
+                input.Position = pos + 20;
+                int size = reader.ReadInt32();
+                if (size <= 0 || size > 65535 || size > length - 32) break;
+                input.Position = pos + 28;
+                byte[] frame = new byte[prefix + size];
+                if (prefix > 0) frame[12] = 8;
+                input.ReadExactly(frame.AsSpan(prefix));
+                monitor.Feed(frame);
+                var current = monitor.Snapshot().Roster;
+                if (!ReferenceEquals(current, previous))
+                {
+                    scene.RefreshRoster();
+                    previous = current;
+                    if (current != null && current.Units.Length > 0 && current.Units.Length >= best && current.Units.All(u => u.Elite.HasValue))
+                    {
+                        best = current.Units.Length;
+                        Dispatcher.UIThread.RunJobs();
+                        using var rendered = window.CaptureRenderedFrame();
+                        rendered!.Save("debug/roster-replay.png");
+                        Console.WriteLine($"{current.Turn}: {string.Join(", ", current.Units.Select(u => u.Name))}");
+                    }
+                }
+                frames++;
+            }
+            input.Position = pos + length;
+        }
+        if (frames == 0 || (monitor.Status == initial && best == 0)) throw new Exception("Replay missing game traffic");
+        Console.WriteLine($"Recorded game traffic: {frames} frames, {monitor.Status}");
+        try
+        {
+            var roster = monitor.Read();
+            Console.WriteLine(string.Join(", ", roster.Units.Select(u => $"row={u.Row+1} col={u.Col+1} {u.Direction} known={u.Elite.HasValue}")));
+        }
+        catch (InvalidDataException) { }
+    }
+
+    internal static void Run(SimulatorViewModel sim)
+    {
+        if (Environment.GetEnvironmentVariable("SA_TEST_LISTENER") == "1")
+        {
+            using var probe = new RosterMonitor();
+            probe.Start();
+            Thread.Sleep(5500);
+            Console.WriteLine("Local game monitor: " + probe.Status);
+            probe.Stop();
+        }
+
+        using var segments = new RosterMonitor();
+        var parts = Packet(Sync(4),306);
+        var first = parts[..79];
+        BinaryPrimitives.WriteUInt16BigEndian(first.AsSpan(16), (ushort)(first.Length - 14));
+        segments.Feed(first);
+        var second = parts[..54].Concat(parts[79..]).ToArray();
+        BinaryPrimitives.WriteUInt16BigEndian(second.AsSpan(16), (ushort)(second.Length - 14));
+        BinaryPrimitives.WriteUInt32BigEndian(second.AsSpan(38), 35);
+        segments.Feed(second);
+        if (segments.Read().Units.Length != 4) throw new Exception("Segmented sync");
+        var state = new RosterState();
+        var sync = Sync(4);
+        state.Accept(true, 306, sync);
+        var expected = state.Read();
+        if (expected.Units.Length != 4) throw new Exception("Device or loose item included");
+        var phase = new byte[16 + sync.Length];
+        phase[0] = 1; phase[1] = 3; phase[2] = 4;
+        sync.CopyTo(phase,16);
+        state.Accept(true, 302, phase);
+        if (!state.Read().Matches(expected)) throw new Exception("Round sync");
+        var reconnect = Convert.FromHexString("00066D6F64655F310011616374336175746F63686573735F6D30310000000000000000000001000541536869700001000541536869700000");
+        using var resumed = new RosterMonitor();
+        resumed.Feed(Packet(reconnect.Concat(phase).ToArray(),300));
+        if (!resumed.Read().Matches(expected with { Session = resumed.Read().Session })) throw new Exception("Reconnect");
+        state.Accept(false, 355, [2]);
+        state.Accept(true, 306, sync);
+        try { state.Read(); throw new Exception("Spectating accepted"); } catch (InvalidDataException) { }
+        state.Reset("test");
+        state.Accept(true, 354, new byte[7].Concat(sync).ToArray());
+        if (!state.Read().Matches(expected with { Session = state.Read().Session })) throw new Exception("Purchase");
+        expected = state.Read();
+        state.Accept(false, 303, [1,2,3]);
+        if (!state.Read().Matches(expected)) throw new Exception("Future data changed roster");
+        state.Reset("test");
+        state.Accept(false, 327, Convert.FromHexString("000002000000190004000601000000001A000500070200"));
+        if (state.Read().Units.Any(u => u.Elite != null)) throw new Exception("Inferred identity");
+        for (int i = 0; i < sync.Length; i++) state.Accept(true, 306, sync.AsSpan(0,i));
+
+        var window = new MainWindow(sim, false);
+        window.Show();
+        window.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 3;
+        var scene = window.FindControl<SceneView>("ScenePage")!;
+        scene.Attach(sim, window.FindControl<SettingsView>("SettingsPage")!);
+        Dispatcher.UIThread.RunJobs();
+        void Click(string name)
+        {
+            var b = scene.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Content, name));
+            b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+        }
+        if (Environment.GetEnvironmentVariable("SA_TEST_LIVE_RECORDS") is { } records)
+        {
+            foreach (var file in records.Split(';')) Replay(file, scene, window);
+            scene.Monitor.Stop();
+            scene.RefreshRoster();
+        }
+        uint seq = 10;
+        void Feed(int round)
+        {
+            var packet = Packet(Sync(round),306,seq);
+            scene.Monitor.Feed(packet);
+            scene.Monitor.Feed(packet); // TCP duplicate
+            seq += (uint)packet.Length - 54;
+        }
+        var layout = Packet(Convert.FromHexString("000002000000190004000701000000001A000500080200"),327);
+        BinaryPrimitives.WriteUInt16BigEndian(layout.AsSpan(34),51843);
+        BinaryPrimitives.WriteUInt16BigEndian(layout.AsSpan(36),6101);
+        scene.Monitor.Feed(layout);
+        scene.RefreshRoster();
+        Dispatcher.UIThread.RunJobs();
+        using (var preview = window.CaptureRenderedFrame()) preview!.Save("debug/current-layout.png");
+        var grid = scene.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.UniformGrid>().Single(g => g.Name == "RosterBoard");
+        if (grid.Children.Count != 36 || !grid.Children[6].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "↓") ||
+            !grid.Children[14].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "→")) throw new Exception("Unknown cells");
+        var identity = scene.GetVisualDescendants().OfType<ComboBox>().First(c => Equals(c.SelectedItem, "未识别干员"));
+        identity.SelectedItem = "空弦";
+        Dispatcher.UIThread.RunJobs();
+        if (!scene.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "空弦")) throw new Exception("Edit");
+        Feed(4);
+        scene.RefreshRoster();
+        if (!scene.GetVisualDescendants().Contains(identity) || !Equals(identity.SelectedItem,"空弦"))
+            throw new Exception("Automatic update discarded a correction");
+        Click("放弃修改并恢复同步");
+        using var frame = window.CaptureRenderedFrame();
+        frame!.Save("debug/current-roster.png");
+        Feed(5);
+        Click("导入无限制站位");
+        if (sim.Slots.Any(s => s.Occupied)) throw new Exception("Stale import");
+        scene.RefreshRoster();
+        Dispatcher.UIThread.RunJobs();
+        var view = scene.FindControl<ContentControl>("Results")!.Content;
+        Feed(5);
+        scene.RefreshRoster();
+        if (!ReferenceEquals(view, scene.FindControl<ContentControl>("Results")!.Content))
+            throw new Exception("Duplicate sync rebuilt editor");
+        Click("导入无限制站位");
+        if (sim.Board.Id != "unrestricted" || sim.Slots.Count(s => s.Occupied) != 3 ||
+            sim.Slots[1].Operator?.Name != "空弦" || !sim.Slots[1].Elite || sim.Slots[1].Facing != "↑" ||
+            sim.Slots[1].EquipmentLabel != "炎国短刀" || sim.Slots[3 * sim.Columns + 7].Facing != "←" ||
+            sim.Bench[9].Operator?.Name != "渡桥" || !sim.Bench[9].Elite)
+            throw new Exception("Snapshot did not round-trip into simulator");
+        var previous = sim.Slots[1].Unit;
+        Click("导入无限制站位");
+        if (!ReferenceEquals(previous, sim.Slots[1].Unit)) throw new Exception("Overwrote board");
+        scene.Monitor.Stop();
+        scene.RefreshRoster();
+        if (scene.FindControl<ContentControl>("Results")!.Content != null) throw new Exception("Expired preview");
+        window.Close();
+        Console.WriteLine("PASS local roster decoder, layout, privacy, UI, gear, direction, bench, overwrite protection");
+    }
+}

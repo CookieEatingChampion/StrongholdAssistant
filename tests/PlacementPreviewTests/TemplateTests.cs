@@ -1,4 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -14,6 +17,26 @@ internal static class TemplateTests
         {
             if (!ok) throw new Exception(test + " · " + sim.Notice);
         }
+        var dropdown = new ComboBox { ItemsSource = new[] { "微软雅黑", "宋体", "黑体" }, SelectedIndex = 0 };
+        var scroller = new ScrollViewer { Content = new StackPanel
+            { Children = { new Border { Height = 120 }, dropdown, new Border { Height = 700 } } } };
+        var host = new Window { Width = 450, Height = 350, Content = scroller };
+        host.Show();
+        Flush();
+        dropdown.IsDropDownOpen = true;
+        Flush();
+        var popup = dropdown.GetTemplateDescendants().OfType<Popup>().Single(p => p.IsOpen);
+        int Gap() => popup.Child!.PointToScreen(default).Y - dropdown.PointToScreen(default).Y;
+        int gap = Gap();
+        scroller.Offset = new Vector(0, 40);
+        Flush();
+        Check(dropdown.IsDropDownOpen, "小幅滚动保留下拉框");
+
+        Check(Gap() == gap, "滚动时弹层跟随下拉框");
+        scroller.ScrollToEnd();
+        Flush();
+        Check(!dropdown.IsDropDownOpen, "下拉框滚出视野后收起");
+        host.Close();
         var op = sim.VisibleOperators.Single(x => x.Name == "空弦");
         var melee = sim.VisibleOperators.Single(x => x.Name == "渡桥");
         Environment.SetEnvironmentVariable("LOCALAPPDATA", GameBridge.ConfigDirectory);
@@ -126,6 +149,7 @@ internal static class TemplateTests
         Flush();
         Check(sim.IsPlacingMapTemplate && sim.CurrentId == id, "详细地图下拉直接悬浮");
         sim.PlaceMapTemplate(sim.Slots[31]);
+        Flush();
         var tabs = window.FindControl<TabControl>("WorkspaceTabs")!;
         tabs.SelectedIndex = 4;
         Flush();
@@ -140,6 +164,11 @@ internal static class TemplateTests
         Check(settings.CaptureService?.PcMethod == "PrintWindow", "截图服务同步方式");
         Click(settings.FindControl<Button>("ManageTemplateButton")!);
         var dialog = window.OwnedWindows.Single();
+        var tiles = dialog.GetVisualDescendants().OfType<Image>().Where(i => i.Source == op.Portrait).ToArray();
+        Check(tiles.Length == 2 && !dialog.GetVisualDescendants().OfType<Image>().Any(i => i.Source == melee.Portrait),
+            "场上头像保留重复干员并排除备战席");
+        Check(!dialog.GetVisualDescendants().OfType<TextBlock>().Any(t => Guid.TryParse(t.Text, out _)), "不展示模板 ID");
+
         Click(Action(dialog, "拷贝"));
         Check(sim.SavedLineups.Count == 2 && sim.CurrentId == id && sim.SavedLineups[0].Id != id, "独立副本");
         Click(Action(dialog, "重命名"));

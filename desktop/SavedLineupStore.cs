@@ -10,9 +10,7 @@ public sealed record SavedLineup(Guid Id, string Name, DateTimeOffset SavedAt, S
     Dictionary<string, SavedPosition[]>? Maps = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
-    public string Label => $"{Name} · {ShortId}";
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string ShortId => Id.ToString("N")[..6];
+    public string Label => Name;
 }
 
 internal static class SavedLineupStore

@@ -26,16 +26,6 @@
           <Button Content="截图测试" Click="TestCapture" IsEnabled="{Binding !Busy}" Margin="0,0,6,5" />
         </WrapPanel>
         <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
-        <TextBlock Text="诊断与样本审核" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
-        <WrapPanel ItemSpacing="8" LineSpacing="6">
-          <Button Content="反馈截图测试" Name="TestReportButton" IsEnabled="False" Click="TestReport"/>
-          <Button Content="反馈最近站位" Click="PlacementReport"/>
-          <Button Content="待发队列" Click="QueueReport"/>
-          <Button Name="HostButton" Content="打开本机后台" Click="OpenDiagnostics"/>
-          <Button Content="复制上传密钥" Click="CopyUploadKey"/>
-          <Button Content="停止接收" Click="StopHost" IsEnabled="{Binding #HostButton.IsEnabled}"/>
-        </WrapPanel>
-        <TextBlock Name="DiagnosticStatus" Text="默认不上传。接收端仅监听本机，其他电脑请使用私网 HTTPS 转发。" TextWrapping="Wrap"/>
         <TextBlock Text="阵容模板" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <WrapPanel ItemSpacing="12">
           <Button x:Name="ManageTemplateButton" Content="管理模板" />

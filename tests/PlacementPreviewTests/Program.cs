@@ -33,6 +33,11 @@ var loading = sim.LoadAsync();
 Until(() => loading.IsCompleted);
 loading.GetAwaiter().GetResult();
 if (sim.Error.Length > 0) throw new Exception(sim.Error);
+if (args.Contains("--current-roster"))
+{
+    CurrentRosterTests.Run(sim);
+    return;
+}
 if (args.Contains("--templates"))
 {
     TemplateTests.Run(sim, Until);

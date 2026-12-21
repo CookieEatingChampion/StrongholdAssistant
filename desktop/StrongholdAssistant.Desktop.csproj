@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>1.0.25</Version>
+    <Version>1.1.0</Version>
     <Nullable>enable</Nullable>
     <!-- This repository uses SHA-256 commit IDs. -->
     <EnableSourceLink>false</EnableSourceLink>
@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PlacementPreviewTests" />
+    <EmbeddedResource Include="roster-v311.json" LogicalName="roster-v311.json" />
     <EmbeddedResource Include="update-public.pem" LogicalName="update-public.pem" />
     <PackageReference Include="Avalonia.Desktop" Version="12.0.5" />
     <PackageReference Include="SukiUI" Version="7.0.1" />

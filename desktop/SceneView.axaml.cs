@@ -10,12 +10,14 @@ namespace StrongholdAssistant.Desktop;
 
 internal sealed record UnitCandidate(string Name, double Score);
 internal sealed record SceneSpot(int Row, int Col, int X, int Y, int Size, int Tier, int BadgeX, int BadgeY,
-    string Name, bool? Elite, UnitCandidate[] Candidates, string Kind = "operator");
+    string Name, bool? Elite, UnitCandidate[] Candidates, string Kind = "operator",
+    string? Direction = null, string[]? Equipment = null);
 internal sealed record SceneBond(string Name, bool? Active, int? Stacks, bool ActivationOnly = false);
 internal sealed record SceneReview(string Summary, string Note, bool Ready, int Width, int Top,
     double Scale, bool Collapsed, SceneSpot[] Units, SceneBond[] Bonds,
     string? Advice = null, string[]? Economy = null, System.Text.Json.JsonElement? Shop = null);
-internal sealed record ReviewedUnit(int Row, int Col, string Name, bool? Elite);
+internal sealed record ReviewedUnit(int Row, int Col, string Name, bool? Elite,
+    string? Direction = null, string[]? Equipment = null);
 
 public sealed partial class SceneView : UserControl, IDisposable
 {
@@ -28,16 +30,40 @@ public sealed partial class SceneView : UserControl, IDisposable
     private string? _path;
     private SceneArchive? _archive;
     private bool _capturing;
-    private DiagnosticSource? _source;
-    private Func<DiagnosticSample>? _report;
-
-    private void ReportScene(object? sender, RoutedEventArgs e)
-    {
-        if (_report != null) _settings?.Report(_report(), TopLevel.GetTopLevel(this) as Window);
-    }
     private static string ArchiveRoot => Path.Combine(GameBridge.ConfigDirectory, "agnet-analysis");
 
-    public SceneView() => InitializeComponent();
+    internal RosterMonitor Monitor { get; } = new();
+    private readonly Avalonia.Threading.DispatcherTimer rosterTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private CurrentRoster? displayedRoster;
+
+    public SceneView()
+    {
+        InitializeComponent();
+        rosterTimer.Tick += (_, _) => RefreshRoster();
+    }
+
+    private void ToggleRoster(object? sender, RoutedEventArgs e)
+    {
+        if (ListenRoster.IsChecked == true)
+        {
+            if (_path != null) PauseSync(false);
+            Monitor.Start();
+            rosterTimer.Start();
+        }
+        else
+        {
+            ResumeRoster.IsVisible = false;
+            rosterTimer.Stop();
+            Monitor.Stop();
+            if (displayedRoster != null)
+            {
+                displayedRoster = null;
+                Results.Content = null;
+                Feedback.Text = "本局阵容已清除";
+            }
+        }
+        RosterStatus.Text = Monitor.Status;
+    }
 
     internal void Attach(SimulatorViewModel simulator, SettingsView settings)
     {
@@ -48,6 +74,8 @@ public sealed partial class SceneView : UserControl, IDisposable
 
     public void Dispose()
     {
+        rosterTimer.Stop();
+        Monitor.Dispose();
         _advisor?.Close();
         Results.Content = null;
         _preview?.Dispose();
@@ -63,6 +91,57 @@ public sealed partial class SceneView : UserControl, IDisposable
                 { UseShellExecute = true });
         }
         catch (Exception error) { Feedback.Text = error.Message; }
+    }
+
+    private void PauseSync(bool editing)
+    {
+        ResumeRoster.Content = editing ? "放弃修改并恢复同步" : "返回自动同步";
+        ResumeRoster.IsVisible = true;
+    }
+
+    private void ResumeSync(object? sender, RoutedEventArgs e)
+    {
+        if (_capturing || !Actions.IsEnabled) return;
+        ResumeRoster.IsVisible = false;
+        displayedRoster = null;
+        Results.Content = null;
+        _path = null;
+        _archive = null;
+        _preview?.Dispose();
+        _preview = null;
+        Retry.IsEnabled = false;
+        Feedback.Text = "等待对局同步";
+        RefreshRoster();
+    }
+
+    internal void RefreshRoster()
+    {
+        var (current, status) = Monitor.Snapshot();
+        if (ResumeRoster.IsVisible)
+        {
+            RosterStatus.Text = (displayedRoster == null ? "截图核对中" :
+                current == null || !displayedRoster.Matches(current) ? "修改已保留，原阵容已失效" : "核对中，自动刷新已暂停")
+                + " · " + status;
+            return;
+        }
+        RosterStatus.Text = status;
+        if (_capturing || !Actions.IsEnabled || _simulator?.Catalog == null ||
+            TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (current == null)
+        {
+            if (displayedRoster != null)
+            {
+                displayedRoster = null;
+                Results.Content = null;
+                Feedback.Text = "等待同步 · 可直接使用快捷截图";
+            }
+            return;
+        }
+        if (ReferenceEquals(current, displayedRoster) || displayedRoster?.Matches(current) == true) return;
+        displayedRoster = current;
+        ShowResult(null, null, current.Review(), owner, current);
+        Feedback.Text = current.Units.Any(u => u.Elite == null)
+            ? "身份待同步 · 可用快捷截图核对" : "棋盘已自动更新";
     }
 
     private async void CaptureScene(object? sender, RoutedEventArgs e) => await Run(null);
@@ -150,14 +229,12 @@ public sealed partial class SceneView : UserControl, IDisposable
     {
         if (_settings == null || !Actions.IsEnabled || TopLevel.GetTopLevel(this) is not Window owner) return;
         if (_capturing) { Feedback.Text = "正在截取场面，请稍后再试"; return; }
+        if (ListenRoster.IsChecked == true) PauseSync(false);
+        displayedRoster = null;
         Actions.IsEnabled = false;
         Retry.IsEnabled = false;
-        _report = null;
-        _source = archive?.Source ?? (path == null ? _settings.RequestedSource() : new("import", "file", "file"));
         _path = null;
         _archive = null;
-        var created = DateTimeOffset.Now;
-        byte[]? snapshot = null;
         Results.Content = null;
         _preview?.Dispose();
         _preview = null;
@@ -166,7 +243,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             if (path == null)
             {
                 var device = _settings.Selected;
-                archive = new SceneArchive(ArchiveRoot, device.Id) { Source = _source };
+                archive = new SceneArchive(ArchiveRoot, device.Id) { Source = _settings.RequestedSource() };
                 archive.Record("capturing");
                 Feedback.Text = "正在记录商店并等待棋盘稳定，请勿操作游戏";
                 _capturing = true;
@@ -175,7 +252,7 @@ public sealed partial class SceneView : UserControl, IDisposable
                     var frame = await _settings.CaptureAsync(archive.ImagePath, archive.ShopPath);
                     archive.Paired = frame.Paired;
                     archive.CaptureNote = frame.CaptureNote;
-                    _source = archive.Source = _source.WithFrame(frame);
+                    archive.Source = archive.Source.WithFrame(frame);
                 }
                 finally { _capturing = false; }
                 path = archive.ImagePath;
@@ -187,10 +264,6 @@ public sealed partial class SceneView : UserControl, IDisposable
             archive?.Record("analyzing");
             Feedback.Text = (archive?.CaptureNote is { Length: > 0 } note ? note + " · " : "") + "正在本地识别场面和干员…";
             _preview = new Bitmap(path);
-            _source = _source with { Width = _preview.PixelSize.Width, Height = _preview.PixelSize.Height };
-            using var stream = new MemoryStream();
-            _preview.Save(stream);
-            snapshot = stream.ToArray();
             Results.Content = new Image { Source = _preview, Stretch = Stretch.Uniform };
             var result = await GameBridge.RunAsync<SceneReview>(new { action = "sceneReview", file = path,
                 shopFile = archive is { Paired: true } ? archive.ShopPath : null }, 150);
@@ -198,28 +271,26 @@ public sealed partial class SceneView : UserControl, IDisposable
                 result = result with { Note = captureNote + " · " + result.Note };
             archive?.Record("completed", result);
             archive = null;
-            ShowResult(path, _preview, result, owner, new(_source, "场面识别", result, snapshot) { Created = created });
+            ShowResult(path, _preview, result, owner);
             Feedback.Text = _archive == null ? "识别完成 · 手动导入" : "识别完成 · 截图和结果已归档";
         }
         catch (Exception error)
         {
             Feedback.Text = error.Message;
-            _report = () => new(_source, "场面识别", new { error = error.Message }, snapshot) { Created = created };
             try { archive?.Record("failed", error: error.Message); }
             catch (Exception io) { Feedback.Text += $" · 归档失败 {io.Message}"; }
         }
-        finally { Actions.IsEnabled = true; ReportButton.IsEnabled = _report != null; }
+        finally { Actions.IsEnabled = true; }
     }
 
-    private void ShowResult(string path, Bitmap preview, SceneReview result, Window owner, DiagnosticSample sample)
+    private void ShowResult(string? path, Bitmap? preview, SceneReview result, Window owner, CurrentRoster? live = null)
     {
-        _report = () => sample;
         if (_simulator?.Catalog is not { } catalog) return;
         var panel = new StackPanel { Spacing = 10, Margin = new Thickness(18) };
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
         var summary = new StackPanel { Spacing = 6 };
         summary.Children.Add(new TextBlock { Text = result.Summary.Split('\n')[0], FontWeight = FontWeight.Bold });
-        if (result.Bonds.Length == 0)
+        if (live == null && result.Bonds.Length == 0)
             summary.Children.Add(new TextBlock { Text = "未识别到顶部盟约" });
         foreach (var bond in result.Bonds)
         {
@@ -238,8 +309,9 @@ public sealed partial class SceneView : UserControl, IDisposable
             line.Children.Add(layers);
             summary.Children.Add(line);
         }
-        Grid.SetColumn(summary, 1);
-        header.Children.Add(new Image { Source = preview, Stretch = Stretch.Uniform, MaxHeight = 235 });
+        Grid.SetColumnSpan(summary, live == null ? 1 : 2);
+        Grid.SetColumn(summary, live == null ? 1 : 0);
+        if (preview != null) header.Children.Add(new Image { Source = preview, Stretch = Stretch.Uniform, MaxHeight = 235 });
         header.Children.Add(summary);
         panel.Children.Add(header);
         if (result.Advice is { } advice)
@@ -250,10 +322,12 @@ public sealed partial class SceneView : UserControl, IDisposable
                 TextWrapping = TextWrapping.Wrap, Opacity = .8 });
         }
         var rows = new StackPanel { Spacing = 8 };
+        var board = new ContentControl { HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+        var fieldsByUnit = new List<ComboBox>();
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = result.Note };
         var controls = new WrapPanel();
         var copy = new Button { Content = "复制纯文本" };
-        var learn = new Button { Content = "保存勾选样本", IsVisible = result.Ready };
+        var learn = new Button { Content = "保存勾选样本", IsVisible = result.Ready && live == null };
         var import = new Button { Content = "导入无限制站位", IsVisible = result.Ready };
         var add = new Button { Content = "补录干员", IsVisible = result.Ready };
         var editors = new List<(Func<ReviewedUnit> Read, CheckBox Save, SceneSpot? Spot)>();
@@ -261,7 +335,20 @@ public sealed partial class SceneView : UserControl, IDisposable
             .Concat(Enumerable.Range(0,10).Select(c => (row:-1,col:c))).ToArray();
         var names = catalog.Operators.OrderBy(op => op.Tier).ThenBy(op => op.Name).Select(op => op.Name).ToArray();
         var states = new[] { "待确认", "普通", "精锐" };
-        if (result.Ready)
+        if (live != null)
+        {
+            var split = new Grid { ColumnDefinitions = new ColumnDefinitions("1.7*,*"), ColumnSpacing = 16 };
+            split.Children.Add(board);
+            var check = new StackPanel { Spacing = 8, Children = {
+                new TextBlock { Text = "核对干员", FontWeight = FontWeight.Bold, FontSize = 17 },
+                new TextBlock { Text = "点击棋子定位到对应条目。问号表示身份待确认。", TextWrapping = TextWrapping.Wrap, Opacity = .8 },
+                new ScrollViewer { MaxHeight = 322, Content = rows }
+            } };
+            Grid.SetColumn(check,1);
+            split.Children.Add(check);
+            panel.Children.Add(split);
+        }
+        else if (result.Ready)
         {
             panel.Children.Add(new TextBlock { Text = "场上与备战区",
                 FontSize = 18, FontWeight = FontWeight.Bold });
@@ -284,18 +371,28 @@ public sealed partial class SceneView : UserControl, IDisposable
                 SelectedIndex = spot?.Kind == "nonOperator" ? 1 : Math.Max(0, Array.IndexOf(choices,spot?.Name)) };
             var elite = new ComboBox { ItemsSource = states, Width = 105,
                 SelectedIndex = spot?.Elite switch { true => 2, false => 1, _ => 0 } };
-            var save = new CheckBox { Content = "留样", IsVisible = spot != null };
+            var save = new CheckBox { Content = "留样", IsVisible = spot != null && live == null };
             identity.SelectionChanged += (_, _) => { save.IsChecked = false; };
             location.SelectionChanged += (_, _) => { save.IsChecked = false; save.IsEnabled = location.SelectedIndex == pos; };
             ReviewedUnit Read()
             {
                 var (row,col) = slots[Math.Max(0, location.SelectedIndex)];
                 return new(row,col,identity.SelectedIndex <= 0 ? "待确认" : (string)identity.SelectedItem!,
-                    elite.SelectedIndex switch { 2 => true, 1 => false, _ => null });
+                    elite.SelectedIndex switch { 2 => true, 1 => false, _ => null },
+                    spot?.Direction, identity.SelectedItem as string == spot?.Name ? spot?.Equipment : null);
             }
             editors.Add((Read,save,spot));
-            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("85,*"), ColumnSpacing = 8 };
-            if (spot != null)
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(live == null ? "85,*" : "0,*"), ColumnSpacing = live == null ? 8 : 0 };
+            if (live != null)
+            {
+                fieldsByUnit.Add(identity);
+                location.Width = 178;
+                identity.Width = 160;
+                elite.Width = 132;
+                foreach (var field in new[] { location, identity, elite })
+                    field.SelectionChanged += (_,_) => { PauseSync(true); RefreshBoard(); };
+            }
+            else if (spot != null && preview != null)
             {
                 var k = (double)preview.PixelSize.Width / result.Width;
                 var box = new PixelRect((int)((spot.X-48)*k), result.Top+(int)((spot.Y-spot.Size-24)*k),
@@ -311,13 +408,34 @@ public sealed partial class SceneView : UserControl, IDisposable
             string reason = spot switch
             {
                 null => "手动补录",
+                { Kind: "live" } => string.Join(" · ", new[] {
+                    spot.Elite == null ? "仅有位置，身份待同步" : names.Contains(spot.Name) ? spot.Name : "未收录干员，请核对",
+                    spot.Row < 0 ? "" : spot.Direction switch {
+                        "up" => "朝上", "right" => "朝右", "down" => "朝下", "left" => "朝左", _ => "朝向未知" },
+                    string.Join("、", spot.Equipment ?? []) }.Where(t => t.Length > 0)),
+
                 { Kind: "unknown" } => "未识别干员",
                 { Kind: "nonOperator" } => "疑似召唤物或道具，可改选干员",
                 _ => (spot.Tier > 0 ? $"{spot.Tier} 阶" : "阶数被遮挡") + "  ·  " +
                     string.Join("   ",spot.Candidates.Select(c => $"{c.Name} {c.Score:F2}"))
             };
-            var details = new StackPanel { Spacing = 4, Children = { fields,
-                new TextBlock { Text = reason, TextWrapping = TextWrapping.Wrap, Opacity = .8 } } };
+            var note = new TextBlock { Text = reason, TextWrapping = TextWrapping.Wrap, Opacity = .8 };
+            if (live != null)
+            {
+                void UpdateNote()
+                {
+                    var unit = Read();
+                    note.Text = string.Join(" · ", new[] {
+                        unit.Name == "待确认" ? "身份待确认" : unit.Name,
+                        unit.Row < 0 ? "备战区" : unit.Direction switch
+                        { "up" => "朝上", "right" => "朝右", "down" => "朝下", "left" => "朝左", _ => "朝向未知" },
+                        string.Join("、", unit.Equipment ?? [])
+                    }.Where(t => t.Length > 0));
+                }
+                identity.SelectionChanged += (_,_) => UpdateNote();
+                location.SelectionChanged += (_,_) => UpdateNote();
+            }
+            var details = new StackPanel { Spacing = 4, Children = { fields, note } };
             Grid.SetColumn(details,1);
             grid.Children.Add(details);
             rows.Children.Add(grid);
@@ -325,17 +443,34 @@ public sealed partial class SceneView : UserControl, IDisposable
         foreach (var bench in new[] { false, true })
         {
             var group = result.Units.Where(u => (u.Row < 0) == bench).ToArray();
-            if (result.Ready)
+            if (result.Ready && live == null)
                 rows.Children.Add(new TextBlock { Text = $"{(bench ? "备战区" : "场上")} · {group.Length} 格",
                     FontWeight = FontWeight.SemiBold });
             foreach (var spot in group) AddRow(spot);
         }
-        _report = () => sample with {
-            Edits = editors.Select(e => e.Read()).ToArray(),
-            Labels = editors.Where(e => e.Save.IsChecked == true && e.Save.IsEnabled)
-                .Select(e => e.Read()).Where(u => names.Contains(u.Name)).ToArray()
+        void RefreshBoard()
+        {
+            if (live == null) return;
+            board.Content = RosterBoard(Current(), (r,c) =>
+            {
+                int index = editors.FindIndex(e =>
+                {
+                    var unit = e.Read();
+                    return unit.Name != "忽略" && unit.Row == r && unit.Col == c;
+                });
+                if (index < 0) return;
+                fieldsByUnit[index].BringIntoView();
+                fieldsByUnit[index].Focus();
+            });
+        }
+        RefreshBoard();
+        add.Click += (_,_) =>
+        {
+            int before = editors.Count;
+            AddRow(null);
+            if (live != null && editors.Count > before) PauseSync(true);
+            RefreshBoard();
         };
-        add.Click += (_,_) => AddRow(null);
         ReviewedUnit[] Current() => editors.Select(e => e.Read()).Where(u => u.Name != "忽略").ToArray();
         bool Unique(ReviewedUnit[] items)
         {
@@ -377,7 +512,18 @@ public sealed partial class SceneView : UserControl, IDisposable
         import.Click += (_,_) =>
         {
             var items = Current();
-            if (Unique(items)) message.Text = _simulator.ImportReview(items);
+            if (!Unique(items)) return;
+            if (live != null)
+            {
+                try
+                {
+                    if (!live.Matches(Monitor.Read()))
+                    { message.Text = "局面已有变化，请恢复自动同步后再导入"; return; }
+                }
+                catch (InvalidDataException)
+                { message.Text = "快照已失效，请等待新的阵容同步"; return; }
+            }
+            message.Text = _simulator.ImportReview(items, live != null);
         };
         foreach (var button in new[] { copy,add,learn,import })
         {
@@ -395,7 +541,7 @@ public sealed partial class SceneView : UserControl, IDisposable
 
 public sealed partial class SimulatorViewModel
 {
-    internal string ImportReview(ReviewedUnit[] items)
+    internal string ImportReview(ReviewedUnit[] items, bool live = false)
     {
         if (items.Length == 0 || items.Any(i => i.Elite is null || i.Name == "待确认"))
             return "请先确认干员和精锐状态，或忽略不导入的条目";
@@ -404,21 +550,41 @@ public sealed partial class SimulatorViewModel
         var draft = _drafts[choice.Id];
         if (draft.Slots.Concat(draft.Bench).Any(slot => slot.Occupied))
             return "无限制站位已有阵容，请先保存并清空该棋盘再导入";
+        if (live && (IsPlacingMapTemplate || Slots.Concat(Bench).Any(s => s.Occupied)))
+            return "当前棋盘有未清空的阵容，请先保存并新建模板再导入";
         var changes = new Dictionary<BoardSlot,Unit>();
+        var skipped = new HashSet<string>();
+        var defaultFacing = 0;
         foreach (var u in items)
         {
             var op = Catalog.Operators.FirstOrDefault(d => d.Name == u.Name);
             var slot = u.Row < 0 ? draft.Bench.ElementAtOrDefault(u.Col) :
+                live ? draft.Slots.FirstOrDefault(s => s.Index == u.Row * draft.Columns + u.Col && s.Deployable) :
                 draft.Slots.FirstOrDefault(s => s.Row == u.Row && s.Col == u.Col && s.Deployable);
+            var gear = new List<EquipmentCard>();
+            foreach (var name in u.Equipment ?? [])
+                if (gear.Count < 2 && Equipment.FirstOrDefault(e => e.Name == name) is { } equip) gear.Add(equip);
+                else skipped.Add(name);
+            if (u.Row >= 0 && string.IsNullOrEmpty(u.Direction)) defaultFacing++;
+            var direction = string.IsNullOrEmpty(u.Direction) ? "right" : u.Direction;
             if (slot == null || op == null || FindOperator(op.Id) is not { } card ||
-                !changes.TryAdd(slot,new Unit(card,u.Elite == true,"right",[],null)))
+                !changes.TryAdd(slot,new Unit(card,u.Elite == true,direction,gear.ToArray(),null)))
                 return "存在位置冲突或未知干员，未修改棋盘";
         }
-        Board = choice;
+        if (live)
+        {
+            FinishDeployment(false);
+            ChangeBoard(choice);
+            SetIdentity(Guid.NewGuid());
+        }
+        else Board = choice;
         StopFollowing();
         CancelMapTemplatePlacement();
         foreach (var pair in changes) pair.Key.Unit = pair.Value;
         BoardChanged();
+        if (live) return $"已导入 {changes.Count} 名干员、{changes.Values.Sum(u => u.Equips.Length)} 件装备" +
+            (defaultFacing > 0 ? $" · {defaultFacing} 名干员朝向未知，默认朝右" : "") +
+            (skipped.Count > 0 ? " · 未收录装备已跳过：" + string.Join("、", skipped) : "");
         return $"已导入模拟器 {changes.Count} 名干员，默认朝右，未导入装备";
     }
 }

@@ -434,20 +434,48 @@ public sealed partial class MainWindow : SukiWindow
         return dialog.ShowDialog<string?>(owner);
     }
 
+    private Control TemplatePortraits(SavedLineup lineup)
+    {
+        var portraits = new WrapPanel { ItemSpacing = 4, LineSpacing = 4 };
+        foreach (var slot in lineup.Slots.Where(s => !s.Bench).OrderBy(s => s.Index))
+        {
+            var op = _simulator.FindOperator(slot.OperatorId);
+            var name = op?.Name ?? "未收录干员";
+            var tile = new Border
+            {
+                Width = 38, Height = 38, CornerRadius = new CornerRadius(6), ClipToBounds = true,
+                BorderThickness = new Thickness(2), BorderBrush = op?.RankColor ?? Brushes.SlateGray
+            };
+            if (op?.Portrait is { } portrait)
+            {
+                var image = new Image { Source = portrait, Stretch = Stretch.Uniform };
+                RenderOptions.SetBitmapInterpolationMode(image, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
+                tile.Child = image;
+            }
+            else tile.Child = new TextBlock { Text = op == null || name.Length == 0 ? "?" : name[..1],
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+            ToolTip.SetTip(tile, slot.Elite ? $"{name} · 精锐" : name);
+            portraits.Children.Add(tile);
+        }
+        return portraits.Children.Count > 0 ? portraits : new TextBlock
+            { Text = "暂无场上干员", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+    }
+
     private async void ManageTemplate(object? sender, RoutedEventArgs e)
     {
         var dialog = Dialog("管理模板", 900, 500);
         dialog.MinWidth = 800;
         var list = new StackPanel { Spacing = 6 };
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        Grid Row(Control id, Control name, Control actions)
+        Grid Row(Control portraits, Control name, Control actions)
         {
             Grid.SetColumn(name, 1);
             Grid.SetColumn(actions, 2);
             return new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("340,*,246"), ColumnSpacing = 10,
-                Children = { id, name, actions }
+                ColumnDefinitions = new ColumnDefinitions("2*,*,258"), ColumnSpacing = 10,
+                Children = { portraits, name, actions }
             };
         }
         TextBlock Header(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold };
@@ -456,7 +484,10 @@ public sealed partial class MainWindow : SukiWindow
         var scroll = new ScrollViewer { Content = list };
         Grid.SetRow(scroll, 1);
         Grid.SetRow(message, 2);
-        panel.Children.Add(Row(Header("ID"), Header("名称"), Header("操作")));
+        var header = Row(Header("场上干员"), Header("名称"), Header("操作"));
+        header.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+        list.SizeChanged += (_, e) => header.Width = e.NewSize.Width;
+        panel.Children.Add(header);
         panel.Children.Add(scroll);
         panel.Children.Add(message);
         dialog.Content = panel;
@@ -472,6 +503,7 @@ public sealed partial class MainWindow : SukiWindow
                 var rename = new Button { Content = "重命名" };
                 var delete = new Button { Content = "删除" };
                 var actions = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
                     Spacing = 6, Children = { copy, rename, delete } };
                 copy.Click += (_, _) => Refresh(_simulator.CopyTemplate(item));
                 rename.Click += async (_, _) =>
@@ -489,12 +521,10 @@ public sealed partial class MainWindow : SukiWindow
                     actions.Children.Add(confirm);
                     actions.Children.Add(cancel);
                 };
-                var id = new SelectableTextBlock { Text = item.Id.ToString(), FontSize = 14,
-                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
                 var label = new TextBlock { Text = item.Name, TextTrimming = TextTrimming.CharacterEllipsis,
                     VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
                 ToolTip.SetTip(label, item.Name);
-                list.Children.Add(Row(id, label, actions));
+                list.Children.Add(Row(TemplatePortraits(item), label, actions));
             }
         }
         Refresh(true);

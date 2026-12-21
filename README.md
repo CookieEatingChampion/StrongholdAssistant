@@ -1,24 +1,77 @@
+<div align="center">
+
+<img src="assets/chibi-portrait-icon.png" alt="StrongholdAssistant 图标" width="156">
+
 # StrongholdAssistant
 
-基于 [MaaPracticeBoilerplate](https://github.com/MaaXYZ/MaaPracticeBoilerplate) 的卫戍协议辅助项目。默认桌面程序位于 `desktop/`，MaaFramework 配置位于 `assets/`，共用 Python 业务逻辑位于 `agent/weishu_app/`。
+**《明日方舟》卫戍协议小助手**
 
-## 站位与叠层
+开局禁用统计、阵容过渡推荐、站位叠层计算，换张地图也能接着摆。
 
-极限叠层可离线使用。AlphaArk 与均衡站位使用 [Archettto 的 AlphaArk](https://github.com/Archettto/alpha-ark)。发行包附带站位映射数据。新电脑安装 64 位 Python 3.11–3.13 后，双击 `tools/AlphaArk.cmd` 同步并启动本地服务。模型权重仅限非商业用途，详见[安装与署名](docs/tactics.md#本地站位服务)。
+[![正式版](https://img.shields.io/github/v/release/CookieEatingChampion/StrongholdAssistant?label=Release)](https://github.com/CookieEatingChampion/StrongholdAssistant/releases/latest)
+![桌面版](https://img.shields.io/badge/Windows-x64-0078D4)
+[![许可](https://img.shields.io/github/license/CookieEatingChampion/StrongholdAssistant)](LICENSE)
 
-## 目录
+[下载最新版](https://github.com/CookieEatingChampion/StrongholdAssistant/releases/latest) · [桌面使用指南](desktop/README.md) · [站位与叠层](docs/tactics.md) · [问题反馈](https://github.com/CookieEatingChampion/StrongholdAssistant/issues)
 
-```text
-agent/                 Python 业务逻辑与 Maa 入口
-assets/interface.json  Maa 通用界面配置
-assets/resource/       Maa 流水线
-assets/data/           运行时数据
-desktop/               Avalonia 桌面程序与打包脚本
-deps/tools/            模板 Schema
-tests/                 Python 回归测试
-tools/                 数据生产、模板校验与安装脚本
-```
+</div>
 
-源码运行 Avalonia 桌面程序：`desktop/start-desktop.cmd`。构建 Windows 分发版：`desktop/build.ps1`。本地 Maa 通用界面：`.\.venv\Scripts\python.exe tools/launch.py`。
+## 下载与安装
 
-详见 [桌面说明](desktop/README.md)、[Maa 说明](docs/maa.md)和[数据说明](docs/data.md)。
+1. 在 [Releases](https://github.com/CookieEatingChampion/StrongholdAssistant/releases/latest) 下载文件名以 `StrongholdAssistant-Desktop-win-x86_64-` 开头的 ZIP。
+2. 将压缩包完整解压到可写目录，打开 `StrongholdAssistant.exe`。
+3. 在「设置」里选择明日方舟 PC 客户端、MuMu 或雷电模拟器，点击「截图测试」。确认画面正常后保存设置。
+
+只想试阵容？直接打开「阵容模拟」就能放置，离线计算，贪婪叠层。
+
+## 亮点功能
+
+- **开局选阵容**　截取开局画面，核对禁用盟约、地图、Boss 和特训。直接展示被禁用盟约剩余哪些干员；点击「应用并推荐」，助手会排除包含禁用盟约的阵容，通过聚类算法推荐代表方案。
+- **看懂每一步过渡**　从本地阵容库和 [PRTS 阵容广场](https://plaza.prts325.top) 搜索打法，按回合查看上场干员、备战席、技能、装备和精锐需求。
+- **小队规划器**　在简易棋盘试搭盟约，切到完整地图调整站位和朝向。保存的阵形可以整队移动、旋转和翻转，换图时不用逐个重摆。
+- **预览叠层**　选定波次，查看不同站位的预计层数和接敌机会。离线即可计算极限叠层，满意后再把方案应用到棋盘。
+- **商店高亮**　按当前阵容和偏好名单标出想买的干员，减少刷新商店时的漏看。
+- **自动同步阵容**　在 Windows 上安装 Npcap 后，在「场面分析」勾选「自动同步阵容」。休整期自动显示本人的棋盘、朝向、精锐、装备和备战区。中途进入可能只收到站位，身份同步后自动补全。手动修改会暂停刷新。感谢 [Arknights Live](https://github.com/c-x-b/arknights-live) 提供实现参考。
+- **场面分析**　准备阶段使用快捷截图，助手会先记录已展开的商店，再收起商店识别棋盘。场上和备战区分开核对，修正后可导入模拟器继续推演。
+
+<details>
+<summary>展开查看阵容模拟与模板管理</summary>
+
+### 完整地图
+
+同一张棋盘上查看干员朝向、已激活的盟约和本回合叠层上限。
+
+![阵容模拟界面，左侧为盟约与叠层，中间为棋盘和备战区，右侧为装备](docs/readme-board.png)
+
+### 模板管理
+
+场上干员按棋盘顺序排列，头像边框表示阶数。备战干员随模板保存，列表只展示上场成员。
+
+![管理模板窗口，按场上干员头像和阵容名称区分模板](docs/readme-templates.png)
+
+</details>
+
+## 常用操作
+
+| 想做什么 | 怎么操作 |
+| --- | --- |
+| 只看某个盟约的干员 | 双击盟约，筛选干员池 |
+| 保存或修改阵容 | 在棋盘按 `Ctrl + S`，首次保存时命名 |
+| 在另一张地图复用阵形 | 选择模板，悬浮预览时按 `Ctrl + R` 旋转、`Ctrl + F` 翻转，单击放置 |
+| 取消放置 | 右键或按 `Esc` |
+| 找回之前的阵容 | 打开「设置 → 管理模板」，按场上干员头像和名称查找 |
+
+## 可选功能
+
+- [场面识别配置](docs/scene.md)　可在本机接入流形终端。流形程序与模型需单独准备，未配置时使用助手自带的本地识别流程。
+- [AlphaArk 站位评分](docs/tactics.md#本地站位服务)　均衡站位和 AlphaArk 复选需要额外启动本地服务。模型权重仅限非商业用途。
+
+桌面版会在程序目录的 `config` 中保存设置、模板和本地记录。新版通过文件索引核对变更，支持跳过中间版本更新。手动迁移时请保留 `config` 目录。
+
+## 开发与致谢
+
+[从源码运行与构建](desktop/README.md) · [MaaFramework 入口](docs/maa.md) · [游戏数据说明](docs/data.md)
+
+项目基于 [MaaPracticeBoilerplate](https://github.com/MaaXYZ/MaaPracticeBoilerplate) 构建。感谢 [MaaFramework](https://github.com/MaaXYZ/MaaFramework)、[Avalonia](https://github.com/AvaloniaUI/Avalonia)、[AlphaArk](https://github.com/Archettto/alpha-ark)、流形终端、PRTS 阵容广场以及分享阵容的玩家。
+
+本项目是玩家制作的非官方工具。项目代码采用 [MIT 许可](LICENSE)，游戏素材与第三方资源的权利归各自权利人所有。

@@ -271,12 +271,10 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         if (Busy)
             return;
         var path = TempScreenshot();
-        var source = RequestedSource();
         Busy = true;
         try
         {
-            source = source.WithFrame(await CaptureAsync(path));
-            _testSample = new(source, "截图测试", Image: File.ReadAllBytes(path));
+            await CaptureAsync(path);
             using var image = new Bitmap(path);
             if (TopLevel.GetTopLevel(this) is Window owner)
             {
@@ -292,11 +290,9 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         catch (Exception error)
         {
             Status = $"截图失败 · {error.Message}";
-            _testSample = new(source, "截图测试", new { error = error.Message });
         }
         finally
         {
-            TestReportButton.IsEnabled = true;
             Busy = false;
             if (File.Exists(path)) File.Delete(path);
         }
