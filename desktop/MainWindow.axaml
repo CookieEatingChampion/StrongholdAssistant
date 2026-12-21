@@ -188,7 +188,20 @@
   </Window.Styles>
   <Grid x:Name="RootGrid" ColumnDefinitions="*,Auto">
   <TabControl x:Name="WorkspaceTabs" SelectionChanged="LeaveBoardTab">
-    <TabItem Header="阵容模拟">
+    <TabItem Header="本局">
+      <Grid RowDefinitions="Auto,*">
+        <WrapPanel Margin="12,3,12,4" ItemSpacing="8" LineSpacing="4">
+          <Button Name="CompanionButton" Content="启动陪伴" Click="ToggleCompanion" IsEnabled="False"
+                  ToolTip.Tip="开启本机阵容监听和开局画面识别，停止后关闭本次启动的监听"/>
+          <TextBlock Name="PhaseLabel" Text="等待开局" VerticalAlignment="Center" FontWeight="SemiBold"/>
+          <Button Name="PreviousPhase" Content="上一阶段" Click="StepPhase" IsEnabled="False"/>
+          <Button Name="NextPhase" Content="下一阶段" Click="StepPhase"/>
+          <Button Name="AutoPhase" Content="恢复自动" Click="FollowPhase" IsVisible="False"/>
+          <Button Name="ClearTarget" Content="清除目标" Click="RemoveTarget" IsVisible="False" MaxWidth="205"/>
+          <TextBlock Name="SessionHint" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="410" Text="可从开局或局中启动，手动切换阶段仅用于测试"/>
+        </WrapPanel>
+        <TabControl Grid.Row="1" Name="MatchTabs" SelectionChanged="LeaveBoardTab">
+    <TabItem Header="模拟草稿">
   <Grid RowDefinitions="Auto,Auto,8*,3.65*" RowSpacing="8" Margin="12,9,12,11">
     <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
       <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
@@ -472,8 +485,11 @@
   </Grid>
     </TabItem>
     <TabItem Header="开局分析"><local:OpeningView x:Name="OpeningPage" /></TabItem>
-    <TabItem Header="阵容推荐"><local:RecommendationTemplate x:Name="RecommendationPage" /></TabItem>
-    <TabItem Header="场面分析"><local:SceneView x:Name="ScenePage" /></TabItem>
+    <TabItem Header="实况棋盘"><local:SceneView x:Name="ScenePage" /></TabItem>
+        </TabControl>
+      </Grid>
+    </TabItem>
+    <TabItem Header="阵容库"><local:RecommendationTemplate x:Name="RecommendationPage" /></TabItem>
     <TabItem x:Name="SettingsTab">
       <TabItem.Header>
         <StackPanel Orientation="Horizontal" Spacing="5">

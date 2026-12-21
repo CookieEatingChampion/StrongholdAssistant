@@ -22,6 +22,12 @@ public sealed partial class RecommendationCardView : UserControl
         };
     }
 
+    private void SetTarget(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is RecommendationCard card && TopLevel.GetTopLevel(this) is MainWindow window)
+            window.SetTarget(card);
+    }
+
     private void ImportLineup(object? sender, RoutedEventArgs e)
     {
         if (DataContext is RecommendationCard card && TopLevel.GetTopLevel(this) is MainWindow window)

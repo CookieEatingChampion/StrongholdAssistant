@@ -196,6 +196,21 @@ def test_round_and_equipment():
     tracker = RoundTracker()
     samples = [4, 4, 4, None, 4, 5, 4, 5, 5, 5, 4, 4, 1, 1, 1, 2, 2]
     assert [n for sample in samples if (n := tracker.observe(sample))] == [4, 5, 1, 2]
+    from unittest.mock import patch
+    from weishu_app.infrastructure.shop_cards import _round_number
+    late = RoundTracker()
+    for turn in range(9, 16):
+        assert late.observe(turn) is None
+        assert late.observe(turn) == turn
+        assert not any(late.observe(1) for _ in range(15))
+        assert late.current == turn
+    for _ in range(12):
+        late.observe(None)
+    assert [late.observe(1) for _ in range(3)] == [None, None, 1]
+    with patch("weishu_app.infrastructure.shop_cards.RegionOcr") as ocr:
+        for text, expected in [("？？", 15), ("? ?", 15), ("？", None), ("1 3", 13), ("19", None)]:
+            ocr.return_value.read.return_value = [{"score": .98, "text": text}]
+            assert _round_number(QImage(32, 25, QImage.Format_RGB888)) == expected
     game = Game()
     providers = equipment_sources(game)
     names = {op.charId: op.name for op in game.operators.values()}

@@ -19,6 +19,12 @@ internal sealed class CaptureWorker : IDisposable
 
     public string PcMethod { get; set; } = "FramePool";
 
+    internal async Task ResetRoundAsync()
+    {
+        if (_process is { HasExited: false } worker)
+            await SendAsync(worker, new { action = "resetRound" });
+    }
+
     public Task<CaptureSize> CaptureAsync(string device, string output) =>
         RequestAsync<CaptureSize>(id => new { action = "capture", id, device, pcMethod = PcMethod, output }, 45);
 

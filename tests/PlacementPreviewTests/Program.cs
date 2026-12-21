@@ -35,7 +35,7 @@ loading.GetAwaiter().GetResult();
 if (sim.Error.Length > 0) throw new Exception(sim.Error);
 if (args.Contains("--current-roster"))
 {
-    CurrentRosterTests.Run(sim);
+    CurrentRosterTests.Run(sim, predicate => Until(predicate));
     return;
 }
 if (args.Contains("--templates"))

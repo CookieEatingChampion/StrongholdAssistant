@@ -29,6 +29,47 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
 
     public new event PropertyChangedEventHandler? PropertyChanged;
     internal Func<RecommendationCard[], RecommendationCard[]>? PrepareRecommendations;
+    internal event Action? OpeningApplied, BrowseRequested;
+    private void Browse(object? sender, RoutedEventArgs e) => BrowseRequested?.Invoke();
+
+    internal void ResetSession()
+    {
+        _preview?.Dispose();
+        _preview = null;
+        _image = null;
+        OcrLines = "";
+        Status = "等待下一局开局画面";
+        Changed(nameof(Preview), nameof(CanRecognize));
+        Check(MainChoices, []);
+        Check(SubChoices, []);
+        Check(Training, []);
+        SelectedMap = Maps.FirstOrDefault();
+        SelectedBoss = Bosses.FirstOrDefault();
+        Recommendations = [];
+        RecommendationsStatus = "等待开局";
+        Available = [];
+        PreferredBans = [];
+        Changed(nameof(Available), nameof(PreferredBans));
+        _simulator?.ApplyOpening(new HashSet<string>(), null, preserveDraft: true);
+    }
+
+    internal async Task ProbeAsync(Func<bool> active)
+    {
+        if (_settings == null || Busy || !active()) return;
+        await Run(async () =>
+        {
+            var path = SettingsView.TempScreenshot();
+            try
+            {
+                await _settings.CaptureAsync(path);
+                if (!active()) return;
+                var result = await _settings.RecognizeAsync(path);
+                if (!active() || !result.Ok || result.Main.Length + result.Sub.Length == 0) return;
+                await Recognize(path, true, result, active);
+            }
+            finally { if (_temporary != path && File.Exists(path)) File.Delete(path); }
+        });
+    }
     public IReadOnlyList<OpeningChoice> MainChoices { get; private set; } = [];
     public IReadOnlyList<OpeningChoice> SubChoices { get; private set; } = [];
     public IReadOnlyList<OpeningChoice> Training { get; private set; } = [];
@@ -182,7 +223,7 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
             await Run(() => Recognize(path, _temporary == path));
     }
 
-    private async Task Recognize(string path, bool temporary = false)
+    private async Task Recognize(string path, bool temporary = false, Recognition? known = null, Func<bool>? active = null)
     {
         var image = new Bitmap(path);
         _preview?.Dispose();
@@ -200,7 +241,7 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         var mapBefore = SelectedMap;
         var bossBefore = SelectedBoss;
         Status = "正在识别禁用盟约、地图和 Boss…";
-        var result = await (_settings ?? throw new InvalidOperationException("识别服务尚未就绪"))
+        var result = known ?? await (_settings ?? throw new InvalidOperationException("识别服务尚未就绪"))
             .RecognizeAsync(path);
         OcrLines = string.Join('\n', result.Lines);
         if (SelectedBoss == bossBefore && Bosses.FirstOrDefault(b => b.Id == result.BossId) is { } boss)
@@ -218,7 +259,7 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
             Check(SubChoices, result.Sub);
         if (SelectedMap == mapBefore && Maps.FirstOrDefault(map => map.Id == result.Stage) is { } detected)
             SelectedMap = detected;
-        await Apply();
+        await Apply(active);
     }
 
     private static void Check(IEnumerable<OpeningChoice> options, string[] names)
@@ -246,23 +287,26 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         Selected(Training),
         SelectedMap is { Id.Length: > 0 } map ? map.Name : "");
 
-    private async Task Apply()
+    private async Task Apply(Func<bool>? active = null)
     {
         var main = Selected(MainChoices);
         var sub = Selected(SubChoices);
         var bans = await GameBridge.RunAsync<OpeningBans>(new { action = "analyze", main, sub });
+        if (active != null && !active()) return;
         var simulator = _simulator!;
         Available = bans.Groups.Select(g => new AvailableGroup(g.Name, g.Ids
             .Select(simulator.FindOperator).OfType<OperatorCard>()
             .Select(op => new AvailableOperator(op, ShowOperatorBonds)).ToArray())).ToArray();
         PreferredBans = bans.PreferredBanned.Select(simulator.FindOperator).OfType<OperatorCard>().ToArray();
         Changed(nameof(Available), nameof(PreferredBans));
-        simulator.ApplyOpening(bans.Banned.ToHashSet(), SelectedMap?.Id);
+        simulator.ApplyOpening(bans.Banned.ToHashSet(), SelectedMap?.Id, preserveDraft: active != null);
+        Recommendations = [];
+        OpeningApplied?.Invoke();
         Status = $"已同步 · 禁用 {bans.Banned.Length} 名干员 · {SelectedMap?.Name ?? "地图待确认"}";
         await RefreshRecommendations(main.Concat(sub).ToArray());
     }
 
-    private async void ApplySelection(object? sender, RoutedEventArgs e) => await Run(Apply);
+    private async void ApplySelection(object? sender, RoutedEventArgs e) => await Run(() => Apply());
     private async Task RefreshRecommendations(string[] banned)
     {
         RecommendationsStatus = "正在筛选并聚类阵容…";

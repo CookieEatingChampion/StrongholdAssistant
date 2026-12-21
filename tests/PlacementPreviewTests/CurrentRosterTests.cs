@@ -98,7 +98,7 @@ internal static class CurrentRosterTests
         catch (InvalidDataException) { }
     }
 
-    internal static void Run(SimulatorViewModel sim)
+    internal static void Run(SimulatorViewModel sim, Action<Func<bool>> until)
     {
         if (Environment.GetEnvironmentVariable("SA_TEST_LISTENER") == "1")
         {
@@ -132,6 +132,7 @@ internal static class CurrentRosterTests
         var reconnect = Convert.FromHexString("00066D6F64655F310011616374336175746F63686573735F6D30310000000000000000000001000541536869700001000541536869700000");
         using var resumed = new RosterMonitor();
         resumed.Feed(Packet(reconnect.Concat(phase).ToArray(),300));
+        if (resumed.Progress.MapId != "act3autochess_m01") throw new Exception("Map header");
         if (!resumed.Read().Matches(expected with { Session = resumed.Read().Session })) throw new Exception("Reconnect");
         state.Accept(false, 355, [2]);
         state.Accept(true, 306, sync);
@@ -147,9 +148,28 @@ internal static class CurrentRosterTests
         if (state.Read().Units.Any(u => u.Elite != null)) throw new Exception("Inferred identity");
         for (int i = 0; i < sync.Length; i++) state.Accept(true, 306, sync.AsSpan(0,i));
 
+        var map = sim.Catalog!.Maps.First(m => m.Id == "act3autochess_m11");
+        sim.ApplyOpening(new HashSet<string>(),map.Id);
+        if (sim.Board.Id != map.Id || sim.SessionMap != map) throw new Exception("Opening map sync");
+        var cells = map.Tiles.Select((t,i)=>(t,i)).Where(p=>p.t.Deployable && !p.t.High).Take(2).ToArray();
+        var roster = new CurrentRoster(0,13, [
+            ..cells.Select(c=>new CurrentPiece(c.i/map.Columns,c.i%map.Columns,"摆渡人",false,"right",[])),
+            new CurrentPiece(-1,7,"慕斯",true,"",[])]);
+        var plan = SceneView.PlanAsync(sim.Catalog,map,roster,new(),CancellationToken.None);
+        until(() => plan.IsCompleted);
+        var planned = plan.GetAwaiter().GetResult();
+        if (planned.Score == null || planned.Units.Count(u => u.Name=="摆渡人") != 2 ||
+            !planned.Units.Any(u=>u.Row == -1 && u.Col==7 && u.Elite==true)) throw new Exception("Plan copies");
+        sim.ApplyOpening(new HashSet<string>(),null);
         var window = new MainWindow(sim, false);
         window.Show();
-        window.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 3;
+        void Step(string name) => window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Step("NextPhase");
+        Step("NextPhase");
+        if (window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 2) throw new Exception("Prep tab");
+        Step("PreviousPhase");
+        if (window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 1) throw new Exception("Opening tab");
+        Step("NextPhase");
         var scene = window.FindControl<SceneView>("ScenePage")!;
         scene.Attach(sim, window.FindControl<SettingsView>("SettingsPage")!);
         Dispatcher.UIThread.RunJobs();

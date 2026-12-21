@@ -151,7 +151,7 @@ internal static class TemplateTests
         sim.PlaceMapTemplate(sim.Slots[31]);
         Flush();
         var tabs = window.FindControl<TabControl>("WorkspaceTabs")!;
-        tabs.SelectedIndex = 4;
+        tabs.SelectedIndex = 2;
         Flush();
         var settings = window.FindControl<SettingsView>("SettingsPage")!;
         var methods = settings.FindControl<ComboBox>("PcMethodSelector")!;

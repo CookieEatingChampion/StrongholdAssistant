@@ -16,12 +16,17 @@ internal sealed class RosterMonitor : IDisposable
     private CancellationTokenSource? lifetime;
     private string? error;
 
+    internal bool Connected { get { lock (gate) return state.Connected; } }
     internal string Status { get { lock (gate) return error ?? state.Status; } }
     internal (CurrentRoster? Roster, string Status) Snapshot()
     {
         lock (gate) return (error == null ? state.Latest : null, error ?? state.Status);
     }
 
+    internal (MatchPhase? Phase, int Round, string? MapId) Progress
+    {
+        get { lock (gate) return state.Connected ? (state.Phase, state.Round, state.MapId) : (null, 0, null); }
+    }
     internal CurrentRoster Read()
     {
         lock (gate)

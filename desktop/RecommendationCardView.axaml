@@ -106,7 +106,8 @@
             <TextBlock Text="{Binding Popularity}" TextAlignment="Center" Classes="muted" FontSize="{DynamicResource AssistantFont10}"/>
           </StackPanel>
           <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="4">
-            <Button Content="一键导入" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,4" Click="ImportLineup" FontSize="{DynamicResource AssistantFont12}"/>
+            <Button Content="设为目标" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,4" Click="SetTarget" FontSize="{DynamicResource AssistantFont12}"/>
+            <Button Content="导入草稿" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,4" Click="ImportLineup" FontSize="{DynamicResource AssistantFont12}"/>
             <Button Content="{Binding StageButtonLabel}" Click="ToggleStages" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent" BorderThickness="0" Padding="8,3" FontSize="{DynamicResource AssistantFont11}"/>
           </StackPanel>
         </Grid>

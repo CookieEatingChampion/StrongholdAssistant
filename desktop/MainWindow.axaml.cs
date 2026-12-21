@@ -27,8 +27,13 @@ public sealed partial class MainWindow : SukiWindow
         SettingsPage.CaptureService = _capture;
         SettingsPage.ManageTemplateButton.Click += ManageTemplate;
         OpeningPage.PrepareRecommendations = RecommendationPage.PrepareCards;
+        BindCompanion();
         _capture.RoundChanged += round =>
         {
+            if (ScenePage.Monitor.Progress.Round > 0 && companionTimer.IsEnabled) return;
+            if (companionTimer.IsEnabled && !testingPhase && phase is MatchPhase.Waiting or MatchPhase.Opening)
+                SetPhase(MatchPhase.Prep);
+            _simulator.SetConditions(_simulator.Conditions with { Turn = round });
             _simulator.SetRound(round);
             AppendLog("回合识别", $"第 {round} 回合");
         };
@@ -75,6 +80,7 @@ public sealed partial class MainWindow : SukiWindow
         Closed += (_, _) =>
         {
             _closed = true;
+            companionTimer.Stop();
             _tray?.Dispose();
             _capture.Dispose();
             SettingsPage.StopUpdates();
@@ -121,6 +127,7 @@ public sealed partial class MainWindow : SukiWindow
     {
         if (!_simulator.ImportLineup(card)) return;
         WorkspaceTabs.SelectedIndex = 0;
+        MatchTabs.SelectedIndex = 0;
         _ = UpdateHighlightAsync();
     }
 
@@ -629,7 +636,8 @@ public sealed partial class MainWindow : SukiWindow
             await OpeningPage.InitializeCatalogAsync(catalog, _simulator, SettingsPage);
             SettingsPage.AttachCatalog(catalog, _simulator);
             ScenePage.Attach(_simulator, SettingsPage);
-            if (WorkspaceTabs.SelectedIndex == 2)
+            CompanionButton.IsEnabled = true;
+            if (WorkspaceTabs.SelectedIndex == 1)
                 _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
         }
         else

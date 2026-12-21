@@ -10,6 +10,7 @@ public sealed partial class SceneView
 {
     private Control RosterBoard(ReviewedUnit[] units, Action<int,int> select)
     {
+        var terrain = _simulator?.SessionMap;
         var board = new UniformGrid { Rows = 4, Columns = 9, Width = 648, Height = 288, Name = "RosterBoard" };
         var bench = new UniformGrid { Rows = 1, Columns = 10, Width = 648, Height = 68, Name = "RosterBench" };
         for (int row = 0; row < 4; row++)
@@ -17,7 +18,7 @@ public sealed partial class SceneView
         for (int col = 0; col < 10; col++) bench.Children.Add(Cell(-1,col));
         return new Viewbox
         {
-            Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+            MaxHeight = 314, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Child = new StackPanel { Spacing = 6, Children = {
                 board, new TextBlock { Text = $"备战区   {units.Count(u => u.Row < 0)} / 10", FontWeight = FontWeight.SemiBold }, bench
@@ -30,13 +31,21 @@ public sealed partial class SceneView
             var tile = new Border { Margin = new Thickness(2), CornerRadius = new CornerRadius(6),
                 BorderThickness = new Thickness(1), Child = stack, ClipToBounds = true };
             var matches = units.Where(u => u.Row == row && u.Col == col).ToArray();
-            if (row < 0 || col is not (0 or 8))
+            if (row >= 0 && terrain?.Tiles.ElementAtOrDefault(row * terrain.Columns + col) is { } ground)
+            {
+                tile.Background = Brush.Parse(ground.Color);
+                ToolTip.SetTip(tile, ground.Name);
+                if (matches.Length == 0 && ground.Marker.Length != 0)
+                    stack.Children.Add(new TextBlock { Text = ground.Marker, HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center });
+            }
+            else if (row < 0 || col is not (0 or 8))
                 tile.Bind(Border.BackgroundProperty, tile.GetResourceObservable("AssistantTile"));
             if (matches.Length == 0)
                 tile.Bind(Border.BorderBrushProperty, tile.GetResourceObservable("AssistantBorder"));
             if (matches.Length == 0)
             {
-                if (row >= 0 && col is 0 or 8)
+                if (terrain == null && row >= 0 && col is 0 or 8)
                     tile.Background = Brush.Parse(col == 0 ? "#213574EC" : "#21DA5353");
                 else if (row < 0)
                     stack.Children.Add(new TextBlock { Text = (col+1).ToString(), Opacity = .45,

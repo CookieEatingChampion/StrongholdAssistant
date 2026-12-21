@@ -78,11 +78,24 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
     private bool _busy;
     private string _status = "切换到此页后读取阵容";
 
+    private RecommendationCard[] sessionCards = [];
+    internal void SetSessionCards(RecommendationCard[] cards, bool open = false)
+    {
+        sessionCards = cards;
+        if (open)
+        {
+            SearchBox.Text = "";
+            BondFilter.SelectedIndex = 0;
+            SourceFilter.SelectedItem = "本局推荐";
+        }
+        Filter();
+    }
+
     public RecommendationTemplate()
     {
         InitializeComponent();
         DataContext = this;
-        SourceFilter.ItemsSource = new[] { "全部来源", "在线阵容", "本地阵容" };
+        SourceFilter.ItemsSource = new[] { "全部来源", "在线阵容", "本地阵容", "本局推荐" };
         SourceFilter.SelectedIndex = 0;
         BondFilter.ItemsSource = new[] { "全部盟约" };
         BondFilter.SelectedIndex = 0;
@@ -255,7 +268,7 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
         var search = SearchBox.Text?.Trim() ?? "";
         var source = SourceFilter.SelectedItem as string;
         var bond = BondFilter.SelectedItem as string;
-        var cards = _all.Where(card =>
+        var cards = (source == "本局推荐" ? sessionCards : _all).Where(card =>
             (source is not "在线阵容" || card.SourceKind == "online") &&
             (source is not "本地阵容" || card.SourceKind == "local") &&
             (bond is null or "全部盟约" || card.Bonds.Contains(bond)) &&

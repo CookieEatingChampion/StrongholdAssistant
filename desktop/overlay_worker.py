@@ -97,6 +97,10 @@ def main(game) -> None:
         @Slot(str)
         def receive(self, line: str) -> None:
             request = json.loads(line)
+            if request.get("action") == "resetRound":
+                self.rounds = RoundTracker()
+                self.latest_frame = None
+                return
             method = request.get("pcMethod", CAPTURE_SESSION.pc_method)
             mode_changed = method != CAPTURE_SESSION.pc_method
             CAPTURE_SESSION.pc_method = method

@@ -20,6 +20,7 @@ public sealed partial class SimulatorViewModel
         if (_round == round) return;
         _round = round;
         Notify(nameof(RoundLabel));
+        if (Target != null) TargetOperatorsChanged?.Invoke();
         if (_following is { } card && IsSimple)
             ApplyStage(card, false);
     }

@@ -240,24 +240,49 @@ def _read_round_badge(image: QImage, scale: float) -> int | None:
     red, green, blue = _load_rgb(badge).transpose(2, 0, 1)
     if ((green > 135) & (blue > 150) & (green > red + 70)).mean() < .24:
         return None
-    return _round_number(badge) or _round_number(badge.copy(2, 1, 28, 23))
+    number = _round_number(badge)
+    if number == 1:
+        # A tight crop can truncate the second digit. Retry with a wider margin.
+        wide = image.copy(round(image.width() / 2 - 160 * scale), round(19 * scale),
+                          round(40 * scale), round(25 * scale))
+        alt = _round_number(wide.scaled(64, 40, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
+        if alt is not None and 10 <= alt <= 15:
+            return alt
+    return number or _round_number(badge.copy(2, 1, 28, 23))
 
 
 def _round_number(badge: QImage) -> int | None:
     for line in RegionOcr(badge).read((0, 0, badge.width(), badge.height()), only_rec=True):
-        text = line["text"].strip()
-        if line["score"] >= .85 and re.fullmatch(r"[1-9][0-9]?", text):
-            return int(text)
+        text = re.sub(r"\s+", "", line["text"]).replace("？", "?")
+        if line["score"] >= .85:
+            if text == "??":
+                return 15
+            if re.fullmatch(r"[1-9]|1[0-5]", text):
+                return int(text)
     return None
 
 
 class RoundTracker:
     def __init__(self):
+        self.empty_frames = 0
+        self.new_game = False
         self.current = 0
         self.candidate = None
         self.hits = 0
 
     def observe(self, number: int | None) -> int | None:
+        if number is None:
+            self.empty_frames += 1
+            if self.empty_frames >= 12:
+                self.new_game = True
+        else:
+            self.empty_frames = 0
+            if number >= 10:
+                self.new_game = False
+        # Within a running game 10..15 often look like 1. A missing HUD
+        # followed by a stable 1, or an explicit opening reset, starts a new game.
+        if number == 1 and self.current >= 9 and not self.new_game:
+            return None
         self.hits = self.hits + 1 if number == self.candidate else 1
         self.candidate = number
         if not number or number == self.current or self.hits < 2:
@@ -265,6 +290,7 @@ class RoundTracker:
         if number < self.current and (number != 1 or self.hits < 3):
             return None
         self.current = number
+        self.new_game = False
         return number
 
 

@@ -35,6 +35,27 @@ public sealed partial class SceneView : UserControl, IDisposable
     internal RosterMonitor Monitor { get; } = new();
     private readonly Avalonia.Threading.DispatcherTimer rosterTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private CurrentRoster? displayedRoster;
+    internal bool PlanningPaused { get; private set; }
+    internal void SetPlanningPaused(bool value)
+    {
+        if (PlanningPaused == value) return;
+        PlanningPaused = value;
+        CancelPlan();
+        MapChanged();
+    }
+
+    internal bool Listening { get => ListenRoster.IsChecked == true; set => ListenRoster.IsChecked = value; }
+    internal event Action? DraftImported;
+    internal void MapChanged()
+    {
+        if (displayedRoster != null && !ResumeRoster.IsVisible)
+        {
+            CancelPlan();
+            displayedRoster = null;
+            Results.Content = null;
+            RefreshRoster();
+        }
+    }
 
     public SceneView()
     {
@@ -54,6 +75,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         {
             ResumeRoster.IsVisible = false;
             rosterTimer.Stop();
+            CancelPlan();
             Monitor.Stop();
             if (displayedRoster != null)
             {
@@ -75,6 +97,7 @@ public sealed partial class SceneView : UserControl, IDisposable
     public void Dispose()
     {
         rosterTimer.Stop();
+        CancelPlan();
         Monitor.Dispose();
         _advisor?.Close();
         Results.Content = null;
@@ -95,6 +118,7 @@ public sealed partial class SceneView : UserControl, IDisposable
 
     private void PauseSync(bool editing)
     {
+        CancelPlan();
         ResumeRoster.Content = editing ? "放弃修改并恢复同步" : "返回自动同步";
         ResumeRoster.IsVisible = true;
     }
@@ -125,18 +149,19 @@ public sealed partial class SceneView : UserControl, IDisposable
             return;
         }
         RosterStatus.Text = status;
-        if (_capturing || !Actions.IsEnabled || _simulator?.Catalog == null ||
-            TopLevel.GetTopLevel(this) is not Window owner) return;
         if (current == null)
         {
             if (displayedRoster != null)
             {
+                CancelPlan();
                 displayedRoster = null;
                 Results.Content = null;
                 Feedback.Text = "等待同步 · 可直接使用快捷截图";
             }
             return;
         }
+        if (_capturing || !Actions.IsEnabled || _simulator?.Catalog == null ||
+            TopLevel.GetTopLevel(this) is not Window owner) return;
         if (ReferenceEquals(current, displayedRoster) || displayedRoster?.Matches(current) == true) return;
         displayedRoster = current;
         ShowResult(null, null, current.Review(), owner, current);
@@ -286,7 +311,7 @@ public sealed partial class SceneView : UserControl, IDisposable
     private void ShowResult(string? path, Bitmap? preview, SceneReview result, Window owner, CurrentRoster? live = null)
     {
         if (_simulator?.Catalog is not { } catalog) return;
-        var panel = new StackPanel { Spacing = 10, Margin = new Thickness(18) };
+        var panel = new StackPanel { Spacing = 6, Margin = new Thickness(live == null ? 18 : 6) };
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
         var summary = new StackPanel { Spacing = 6 };
         summary.Children.Add(new TextBlock { Text = result.Summary.Split('\n')[0], FontWeight = FontWeight.Bold });
@@ -328,7 +353,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         var controls = new WrapPanel();
         var copy = new Button { Content = "复制纯文本" };
         var learn = new Button { Content = "保存勾选样本", IsVisible = result.Ready && live == null };
-        var import = new Button { Content = "导入无限制站位", IsVisible = result.Ready };
+        var import = new Button { Content = _simulator.SessionMap is { } map ? $"导入{map.Name}草稿" : "导入无限制站位", IsVisible = result.Ready };
         var add = new Button { Content = "补录干员", IsVisible = result.Ready };
         var editors = new List<(Func<ReviewedUnit> Read, CheckBox Save, SceneSpot? Spot)>();
         var slots = Enumerable.Range(0,4).SelectMany(r => Enumerable.Range(1,7).Select(c => (row:r,col:c)))
@@ -342,7 +367,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             var check = new StackPanel { Spacing = 8, Children = {
                 new TextBlock { Text = "核对干员", FontWeight = FontWeight.Bold, FontSize = 17 },
                 new TextBlock { Text = "点击棋子定位到对应条目。问号表示身份待确认。", TextWrapping = TextWrapping.Wrap, Opacity = .8 },
-                new ScrollViewer { MaxHeight = 322, Content = rows }
+                new ScrollViewer { MaxHeight = 254, Content = rows }
             } };
             Grid.SetColumn(check,1);
             split.Children.Add(check);
@@ -357,6 +382,10 @@ public sealed partial class SceneView : UserControl, IDisposable
             panel.Children.Add(rows);
         }
 
+        ReviewedUnit[]? suggestion = null;
+        bool comparing = false;
+        var compare = new Button { Content = "推荐站位", IsVisible = false };
+        var info = new TextBlock { TextWrapping = TextWrapping.Wrap };
         void AddRow(SceneSpot? spot)
         {
             var pos = spot == null ? Array.FindIndex(slots, s => !editors.Any(e =>
@@ -451,6 +480,9 @@ public sealed partial class SceneView : UserControl, IDisposable
         void RefreshBoard()
         {
             if (live == null) return;
+            comparing = false;
+            compare.Content = "推荐站位";
+            if (ResumeRoster.IsVisible) { compare.IsVisible = false; info.Text = "手动核对中，已暂停推荐"; }
             board.Content = RosterBoard(Current(), (r,c) =>
             {
                 int index = editors.FindIndex(e =>
@@ -464,6 +496,25 @@ public sealed partial class SceneView : UserControl, IDisposable
             });
         }
         RefreshBoard();
+        if (live != null)
+        {
+            summary.Children.Add(info);
+            if (PlanningPaused) info.Text = "当前阶段暂停叠层计算";
+            else _ = SuggestAsync(live, compare, info, plan => suggestion = plan);
+            compare.Click += (_,_) =>
+            {
+                if (suggestion == null || Monitor.Snapshot().Roster is not { } latest || !live.Matches(latest)) return;
+                if (comparing) RefreshBoard();
+                else
+                {
+                    comparing = true;
+                    compare.Content = "返回实况";
+                    board.Content = RosterBoard(suggestion, (_,_) => compare.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+                }
+                rows.IsEnabled = add.IsEnabled = !comparing;
+                import.Content = comparing ? "导入推荐草稿" : _simulator.SessionMap is { } m ? $"导入{m.Name}草稿" : "导入无限制站位";
+            };
+        }
         add.Click += (_,_) =>
         {
             int before = editors.Count;
@@ -480,7 +531,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         }
         copy.Click += async (_,_) =>
         {
-            var items = Current();
+            var items = comparing ? suggestion! : Current();
             if (!Unique(items)) return;
             var lines = items.Select(u => $"{Location(u.Row,u.Col)} · {u.Name} · {states[u.Elite is null ? 0 : u.Elite.Value ? 2 : 1]}");
             var text = string.Join("\n",new[] { result.Summary, result.Note }.Concat(lines));
@@ -511,7 +562,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         };
         import.Click += (_,_) =>
         {
-            var items = Current();
+            var items = comparing ? suggestion! : Current();
             if (!Unique(items)) return;
             if (live != null)
             {
@@ -524,13 +575,14 @@ public sealed partial class SceneView : UserControl, IDisposable
                 { message.Text = "快照已失效，请等待新的阵容同步"; return; }
             }
             message.Text = _simulator.ImportReview(items, live != null);
+            if (message.Text.StartsWith("已导入")) DraftImported?.Invoke();
         };
-        foreach (var button in new[] { copy,add,learn,import })
+        foreach (var button in new[] { compare,copy,add,learn,import })
         {
             button.Margin = new Thickness(0,0,8,4);
             controls.Children.Add(button);
         }
-        var footer = new StackPanel { Margin = new Thickness(16,6), Spacing = 6, Children = { message,controls } };
+        var footer = new WrapPanel { Margin = new Thickness(6,3), ItemSpacing = 8, Children = { controls,message } };
         var layout = new DockPanel();
         DockPanel.SetDock(footer,Dock.Bottom);
         layout.Children.Add(footer);
@@ -545,12 +597,12 @@ public sealed partial class SimulatorViewModel
     {
         if (items.Length == 0 || items.Any(i => i.Elite is null || i.Name == "待确认"))
             return "请先确认干员和精锐状态，或忽略不导入的条目";
-        var choice = Boards.FirstOrDefault(b => b.Id == "unrestricted");
+        var choice = Boards.FirstOrDefault(b => b.Id == (SessionMap?.Id ?? "unrestricted"));
         if (choice == null || Catalog == null) return "无限制站位尚未加载";
         var draft = _drafts[choice.Id];
         if (draft.Slots.Concat(draft.Bench).Any(slot => slot.Occupied))
-            return "无限制站位已有阵容，请先保存并清空该棋盘再导入";
-        if (live && (IsPlacingMapTemplate || Slots.Concat(Bench).Any(s => s.Occupied)))
+            return $"{choice.Name}已有阵容，请先保存并清空该棋盘再导入";
+        if ((live || SessionMap != null) && (IsPlacingMapTemplate || Slots.Concat(Bench).Any(s => s.Occupied)))
             return "当前棋盘有未清空的阵容，请先保存并新建模板再导入";
         var changes = new Dictionary<BoardSlot,Unit>();
         var skipped = new HashSet<string>();

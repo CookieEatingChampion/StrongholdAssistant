@@ -19,6 +19,10 @@ internal sealed class RosterState
     private Dictionary<uint, string> equipment = [];
     private int seat, round, viewing;
     private bool outsidePrep;
+    internal MatchPhase? Phase { get; private set; }
+    internal string? MapId { get; private set; }
+    internal int Round => round;
+    internal bool Connected => activity != 0 && Now - activity <= 12000;
     private string? syncIssue;
     private long activity, session;
     private CurrentRoster? current;
@@ -31,6 +35,8 @@ internal sealed class RosterState
 
     internal void Reset(string message)
     {
+        MapId = null;
+        Phase = null;
         session++;
         seat = round = viewing = 0;
         outsidePrep = false;
@@ -75,6 +81,7 @@ internal sealed class RosterState
         if (kind == 311)
         {
             outsidePrep = true;
+            Phase = round >= 15 ? MatchPhase.Result : MatchPhase.Battle;
             Clear("回合结算，等待下一回合");
             return;
         }
@@ -91,8 +98,14 @@ internal sealed class RosterState
             syncIssue = "回合同步中未匹配本人阵容";
             Clear("等待本人阵容同步");
             outsidePrep = body[1] is not (2 or 3 or 101 or 102 or 103);
-            if (outsidePrep) { status = "非休整期，等下一回合再读取"; return; }
             round = body[2];
+            Phase = body[1] switch
+            {
+                7 or 8 => MatchPhase.Result,
+                100 => null,
+                _ => outsidePrep ? MatchPhase.Battle : MatchPhase.Prep
+            };
+            if (outsidePrep) { status = "非休整期，等下一回合再读取"; return; }
             if (body[0] is >= 1 and <= 4) seat = body[0];
             if (seat == 0 || (viewing != 0 && viewing != seat)) return;
             // A team sync contains multiple player sections. Only match the receiver's header.
@@ -125,7 +138,7 @@ internal sealed class RosterState
     }
 
     // Reconnect messages can carry the current phase directly after the last bond map.
-    private static ReadOnlySpan<byte> SyncTail(ReadOnlySpan<byte> data)
+    private ReadOnlySpan<byte> SyncTail(ReadOnlySpan<byte> data)
     {
         static ReadOnlySpan<byte> Token(ref ReadOnlySpan<byte> src, int max)
         {
@@ -136,8 +149,10 @@ internal sealed class RosterState
             src = src[(2+n)..];
             return result;
         }
-        if (!Token(ref data, 64).StartsWith("mode_"u8) ||
-            !Token(ref data, 64).StartsWith("act3autochess_m"u8)) return default;
+        if (!Token(ref data, 64).StartsWith("mode_"u8)) return default;
+        var map = Token(ref data, 64);
+        if (map.Length != 17 || !map.StartsWith("act3autochess_m"u8)) return default;
+        MapId = System.Text.Encoding.ASCII.GetString(map);
         Token(ref data, 64);
         Token(ref data, 64);
         if (data.Length < 7) return default;
@@ -254,6 +269,7 @@ internal sealed class RosterState
             units.Add(new(row, col, unit?.Card.Name ?? "未识别干员", unit?.Card.Elite, direction, gear));
         }
         if (pieces.Keys.Any(id => !seen.Contains(id))) return;
+        Phase = MatchPhase.Prep;
         current = new(Now, round, units.OrderBy(u => u.Row).ThenBy(u => u.Col).ToArray(), session);
         status = units.Any(u => u.Elite == null) ? (syncIssue ?? (round == 0 ? "仅收到站位，未收到本人阵容同步" : "站位已更新，部分身份待同步")) :
             $"{current.Turn} · 场上 {units.Count(u => u.Row >= 0)} 人 · 备战 {units.Count(u => u.Row < 0)} 人";

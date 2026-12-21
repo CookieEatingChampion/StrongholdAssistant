@@ -427,10 +427,24 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
     }
     private string _shopStatus = "";
     public event Action? TargetOperatorsChanged;
+    internal RecommendationCard? Target { get; set; }
+
     public string[] HighlightTargets(string scope)
     {
         var roster = _pending ?? Snapshot();
         var lineup = roster.Slots.Select(s => s.OperatorId).ToHashSet();
+        if (Target != null)
+        {
+            int index = Target.Stages.Select((stage,i) => (stage,i))
+                .Where(p => p.stage.StartRound <= Math.Max(1,_round))
+                .OrderByDescending(p => p.stage.StartRound).Select(p => p.i).FirstOrDefault();
+            var wanted = Target.DisplayStages.ElementAtOrDefault(index)?.Units ?? Target.Preview;
+            lineup = wanted.Select(u => u.Operator).OfType<OperatorCard>().Where(o => !o.Banned)
+                .Select(o => o.Id).ToHashSet();
+            return _operators.Where(op => (scope != "preferred" && lineup.Contains(op.Id)) ||
+                (scope != "lineup" && op.Preferred)).Select(o => o.Id)
+                .Concat(wanted.SelectMany(u => u.Gear).Select(g => "equip:" + g.Name)).Distinct().ToArray();
+        }
         var gear = roster.Slots.SelectMany(s => s.Equipment ?? []).Select(name => "equip:" + name).Distinct();
         return _operators.Where(op => scope switch
         {
@@ -449,17 +463,29 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
         TargetOperatorsChanged?.Invoke();
     }
 
-    public void ApplyOpening(IReadOnlySet<string> bannedIds, string? map)
+    internal void SyncMap(string id)
     {
-        FinishDeployment(false);
-        if (_pending != null) CancelMapTemplatePlacement();
+        if (Boards.FirstOrDefault(b => b.Id == id && b.Id != "simple") is not { } choice) return;
+        _openingMap = id;
+        if (!HasLineup && !IsPlacingMapTemplate && !ChoosingFacing) Board = choice;
+    }
+
+    internal MapData? SessionMap => Catalog?.Maps.FirstOrDefault(m => m.Id == _openingMap);
+    public void ApplyOpening(IReadOnlySet<string> bannedIds, string? map, bool preserveDraft = false)
+    {
+        preserveDraft &= HasLineup || IsPlacingMapTemplate;
+        if (!preserveDraft)
+        {
+            FinishDeployment(false);
+            if (_pending != null) CancelMapTemplatePlacement();
+        }
         bool bansChanged = _operators.Any(op => op.Banned != bannedIds.Contains(op.Id));
         foreach (var op in _operators)
             op.Banned = bannedIds.Contains(op.Id);
         var removed = 0;
         foreach (var slot in _drafts.Values.SelectMany(draft => draft.Slots.Concat(draft.Bench)))
         {
-            if (slot.Operator?.Banned != true)
+            if (preserveDraft || slot.Operator?.Banned != true)
                 continue;
             slot.Unit = null;
             removed++;
@@ -472,11 +498,11 @@ public sealed partial class SimulatorViewModel : ObservableState, IDisposable
         if (Boards.FirstOrDefault(item => item.Id == map && item.Id != "simple") is { } choice)
         {
             _openingMap = choice.Id;
-            if (!IsSimple)
+            if (!preserveDraft && (!IsSimple || !HasLineup))
                 Board = choice;
         }
         FilterPool();
-        if (bansChanged && _following is { } card && IsSimple)
+        if (!preserveDraft && bansChanged && _following is { } card && IsSimple)
         {
             _stageIndex = -1;
             if (ApplyStage(card, false)) return;
