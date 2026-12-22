@@ -45,7 +45,7 @@ public sealed partial class SceneView
             var result = await GameBridge.RunAsync<BoardEvaluation>(new
             {
                 action = "evaluate", full = true, units = placements,
-                context = _simulator.Conditions with { Turn = round }
+                context = _simulator.Conditions with { Turn = round, Level = displayedRoster?.Shop?.Level ?? _simulator.Conditions.Level }
             }, 30, source.Token);
             if (source.IsCancellationRequested) return;
             status.Text = label + " · 本回合叠层上限";

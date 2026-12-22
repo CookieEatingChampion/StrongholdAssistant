@@ -30,16 +30,19 @@ def recommend_turn(game, scene, units, preferred=()):
         return sorted(active({**board, (-2, 0): p}, reserve) - known - {"独行"})
 
     lines = []
-    open_shop = scene.phase == "准备 · 商店展开"
+    live_shop = scene.phase == "准备 · 商店同步"
+    open_shop = live_shop or scene.phase == "准备 · 商店展开"
     can_field = scene.remaining is not None and scene.remaining > 0
     candidates = []
     for i, p in enumerate(bench):
         extra = gain(p, bench[:i] + bench[i+1:])
         if extra:
             candidates.append((len(extra), game.operators[p.charId].name, extra))
-    if candidates and (can_field or not open_shop):
+    if candidates and (can_field or live_shop or not open_shop):
         _, name, extra = max(candidates)
         lines.append(f"有部署空位时先上备战区的{name}，可补齐{'、'.join(extra)}。")
+    if live_shop:
+        lines.insert(0, "已激活盟约 · " + ("、".join(sorted(known)) or "无"))
     if scene.phase == "准备 · 商店待同步":
         bonds = "、".join(sorted(known))
         status = f"已激活盟约 · {bonds}" if bonds else "当前阵容未激活盟约。"
@@ -58,13 +61,13 @@ def recommend_turn(game, scene, units, preferred=()):
         op = ops[name]
         extra = gain(Placement(op.charId, 0, 0), bench)
         wanted = op.charId in preferred
-        if wanted or (can_field and not candidates and extra):
+        if wanted or ((can_field or live_shop) and not candidates and extra):
             options.append((slot, name, price, wanted, extra))
     affordable = [o for o in options if o[2] is not None and 0 <= o[2] <= scene.gold]
     if affordable:
         slot, name, price, wanted, extra = max(affordable, key=lambda o: (o[3], len(o[4]), -o[2]))
         left = scene.gold - price
-        reason = "已标记偏好" if wanted else "上场可补齐" + "、".join(extra)
+        reason = "目标阵容或偏好干员" if wanted else "上场可补齐" + "、".join(extra)
         lines.append(f"整备区有空位且商店可用时，买右起第{slot}格{name}（{reason}），花{price}，余{left}。")
         if not candidates and can_field and extra and not wanted:
             lines.append(f"若未触发合成，可上{name}补齐{'、'.join(extra)}。")
@@ -84,7 +87,7 @@ def recommend_turn(game, scene, units, preferred=()):
             if scene.gold >= cost + reserve:
                 lines.append(f"确认没有要留的牌后，最多刷1次，余{scene.gold-cost}。"
                              f"留{reserve}找偏好干员{'、'.join(targets[:3])}，刷后停手复核。")
-        if not lines:
+        if not lines or (live_shop and len(lines) == 1):
             lines.append(f"先保留{scene.gold}金币，当前信息不足以推荐消费。")
     if incomplete:
         lines.append("有干员待确认，暂停按盟约缺口推荐。")

@@ -28,6 +28,12 @@ public sealed partial class MainWindow : SukiWindow
         SettingsPage.ManageTemplateButton.Click += ManageTemplate;
         OpeningPage.PrepareRecommendations = RecommendationPage.PrepareCards;
         BindCompanion();
+        ScenePage.Monitor.ShopChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
+        {
+            if (_closed || HighlightButton.IsChecked != true || ScenePage.Monitor.Snapshot().Roster?.Shop is not { } shop) return;
+            try { await _capture.NotifyShopAsync(shop.Offers); }
+            catch (Exception ex) { AppendLog("商店高亮", ex.Message); }
+        });
         _capture.RoundChanged += round =>
         {
             if (ScenePage.Monitor.Progress.Round > 0 && companionTimer.IsEnabled) return;
@@ -152,8 +158,7 @@ public sealed partial class MainWindow : SukiWindow
     internal void ImportLineup(RecommendationCard card)
     {
         if (!_simulator.ImportLineup(card)) return;
-        WorkspaceTabs.SelectedIndex = 0;
-        MatchTabs.SelectedIndex = 0;
+        WorkspaceTabs.SelectedItem = PlannerTab;
         _ = UpdateHighlightAsync();
     }
 
@@ -589,7 +594,9 @@ public sealed partial class MainWindow : SukiWindow
         try
         {
             await _capture.SetHighlightAsync(SettingsPage.Selected.Id,
-                enabled ? _simulator.HighlightTargets(SettingsPage.SelectedHighlightScope.Id) : [], enabled);
+                enabled ? _simulator.HighlightTargets(SettingsPage.SelectedHighlightScope.Id) : [], enabled, SettingsPage.HighlightMode == 1);
+            if (enabled && ScenePage.Monitor.Snapshot().Roster?.Shop is { } shop)
+                await _capture.NotifyShopAsync(shop.Offers);
         }
         catch (Exception error)
         {
@@ -663,7 +670,7 @@ public sealed partial class MainWindow : SukiWindow
             SettingsPage.AttachCatalog(catalog, _simulator);
             ScenePage.Attach(_simulator, SettingsPage);
             CompanionButton.IsEnabled = true;
-            if (WorkspaceTabs.SelectedIndex == 1)
+            if (WorkspaceTabs.SelectedItem == LibraryTab)
                 _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
         }
         else

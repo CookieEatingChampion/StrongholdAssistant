@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-from weishu_app.application.battle_rank import path_cells
+from weishu_app.application.battle_rank import footprint, path_cells
 from weishu_app.application.stack_solver import solve
 from weishu_app.domain.models import Placement
 from weishu_app.domain.stacking import turn_stack_upper_bound, warfarin_facing
@@ -31,6 +31,23 @@ class BattleTests(unittest.TestCase):
                     cells = path_cells(spawn, paths)
                     self.assertEqual(cells[-1], (4, 2))
                     self.assertGreater(len(cells), 1)
+
+    def test_vertical_approach_and_support(self):
+        ops = {o.name: o for o in self.game.operators.values()}
+        names = "薇薇安娜 薇薇安娜 佩佩 纯烬艾雅法拉 空弦 华法琳 霍尔海雅 华法琳 艾雅法拉".split()
+        units = [Placement(ops[n].charId, 4, i+2, elite=i not in (5,8), bench=i == 8)
+                 for i,n in enumerate(names)]
+        plan = solve(self.game, "act3autochess_m05", units, inventory={"莱塔尼亚小鼓": 1})
+        self.assertEqual(plan["score"], 638)
+        moves = {names[m["fromCol"]-2]: m for m in plan["moves"]}
+        self.assertEqual(moves["佩佩"]["direction"], "down")
+
+        def reach(name):
+            m = moves[name]
+            return footprint(ops[name], m["row"], m["col"], m["direction"])
+
+        for name in ("纯烬艾雅法拉", "空弦"):
+            self.assertTrue(reach(name) & reach("佩佩"), name)
 
     def test_pepe_at_merge_or_lower_lane(self):
         ids = {o.name: o.charId for o in self.game.operators.values()}

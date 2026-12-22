@@ -5,6 +5,7 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class PlacementPreview : UserControl
 {
+    internal static readonly string[] Priorities = ["无额外优先", "投资人优先", "远见优先", "奇迹优先"];
     private SimulatorViewModel? _simulator;
     private AlphaLayout? _plan;
     private AlphaLayout? _local;
@@ -33,7 +34,7 @@ public sealed partial class PlacementPreview : UserControl
         Tiles.Tag = simulator.Columns;
         simulator.RefreshTransfers();
         Transfers.ItemsSource = simulator.VisibleTransfers;
-        Priority.ItemsSource = new[] { "无额外优先", "投资人优先", "远见优先", "奇迹优先" };
+        Priority.ItemsSource = Priorities;
         Priority.SelectedIndex = 0;
         Mode.ItemsSource = new[] { "AlphaArk", "极限叠层", "均衡站位" };
         Mode.SelectedIndex = 1;

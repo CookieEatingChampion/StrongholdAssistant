@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace StrongholdAssistant.Desktop;
 
-// Only the current player's roster and positions are kept. Never decode the spawn plan.
+// Only the current player's roster, positions and shop are kept. Never decode the spawn plan.
 internal sealed class RosterState
 {
     private sealed record Definition(string Name, bool Elite, bool Item);
@@ -26,6 +26,7 @@ internal sealed class RosterState
     private string? syncIssue;
     private long activity, session;
     private CurrentRoster? current;
+    private LiveShop? shop;
     private string status = "等待本机对局，请在进入对局前开启";
     internal static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     internal string Status => activity != 0 && Now - activity > 12000 ? "对局连接已中断，等待新的同步" : status;
@@ -49,6 +50,7 @@ internal sealed class RosterState
     {
         current = null;
         status = message;
+        shop = null;
         pieces.Clear();
         equipment.Clear();
     }
@@ -68,6 +70,7 @@ internal sealed class RosterState
             if (kind == 355 && body.Length == 1)
             {
                 viewing = body[0];
+                shop = null;
                 current = null;
                 status = "切换视角，等待本人棋盘同步";
             }
@@ -115,7 +118,7 @@ internal sealed class RosterState
                 if (h[0] != 0 || h[1] != 0 || h[2] != 0 || h[4] != seat || h[5] != 0 ||
                     h[6] > 50 || h[7] != round || h[8] is < 1 or > 6 || h[11] != 1 ||
                     BinaryPrimitives.ReadUInt32BigEndian(h[12..]) != 0) continue;
-                if (ReadContents(body[i..])) return;
+                if (ReadContents(body[(i-12)..])) return;
             }
             return;
         }
@@ -134,7 +137,7 @@ internal sealed class RosterState
         round = player[3];
         syncIssue = "阵容同步格式不匹配";
         Clear("收到阵容同步，数据格式不匹配，可使用快捷截图");
-        ReadContents(player[12..]);
+        ReadContents(player);
     }
 
     // Reconnect messages can carry the current phase directly after the last bond map.
@@ -204,8 +207,27 @@ internal sealed class RosterState
         }
     }
 
-    private bool ReadContents(ReadOnlySpan<byte> data)
+    private static LiveShop? ReadShop(ReadOnlySpan<byte> player)
     {
+        int level = player[4], count = player[12];
+        if (level is < 1 or > 6) return null;
+        var offers = new List<ShopOffer>();
+        for (int i = 0; i < count; i++)
+        {
+            var entry = player.Slice(13 + i * 5, 5);
+            int slot = entry[0] + 1, code = BinaryPrimitives.ReadUInt16BigEndian(entry[2..]);
+            if (slot > 6 || offers.Any(o => o.Slot == slot)) return null;
+            var card = code < Cards.Length ? Cards[code] : null;
+            offers.Add(new(slot, card?.Name ?? "待确认", card?.Item ?? false, entry[1], entry[4] != 0));
+        }
+        // Three free choices are a selection prompt, not ordinary store offers.
+        if (count == 3 && offers.All(o => o.Price == 0)) offers.Clear();
+        return new(player[5], level, level < 6 ? player[6] : null, offers.OrderBy(o => o.Slot).ToArray());
+    }
+
+    private bool ReadContents(ReadOnlySpan<byte> player)
+    {
+        var data = player[12..];
         if (data.IsEmpty || data[0] > 6 || data.Length < 4 + data[0] * 5) return false;
         var r = new Reader(data[(2 + data[0] * 5)..]);
         int count = r.Count();
@@ -238,6 +260,7 @@ internal sealed class RosterState
         var positions = r.Count();
         if (positions > 40 || r.Rest.Length < positions * 10) return false;
         syncIssue = null;
+        shop = ReadShop(player);
         pieces = owned;
         equipment = items;
         SetPositions(r.Rest[..(positions * 10)], positions);
@@ -270,7 +293,7 @@ internal sealed class RosterState
         }
         if (pieces.Keys.Any(id => !seen.Contains(id))) return;
         Phase = MatchPhase.Prep;
-        current = new(Now, round, units.OrderBy(u => u.Row).ThenBy(u => u.Col).ToArray(), session);
+        current = new(Now, round, units.OrderBy(u => u.Row).ThenBy(u => u.Col).ToArray(), session, shop);
         status = units.Any(u => u.Elite == null) ? (syncIssue ?? (round == 0 ? "仅收到站位，未收到本人阵容同步" : "站位已更新，部分身份待同步")) :
             $"{current.Turn} · 场上 {units.Count(u => u.Row >= 0)} 人 · 备战 {units.Count(u => u.Row < 0)} 人";
     }

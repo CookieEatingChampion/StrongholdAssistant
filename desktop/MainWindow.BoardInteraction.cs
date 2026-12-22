@@ -366,7 +366,7 @@ public sealed partial class MainWindow
 
     private void HandleDeploymentKey(object? sender, KeyEventArgs e)
     {
-        if (WorkspaceTabs.SelectedIndex == 0 && MatchTabs.SelectedIndex == 0 && e.Key == Key.S && e.KeyModifiers == KeyModifiers.Control)
+        if (WorkspaceTabs.SelectedItem == PlannerTab && e.Key == Key.S && e.KeyModifiers == KeyModifiers.Control)
         {
             e.Handled = true;
             _ = SaveRosterAsync();
@@ -409,13 +409,13 @@ public sealed partial class MainWindow
     private void LeaveBoardTab(object? sender, SelectionChangedEventArgs e)
     {
         if ((e.Source != WorkspaceTabs && e.Source != MatchTabs) || MatchTabs == null ||
-            (WorkspaceTabs.SelectedIndex == 0 && MatchTabs.SelectedIndex == 0))
+            (WorkspaceTabs.SelectedItem == PlannerTab))
             return;
         if (_simulator.ChoosingFacing)
             CancelDirection();
         _simulator.ClearMapTemplatePreview();
         CancelJianleiDrag();
-        if (e.Source == WorkspaceTabs && WorkspaceTabs.SelectedIndex == 1)
+        if (e.Source == WorkspaceTabs && WorkspaceTabs.SelectedItem == LibraryTab)
             _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
     }
 }

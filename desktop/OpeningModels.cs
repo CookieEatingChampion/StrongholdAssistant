@@ -18,7 +18,7 @@ internal sealed record RecommendationContext(string[] BannedBonds, string Boss, 
 internal sealed record CaptureSize(int Width, int Height, string Actual = "unknown",
     bool Paired = false, string? CaptureNote = null, bool OpeningBlocked = false,
     bool PanelOnly = false, bool ManualClose = false);
-internal sealed record CaptureSettings(string Device, bool Tray, string? Font, string? HighlightScope, bool Configured, int FontSize = 15, string PcMethod = "FramePool");
+internal sealed record CaptureSettings(string Device, bool Tray, string? Font, string? HighlightScope, bool Configured, int FontSize = 15, string PcMethod = "FramePool", bool FastHighlight = false);
 internal sealed record StartupWarmup(bool Connected, string DeviceError, bool OcrReady, string OcrError);
 
 public sealed record OpeningRecord(string Time, string Screenshot, string Boss, string? Stage,

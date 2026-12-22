@@ -76,8 +76,20 @@ def handle_runtime(game, request: dict):
         case "liveAdvice":
             from weishu_app.application.scene_analysis import Scene
             from weishu_app.application.tactics import recommend_turn
-            scene = Scene("准备 · 商店待同步", request.get("turn"))
-            return recommend_turn(game, scene, request["units"])
+            shop = request.get("shop")
+            if not shop:
+                return recommend_turn(game, Scene("准备 · 商店待同步", request.get("turn")), request["units"])
+            cards = tuple((o["slot"], "装备" if o["item"] else "干员", o["name"], o["price"])
+                          for o in shop["offers"])
+            free = shop.get("freeRefreshes")
+            scene = Scene("准备 · 商店同步", request.get("turn"), gold=shop["gold"], level=shop["level"],
+                          upgrade=shop.get("upgrade"), cards=cards, refresh=0 if free else None,
+                          frozen=any(o["locked"] for o in shop["offers"]) if cards else None)
+            offers = "、".join(f"{o['slot']} {o['name']}({o['price']})" + ("锁" if o["locked"] else "")
+                               for o in shop["offers"])
+            info = f"金币 {scene.gold} · 商店 {scene.level} 级 · 免费刷新 {free if free is not None else '待确认'}"
+            detail = "商店从右起 · " + offers if cards else "暂无可确认的商品"
+            return "\n".join((info, detail, recommend_turn(game, scene, request["units"], request.get("preferred") or ())))
         case "scene" | "sceneReview" | "sceneConfirm":
             from weishu_app.application.scene_analysis import review_scene, remember_scene, scene_text
             image = QImage(request["file"])
@@ -120,7 +132,7 @@ def handle_runtime(game, request: dict):
             if "device" in request:
                 settings.save(device=CaptureDevice(request["device"]), minimize_to_tray=request["tray"])
             preferences = QSettings(str(config_file("settings.ini")), QSettings.IniFormat)
-            for name in ("font", "highlightScope", "fontSize", "pcMethod"):
+            for name in ("font", "highlightScope", "fontSize", "pcMethod", "fastHighlight"):
                 if name in request:
                     preferences.setValue(f"desktop/{name}", request[name])
             preferences.sync()
@@ -129,6 +141,7 @@ def handle_runtime(game, request: dict):
             return {"device": settings.capture_device.value, "tray": settings.minimize_to_tray,
                     "configured": settings.has_saved_device,
                     "pcMethod": preferences.value("desktop/pcMethod", "FramePool", type=str),
+                    "fastHighlight": preferences.value("desktop/fastHighlight", False, type=bool),
                     "fontSize": preferences.value("desktop/fontSize", 15, type=int),
                     "font": preferences.value("desktop/font", "", type=str),
                     "highlightScope": preferences.value("desktop/highlightScope", "both", type=str)}

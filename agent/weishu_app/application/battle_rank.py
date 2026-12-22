@@ -46,9 +46,25 @@ class Battle:
             if a != b:
                 break
             common.append(a)
-        self.join = next((cell for cell in reversed(common[1:]) if cell in problem.cells
-                          and not problem.cells[cell]), None) if len(common) >= 3 else None
+        anchors = [cell for cell in reversed(common[1:]) if cell in problem.cells and not problem.cells[cell]]
+        self.join = anchors[0] if len(common) >= 3 and anchors else None
+        # 红门贴脸汇合时，沿共同路径寻找有接敌纵深、后方可部署的拦截点。
+        if self.join and any(self.join in lane[:3] for lane in self.lanes):
+            for cell in anchors:
+                j = self.lanes[0].index(cell)
+                if j < 3 or cell in self.lanes[1][:3]:
+                    continue
+                prev = self.lanes[0][j-1]
+                behind = (2*cell[0]-prev[0], 2*cell[1]-prev[1])
+                if behind in problem.cells and behind == self.lanes[0][j+1]:
+                    self.join = cell
+                    break
         self.lane_sets = [set(path[1:-1]) for path in self.lanes]
+        # For each holding cell, look backwards along each lane towards the spawn.
+        self.approach = {}
+        for path in self.lanes:
+            for j, cell in enumerate(path[1:-1], 1):
+                self.approach.setdefault(cell, set()).update(path[max(0, j-2):j])
         self.active = [any(not fly and path[0] == lane[0] for _, path, fly in self.routes)
                        for lane in self.lanes]
         field = problem.game.fields[stage, 1]
@@ -59,6 +75,11 @@ class Battle:
         p = self.problem
         core = {e["owner"] for e in report["details"] if e["phase"] == "战斗中" and e["amount"] > 0}
         melee_core = {(r,c) for i,r,c,_,_ in state if p.ops[i].is_melee and (r,c) in core}
+        front = set()
+        for cell in melee_core:
+            if cell in self.approach:
+                front.add(cell)
+                front.update(info[cell][0] & self.approach[cell])
         blocks = [0, 0]
         quality = weight = 0
         anchored = 0
@@ -98,7 +119,13 @@ class Battle:
                     value -= .9
             else:
                 # 围栏、高台或后排地面均可站。前排脆皮即使能阻挡也要扣分。
-                safety = 1 if cell in self.safe or not any(on) else max(0, min(1, (8-c)/4))
+                safety = 1 if cell in self.safe or not any(on) else min(
+                    min(1, path.index(cell)/5) for path in self.lanes if cell in path)
+                if any(cell in path and any(a in path and path.index(cell) < path.index(a)
+                                            for a in melee_core) for path in self.lanes):
+                    safety = 0
+                elif any(on) and cell not in self.safe:
+                    safety *= .55
                 both = min(1, min(hits)/2)
                 span = min(1, sum(hits)/7)
                 focus = float(self.join in reach) if self.join else both
@@ -109,8 +136,16 @@ class Battle:
                 value = .3*safety + .3*span + .4*focus
                 if op.profession == "医疗" and not important:
                     value = .6*safety + .4*min(1, len(reach & info.keys())/4)
-            if not any(p.deps[i][:2]) and op.profession != "医疗":
-                value += {"right": .18, "left": -.28}.get(face, 0)
+            # 迎敌和重叠是同层数、同防漏条件下的软偏好，不强制某一方向。
+            if op.is_melee and cell in self.approach:
+                incoming = self.approach[cell]
+                contact = len(reach & incoming) / min(2, len(incoming))
+                value = .62 * value + .38 * min(1., contact)
+            elif not op.is_melee and front:
+                trait = op.trait_elite if p.units[i].elite else op.trait_base
+                if "攻击范围内" in trait or op.profession != "医疗":
+                    overlap = len(front & reach) / len(front)
+                    value = .35 * value + .40 * overlap + .25 * safety
             quality += w * value
             weight += w
         # 共线三挡，分路优先下三上一，门口兜底不代替前方分防。
@@ -119,6 +154,9 @@ class Battle:
         deficit = sum(max(0, goal-n) for active,n,goal in zip(self.active, cover, [3, 3 if self.join else 1]) if active)
         layout = "单路汇流" if self.join else "双路分防"
         label = f"{layout} · 近战阻挡 下路 {cover[0]} / 上路 {cover[1]}" + ("（包含共线路段）" if self.join else "（不计蓝门兜底）")
+        if front:
+            count = sum(bool(info[r,c][0] & front) for i,r,c,_,_ in state if not p.ops[i].is_melee)
+            label += f" · 覆盖前线 {count} 名远程"
         return (holes, deficit, -anchored), max(0, min(1, quality/weight)), label
 
     def exposure(self, entry):

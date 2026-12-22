@@ -84,6 +84,20 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         }
     }
 
+    public string[] HighlightModes { get; } = ["常规 · 自适应", "快速 · 0.1 秒"];
+    private int highlightMode;
+    public int HighlightMode
+    {
+        get => highlightMode;
+        set
+        {
+            if (value is not (0 or 1) || value == highlightMode) return;
+            highlightMode = value;
+            Changed(nameof(HighlightMode));
+            HighlightSettingsChanged?.Invoke();
+        }
+    }
+
     public int[] FontSizes { get; } = [13, 14, 15, 16, 17, 18];
     private int _selectedSize = 15;
     public int SelectedSize
@@ -233,6 +247,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             Selected = Devices.FirstOrDefault(item => item.Id == data.Device) ?? Devices[0];
             Configured = data.Configured;
             TrayEnabled = data.Tray;
+            HighlightMode = data.FastHighlight ? 1 : 0;
             SelectedSize = data.FontSize;
             SelectedFont = Fonts.FirstOrDefault(item => item.Id == data.Font) ?? Fonts[0];
             SelectedHighlightScope = HighlightScopes.FirstOrDefault(item => item.Id == data.HighlightScope) ?? HighlightScopes[2];
@@ -256,7 +271,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             await GameBridge.RunAsync<CaptureSettings>(new
             {
                 action = "settings", device = Selected.Id, tray = TrayEnabled, font = SelectedFont.Id,
-                highlightScope = SelectedHighlightScope.Id, fontSize = SelectedSize, pcMethod = PcMethod.Id
+                highlightScope = SelectedHighlightScope.Id, fastHighlight = HighlightMode == 1, fontSize = SelectedSize, pcMethod = PcMethod.Id
             });
             Configured = true;
             HighlightSettingsChanged?.Invoke();

@@ -2,7 +2,6 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
@@ -46,7 +45,7 @@ public sealed partial class SceneView : UserControl, IDisposable
     }
 
     internal bool Listening { get => ListenRoster.IsChecked == true; set => ListenRoster.IsChecked = value; }
-    internal event Action? DraftImported;
+    private int priorityIndex;
     internal void MapChanged()
     {
         if (displayedRoster != null && !PlanningPaused && !ResumeRoster.IsVisible && Monitor.Snapshot().Roster != null)
@@ -148,10 +147,10 @@ public sealed partial class SceneView : UserControl, IDisposable
     internal void RefreshRoster()
     {
         var (current, status) = Monitor.Snapshot();
-        if (advisedRoster != null && current != null && !advisedRoster.Matches(current))
+        if (advisedRoster != null && current != null && !advisedRoster.SameAdvice(current))
         {
             advisedRoster = null;
-            AdvisorAnswer.Text = "阵容或阶段已变化，请刷新建议。";
+            AdvisorAnswer.Text = "阵容或商店已变化，请刷新建议。";
         }
         if (ResumeRoster.IsVisible)
         {
@@ -171,10 +170,10 @@ public sealed partial class SceneView : UserControl, IDisposable
             return;
         }
         if (_capturing || !Actions.IsEnabled || _simulator?.Catalog == null ||
-            TopLevel.GetTopLevel(this) is not Window owner) return;
+            TopLevel.GetTopLevel(this) is not Window) return;
         if (ReferenceEquals(current, displayedRoster) || displayedRoster?.Matches(current) == true) return;
         displayedRoster = current;
-        ShowResult(null, null, current.Review(), owner, current);
+        ShowResult(null, null, current.Review(), current);
         Feedback.Text = current.Units.Any(u => u.Elite == null)
             ? "身份待同步 · 可用快捷截图核对" : "棋盘已自动更新";
     }
@@ -189,7 +188,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             AdvisorAnswer.Text = "等待休整期再生成建议。";
             return;
         }
-        if (live == null || live.Units.Length == 0 || live.Units.Any(u => u.Elite == null))
+        if (live == null || (live.Units.Length == 0 && live.Shop == null) || live.Units.Any(u => u.Elite == null))
         {
             AdvisorAnswer.Text = "场上和备战区的身份尚未完整同步。同步后可刷新建议。";
             return;
@@ -200,11 +199,12 @@ public sealed partial class SceneView : UserControl, IDisposable
         try
         {
             var advice = await GameBridge.RunAsync<string>(new {
-                action = "liveAdvice", turn = live.Round > 0 ? (int?)live.Round : null, units = live.Units
+                action = "liveAdvice", turn = live.Round > 0 ? (int?)live.Round : null,
+                units = live.Units, shop = live.Shop, preferred = _simulator?.HighlightTargets(_simulator.Target == null ? "preferred" : "both")
             }, 30);
-            AdvisorAnswer.Text = Monitor.Snapshot().Roster is { } latest && live.Matches(latest) && !PlanningPaused
+            AdvisorAnswer.Text = Monitor.Snapshot().Roster is { } latest && live.SameAdvice(latest) && !PlanningPaused
                     ? $"{live.Turn} · 场上 {live.Units.Count(u => u.Row >= 0)} 人 · 备战 {live.Units.Count(u => u.Row < 0)} 人\n{advice}"
-                    : "阵容或阶段已变化，请刷新建议。";
+                    : "阵容或商店已变化，请刷新建议。";
             advisedRoster = live;
         }
         catch (Exception ex) { AdvisorAnswer.Text = ex.Message; }
@@ -235,7 +235,7 @@ public sealed partial class SceneView : UserControl, IDisposable
 
     private async Task Run(string? path, SceneArchive? archive = null)
     {
-        if (_settings == null || !Actions.IsEnabled || TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (_settings == null || !Actions.IsEnabled || TopLevel.GetTopLevel(this) is not Window) return;
         if (_capturing) { Feedback.Text = "正在截取场面，请稍后再试"; return; }
         if (ListenRoster.IsChecked == true) PauseSync();
         displayedRoster = null;
@@ -279,7 +279,7 @@ public sealed partial class SceneView : UserControl, IDisposable
                 result = result with { Note = captureNote + " · " + result.Note };
             archive?.Record("completed", result);
             archive = null;
-            ShowResult(path, _preview, result, owner);
+            ShowResult(path, _preview, result);
             Feedback.Text = _archive == null ? "识别完成 · 手动导入" : "识别完成 · 截图和结果已归档";
         }
         catch (Exception error)
@@ -291,7 +291,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         finally { Actions.IsEnabled = true; }
     }
 
-    private void ShowResult(string? path, Bitmap? preview, SceneReview result, Window owner, CurrentRoster? live = null)
+    private void ShowResult(string? path, Bitmap? preview, SceneReview result, CurrentRoster? live = null)
     {
         if (_simulator?.Catalog is not { } catalog) return;
         var panel = new StackPanel { Spacing = 6, Margin = new Thickness(live == null ? 18 : 6) };
@@ -334,9 +334,9 @@ public sealed partial class SceneView : UserControl, IDisposable
         var stackStats = new StackPanel { Spacing = 5 };
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = result.Note };
         var controls = new WrapPanel();
-        var copy = new Button { Content = "复制纯文本" };
+        var priority = new ComboBox { Name = "LivePriority", ItemsSource = PlacementPreview.Priorities,
+            SelectedIndex = priorityIndex, IsVisible = live != null, MinWidth = 145 };
         var learn = new Button { Content = "保存勾选样本", IsVisible = result.Ready && live == null };
-        var import = new Button { Content = _simulator.SessionMap is { } map ? $"导入{map.Name}草稿" : "导入无限制站位", IsVisible = result.Ready };
         var add = new Button { Content = "补录干员", IsVisible = result.Ready && live == null };
         var editors = new List<(Func<ReviewedUnit> Read, CheckBox Save, SceneSpot? Spot)>();
         var slots = Enumerable.Range(0,4).SelectMany(r => Enumerable.Range(1,7).Select(c => (row:r,col:c)))
@@ -451,6 +451,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             summary.Children.Add(info);
             refreshPlanning = () =>
             {
+                priority.IsEnabled = !PlanningPaused;
                 if (PlanningPaused)
                 {
                     compare.IsEnabled = false;
@@ -461,6 +462,15 @@ public sealed partial class SceneView : UserControl, IDisposable
                     _ = SuggestAsync(live, compare, info, plan => suggestion = plan);
             };
             refreshPlanning();
+            priority.SelectionChanged += (_,_) =>
+            {
+                if (priority.SelectedIndex < 0 || priorityIndex == priority.SelectedIndex) return;
+                priorityIndex = priority.SelectedIndex;
+                if (comparing) RefreshBoard();
+                suggestion = null;
+                compare.IsVisible = false;
+                refreshPlanning?.Invoke();
+            };
             compare.Click += (_,_) =>
             {
                 if (PlanningPaused || suggestion == null || Monitor.Snapshot().Roster is not { } latest || !live.Matches(latest)) return;
@@ -472,7 +482,6 @@ public sealed partial class SceneView : UserControl, IDisposable
                     board.Content = RosterBoard(suggestion);
                     _ = UpdateStackStatsAsync(stackStats, suggestion, live.Round, "推荐站位");
                 }
-                import.Content = comparing ? "导入推荐草稿" : _simulator.SessionMap is { } m ? $"导入{m.Name}草稿" : "导入无限制站位";
             };
         }
         add.Click += (_,_) =>
@@ -488,20 +497,6 @@ public sealed partial class SceneView : UserControl, IDisposable
             message.Text = "位置重复，请调整位置或忽略多余条目";
             return false;
         }
-        copy.Click += async (_,_) =>
-        {
-            var items = comparing ? suggestion! : Current();
-            if (!Unique(items)) return;
-            var lines = items.Select(u => $"{Location(u.Row,u.Col)} · {u.Name} · {states[u.Elite is null ? 0 : u.Elite.Value ? 2 : 1]}");
-            var text = string.Join("\n",new[] { result.Summary, result.Note }.Concat(lines));
-            try
-            {
-                if (owner.Clipboard == null) throw new InvalidOperationException();
-                await owner.Clipboard.SetTextAsync(text);
-                message.Text = "已复制当前结果，不含截图和候选";
-            }
-            catch (Exception) { message.Text = "无法访问剪贴板"; }
-        };
         learn.Click += async (_,_) =>
         {
             var corrections = editors.Where(e => e.Save.IsChecked == true && e.Save.IsEnabled)
@@ -519,84 +514,13 @@ public sealed partial class SceneView : UserControl, IDisposable
             catch (Exception error) { message.Text = error.Message; }
             finally { learn.IsEnabled = true; }
         };
-        import.Click += (_,_) =>
-        {
-            var items = comparing ? suggestion! : Current();
-            if (!Unique(items)) return;
-            if (live != null)
-            {
-                if (PlanningPaused) { message.Text = "休整期可以导入实况阵容"; return; }
-                try
-                {
-                    if (!live.Matches(Monitor.Read()))
-                    { message.Text = "局面已有变化，请恢复自动同步后再导入"; return; }
-                }
-                catch (InvalidDataException)
-                { message.Text = "快照已失效，请等待新的阵容同步"; return; }
-            }
-            message.Text = _simulator.ImportReview(items, live != null);
-            if (message.Text.StartsWith("已导入")) DraftImported?.Invoke();
-        };
-        foreach (var button in new[] { compare,copy,add,learn,import })
-        {
-            button.Margin = new Thickness(0,0,8,4);
-            controls.Children.Add(button);
-        }
+        foreach (var control in new Control[] { compare, priority, add, learn }) controls.Children.Add(control);
+        controls.ItemSpacing = 8;
         var footer = new WrapPanel { Margin = new Thickness(6,3), ItemSpacing = 8, Children = { controls,message } };
         var layout = new DockPanel();
         DockPanel.SetDock(footer,Dock.Bottom);
         layout.Children.Add(footer);
         layout.Children.Add(new ScrollViewer { Content = panel });
         Results.Content = layout;
-    }
-}
-
-public sealed partial class SimulatorViewModel
-{
-    internal string ImportReview(ReviewedUnit[] items, bool live = false)
-    {
-        if (items.Length == 0 || items.Any(i => i.Elite is null || i.Name == "待确认"))
-            return "请先确认干员和精锐状态，或忽略不导入的条目";
-        var choice = Boards.FirstOrDefault(b => b.Id == (SessionMap?.Id ?? "unrestricted"));
-        if (choice == null || Catalog == null) return "无限制站位尚未加载";
-        var draft = _drafts[choice.Id];
-        if (draft.Slots.Concat(draft.Bench).Any(slot => slot.Occupied))
-            return $"{choice.Name}已有阵容，请先保存并清空该棋盘再导入";
-        if ((live || SessionMap != null) && (IsPlacingMapTemplate || Slots.Concat(Bench).Any(s => s.Occupied)))
-            return "当前棋盘有未清空的阵容，请先保存并新建模板再导入";
-        var changes = new Dictionary<BoardSlot,Unit>();
-        var skipped = new HashSet<string>();
-        var defaultFacing = 0;
-        foreach (var u in items)
-        {
-            var op = Catalog.Operators.FirstOrDefault(d => d.Name == u.Name);
-            var slot = u.Row < 0 ? draft.Bench.ElementAtOrDefault(u.Col) :
-                live ? draft.Slots.FirstOrDefault(s => s.Index == u.Row * draft.Columns + u.Col && s.Deployable) :
-                draft.Slots.FirstOrDefault(s => s.Row == u.Row && s.Col == u.Col && s.Deployable);
-            var gear = new List<EquipmentCard>();
-            foreach (var name in u.Equipment ?? [])
-                if (gear.Count < 2 && Equipment.FirstOrDefault(e => e.Name == name) is { } equip) gear.Add(equip);
-                else skipped.Add(name);
-            if (u.Row >= 0 && string.IsNullOrEmpty(u.Direction)) defaultFacing++;
-            var direction = string.IsNullOrEmpty(u.Direction) ? "right" : u.Direction;
-            if (slot == null || op == null || FindOperator(op.Id) is not { } card ||
-                !changes.TryAdd(slot,new Unit(card,u.Elite == true,direction,gear.ToArray(),null)))
-                return "存在位置冲突或未知干员，未修改棋盘";
-        }
-        if (live)
-        {
-            FinishDeployment(false);
-            ChangeBoard(choice);
-            SetIdentity(Guid.NewGuid());
-        }
-        else Board = choice;
-        StopFollowing();
-        CancelMapTemplatePlacement();
-        foreach (var pair in changes) pair.Key.Unit = pair.Value;
-        BoardChanged();
-        if (live) return $"已导入 {changes.Count} 名干员、{changes.Values.Sum(u => u.Equips.Length)} 件装备" +
-            (defaultFacing > 0 ? $" · {defaultFacing} 名干员朝向未知，默认朝右" : "") +
-            (skipped.Count > 0 ? " · 未收录装备已跳过：" + string.Join("、", skipped) : "");
-        return $"已导入模拟器 {changes.Count} 名干员，默认朝右，未导入装备";
     }
 }

@@ -1,14 +1,24 @@
 namespace StrongholdAssistant.Desktop;
 
-internal sealed record CurrentRoster(long Time, int Round, CurrentPiece[] Units, long Session = 0)
+internal sealed record ShopOffer(int Slot, string Name, bool Item, int Price, bool Locked);
+internal sealed record LiveShop(int Gold, int Level, int? Upgrade, ShopOffer[] Offers, int? FreeRefreshes = null)
+{
+    internal bool Matches(LiveShop? other) => other != null && Gold == other.Gold && Level == other.Level &&
+        Upgrade == other.Upgrade && FreeRefreshes == other.FreeRefreshes && Offers.SequenceEqual(other.Offers);
+}
+
+internal sealed record CurrentRoster(long Time, int Round, CurrentPiece[] Units, long Session = 0, LiveShop? Shop = null)
 {
     internal string Turn => Round > 0 ? $"第 {Round} 回合" : "回合待同步";
 
     internal bool Matches(CurrentRoster next) =>
-        Session == next.Session && Round == next.Round && Units.Length == next.Units.Length &&
+        Session == next.Session && Round == next.Round && Shop?.Level == next.Shop?.Level && Units.Length == next.Units.Length &&
         Units.Zip(next.Units).All(pair =>
             pair.First with { Equipment = pair.Second.Equipment } == pair.Second &&
             pair.First.Equipment.SequenceEqual(pair.Second.Equipment));
+
+    internal bool SameAdvice(CurrentRoster next) => Matches(next) &&
+        (Shop == null ? next.Shop == null : Shop.Matches(next.Shop));
 
     internal SceneReview Review()
     {

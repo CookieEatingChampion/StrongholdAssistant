@@ -15,6 +15,7 @@ internal sealed class RosterMonitor : IDisposable
     private long lastSeen;
     private CancellationTokenSource? lifetime;
     private string? error;
+    internal event Action? ShopChanged;
 
     internal bool Connected { get { lock (gate) return state.Connected; } }
     internal string Status { get { lock (gate) return error ?? state.Status; } }
@@ -145,7 +146,12 @@ internal sealed class RosterMonitor : IDisposable
             connection = key;
         }
         lastSeen = CurrentTime;
+        var before = state.Latest;
         (server ? downstream : upstream).Append(data, U32(tcp[4..]), server, state);
+        var after = state.Latest;
+        if (server && after?.Shop is { } shop && (before?.Shop == null || before.Round != after.Round ||
+            !before.Shop.Offers.SequenceEqual(shop.Offers)))
+            ShopChanged?.Invoke();
     }
     private static long CurrentTime => Environment.TickCount64;
     private static ushort U16(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt16BigEndian(bytes);

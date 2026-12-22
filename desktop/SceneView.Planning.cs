@@ -12,7 +12,7 @@ public sealed partial class SceneView
     }
 
     internal static async Task<(ReviewedUnit[] Units, int? Score)> PlanAsync(
-        GameCatalog catalog, MapData map, CurrentRoster live, RoundContext conditions, CancellationToken token)
+        GameCatalog catalog, MapData map, CurrentRoster live, RoundContext conditions, CancellationToken token, string? priority = null)
     {
         var units = new List<PlacementData>();
         var origins = new Dictionary<(int,int), CurrentPiece>();
@@ -35,8 +35,8 @@ public sealed partial class SceneView
         if (units.Count == 0 || fielded > 9) throw new InvalidDataException("请核对阵容人数");
         var result = await GameBridge.RunAsync<AlphaResponse>(new
         {
-            action = "alphaPlacement", mode = "stack", stage = map.Id, units, locked = false,
-            context = conditions with { Turn = live.Round }, personnel = fielded == 9,
+            action = "alphaPlacement", mode = "stack", priority, stage = map.Id, units, locked = false,
+            context = conditions with { Turn = live.Round, Level = live.Shop?.Level ?? conditions.Level }, personnel = fielded == 9,
             seconds = 1, compareModel = false, wave = "05"
         }, 28, token);
         if (!string.IsNullOrEmpty(result.Error)) throw new InvalidDataException(result.Error);
@@ -80,7 +80,8 @@ public sealed partial class SceneView
         {
             info.Text = "正在计算叠层 · 纳入场上和备战区";
             await Task.Delay(600, source.Token);
-            var plan = await PlanAsync(catalog,map,live,_simulator.Conditions,source.Token);
+            var preference = priorityIndex == 0 ? null : PlacementPreview.Priorities[priorityIndex][..^2];
+            var plan = await PlanAsync(catalog,map,live,_simulator.Conditions,source.Token,preference);
             if (source.IsCancellationRequested || _simulator.SessionMap != map ||
                 Monitor.Snapshot().Roster is not { } latest || !live.Matches(latest)) return;
             ready(plan.Units);

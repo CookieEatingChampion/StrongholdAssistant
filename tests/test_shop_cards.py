@@ -329,6 +329,21 @@ def test_pc_highlight() -> None:
         assert frames and not highlight.overlay.isVisible()
         assert highlight._result is not None and highlight._result[2] == 7
         assert highlight._ocr_pool.start.called
+    highlight.set_fast(True)
+    assert highlight._refresh.interval() <= 100
+    with patch.object(highlight, "_capture") as check:
+        highlight.sync_offers([{"slot": 1, "name": "空弦"}])
+        check.assert_called_once()
+        assert highlight._result is None
+        highlight._result = (CaptureDevice.PC, frame, 7)
+        highlight._shop_image = scene
+        highlight._slots.complete([card], [(card, fang)])
+        highlight._follow_window()
+        assert not highlight.overlay.cards
+        highlight._offers[1] = "历阵锐枪芬"
+        highlight._follow_window()
+        assert highlight.overlay.cards == [card]
+    highlight.set_running(False)
     highlight.overlay.close()
     app.processEvents()
 

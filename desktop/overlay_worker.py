@@ -98,6 +98,9 @@ def main(game) -> None:
         @Slot(str)
         def receive(self, line: str) -> None:
             request = json.loads(line)
+            if request.get("action") == "shopChanged":
+                self.overlay.sync_offers(request["offers"])
+                return
             if request.get("action") == "cancelOpening":
                 self.opening_id = None
                 return
@@ -128,6 +131,7 @@ def main(game) -> None:
                 self.rounds = RoundTracker()
             if not self.round_timer.isActive():
                 self.round_timer.start()
+            self.overlay.set_fast(request.get("fastHighlight", False))
             targets = set(request["targets"])
             for key in request["targets"]:
                 targets.update(self.sources.get(key, ()))

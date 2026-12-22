@@ -42,6 +42,10 @@
         <TextBlock Text="高亮范围" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <ComboBox ItemsSource="{Binding HighlightScopes}" SelectedItem="{Binding SelectedHighlightScope, Mode=TwoWay}"
                   AutomationProperties.Name="高亮范围" MinWidth="210" HorizontalAlignment="Left" />
+        <TextBlock Text="高亮响应" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
+        <ComboBox ItemsSource="{Binding HighlightModes}" SelectedIndex="{Binding HighlightMode, Mode=TwoWay}"
+                  Name="HighlightModeSelector" AutomationProperties.Name="高亮响应" MinWidth="210" HorizontalAlignment="Left"
+                  ToolTip.Tip="两种模式都在商店变化时立即复核。快速模式每 0.1 秒检查画面，资源占用较高。"/>
         <TextBlock Text="偏好管理" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <WrapPanel>
           <Button Content="管理偏好干员" Click="ManagePreferences" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />

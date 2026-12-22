@@ -56,8 +56,8 @@ public sealed partial class MainWindow
         ClearTarget.Content = $"目标 · {card.Title} ×";
         ClearTarget.IsVisible = true;
         ToolTip.SetTip(ClearTarget, "取消本局目标 · " + card.Title);
-        WorkspaceTabs.SelectedIndex = 0;
-        MatchTabs.SelectedIndex = 2;
+        WorkspaceTabs.SelectedItem = SessionTab;
+        MatchTabs.SelectedIndex = 1;
         if (HighlightButton.IsChecked == true) _ = UpdateHighlightAsync();
     }
 
@@ -74,14 +74,13 @@ public sealed partial class MainWindow
         OpeningPage.BrowseRequested += () =>
         {
             RecommendationPage.SetSessionCards(OpeningPage.Recommendations, true);
-            WorkspaceTabs.SelectedIndex = 1;
+            WorkspaceTabs.SelectedItem = LibraryTab;
         };
         OpeningPage.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(OpeningPage.Recommendations))
                 RecommendationPage.SetSessionCards(OpeningPage.Recommendations);
         };
-        ScenePage.DraftImported += () => MatchTabs.SelectedIndex = 0;
         OpeningPage.OpeningApplied += async () =>
         {
             ScenePage.MapChanged();
@@ -166,11 +165,11 @@ public sealed partial class MainWindow
         {
             MatchPhase.Waiting => "等待准备阶段 · 确认后自动截取盟约面板",
             MatchPhase.Opening => "核对地图和禁用后，可在阵容库选择目标",
-            MatchPhase.Prep => "实况自动更新 · 可查看叠层建议或导入草稿",
+            MatchPhase.Prep => "实况自动更新 · 可切换站位偏好",
             MatchPhase.Battle => "战斗中暂停站位计算",
             _ => "本局结束，等待下一局"
         };
-        if (!keepTab) MatchTabs.SelectedIndex = next is MatchPhase.Waiting or MatchPhase.Opening ? 1 : 2;
+        if (!keepTab) MatchTabs.SelectedIndex = next is MatchPhase.Waiting or MatchPhase.Opening ? 0 : 1;
     }
 
     private async void PollSession()

@@ -99,6 +99,13 @@ class Tactics(unittest.TestCase):
         self.assertNotIn("买右起", recommend_turn(self.game, s, full))
         self.assertNotIn("买右起", recommend_turn(self.game, Scene("战斗", 5), units))
 
+    def test_live_shop(self):
+        scene = Scene("准备 · 商店同步", 5, gold=7, level=4, cards=((3, "干员", "夏栎", 2),))
+        units = [dict(name="星源", row=0, col=2)]
+        self.assertIn("第3格夏栎", recommend_turn(self.game, scene, units))
+        self.assertNotIn("买右起", recommend_turn(self.game, replace(scene, gold=0), units))
+        self.assertNotIn("刷1次", recommend_turn(self.game, scene, [], [self.ids["星源"]]))
+
     def test_support_does_not_activate_from_duplicate(self):
         self.assertNotIn("助力", self.report(["夏栎", "夏栎"], ["星源"])["active"])
         pair = self.report(["夏栎", "夏栎", "星源"])

@@ -151,9 +151,13 @@ internal static class TemplateTests
         sim.PlaceMapTemplate(sim.Slots[31]);
         Flush();
         var tabs = window.FindControl<TabControl>("WorkspaceTabs")!;
-        tabs.SelectedIndex = 2;
+        tabs.SelectedIndex = 3;
         Flush();
         var settings = window.FindControl<SettingsView>("SettingsPage")!;
+        var timing = settings.FindControl<ComboBox>("HighlightModeSelector")!;
+        timing.SelectedIndex = 1;
+        Check(settings.HighlightMode == 1, "快速高亮");
+        timing.SelectedIndex = 0;
         var methods = settings.FindControl<ComboBox>("PcMethodSelector")!;
         Check(!methods.IsVisible, "模拟器隐藏 PC 截图方式");
         settings.Selected = settings.Devices.Single(d => d.Id == "pc");

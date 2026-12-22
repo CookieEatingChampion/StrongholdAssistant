@@ -115,7 +115,10 @@ class ShopHighlight(QObject):
         self._refresh_deadline = 0.
         self._refresh_changes = set()
         self._purchases = set()
-        self._refresh = QTimer(self, interval=75)
+        self._fast = False
+        self._offers = {}
+        self._offers_until = 0.
+        self._refresh = QTimer(self, interval=75, timerType=Qt.PreciseTimer)
         self._refresh.timeout.connect(self._capture)
         self._follow = QTimer(self, interval=150)
         self._follow.timeout.connect(self._tick)
@@ -124,6 +127,7 @@ class ShopHighlight(QObject):
 
     def set_running(self, enabled: bool) -> None:
         self.running = enabled
+        self._offers.clear()
         self._theme = None
         self.overlay.shop_scale = 1.
         self._shop_image = None
@@ -187,10 +191,26 @@ class ShopHighlight(QObject):
         if pressed and (pressed == action or pressed[0] == "购买"):
             self.shop_event(*pressed)
 
+    def set_fast(self, fast):
+        self._fast = fast
+        if self.running and fast and self._refresh.interval() > 100:
+            self._refresh.start(100)
+
+    def sync_offers(self, offers):
+        if not self.running:
+            return
+        self._offers = {o["slot"]: o["name"] for o in offers if o["name"] != "待确认"}
+        self._offers_until = monotonic() + 2.
+        self.overlay.hide()
+        self._result = None
+        self.shop_event("货架同步")
+
     def shop_event(self, action: str, left: int = 0):
         if not self.running:
             return
         now = monotonic()
+        if action != "货架同步":
+            self._offers.clear()
         self._log.info("商店事件 %s x=%d", action, left)
         self._generation += 1
         self._captured_generation = self._generation
@@ -211,7 +231,7 @@ class ShopHighlight(QObject):
             self._refresh_changes.clear()
             self._verify_at = 0.
             self._purchases.clear()
-        elif action in ("升级", "回合"):
+        elif action in ("升级", "回合", "货架同步"):
             self._verify_at = now + .12
             self._purchases.clear()
         self._refresh.start(55)
@@ -365,6 +385,8 @@ class ShopHighlight(QObject):
             interval = 180
         else:
             interval = 1000
+        if self._fast:
+            interval = min(interval, 100)
         if self._refresh.interval() != interval:
             self._refresh.setInterval(interval)
         if not cards:
@@ -498,6 +520,13 @@ class ShopHighlight(QObject):
             self._set_status("请先在阵容中放置干员，或设置偏好干员")
             return
         cards = [card for card, operator_id in recognized if operator_id in targets]
+        # A late frame or cached OCR can still refer to the previous shelf.
+        if self._offers and monotonic() < self._offers_until:
+            width = self._shop_image.width()
+            def confirmed(card, key):
+                slot = 1 + round((width - 344 - card.box.x() * width) / 162)
+                return self._offers.get(slot) == self.operator_names.get(key)
+            cards = [card for card, key in recognized if key in targets and confirmed(card, key)]
         self.overlay.cards = cards
         card_count = f"目标卡 {len(cards)} 张"
         hwnd = self._native.foreground(device) if device == self.device() else None

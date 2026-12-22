@@ -123,6 +123,21 @@ internal static class CurrentRosterTests
         var sync = Sync(4);
         state.Accept(true, 306, sync);
         var expected = state.Read();
+        if (expected.Shop is not { Gold: 1, Level: 3, FreeRefreshes: null }) throw new Exception("Economy");
+        var shelf = sync[..12].Concat(Convert.FromHexString("020103008A000004013801")).Concat(sync[13..]).ToArray();
+        state.Accept(true,306,shelf);
+        if (state.Read().Shop?.Offers is not [{ Slot:1, Item:true, Price:4, Locked:true }, { Slot:2, Name:"空弦" }] ||
+            !expected.Matches(state.Read()) || expected.SameAdvice(state.Read())) throw new Exception("Shop snapshot");
+        using var store = new RosterMonitor();
+        int changes = 0;
+        store.ShopChanged += () => changes++;
+        uint offset = 10;
+        foreach (var payload in new[] {sync, shelf, shelf})
+        {
+            store.Feed(Packet(payload,306,offset));
+            offset += (uint)payload.Length + 8;
+        }
+        if (changes != 2) throw new Exception("Duplicate shelf event");
         if (expected.Units.Length != 4) throw new Exception("Device or loose item included");
         var phase = new byte[16 + sync.Length];
         phase[0] = 1; phase[1] = 3; phase[2] = 4;
@@ -163,12 +178,13 @@ internal static class CurrentRosterTests
         sim.ApplyOpening(new HashSet<string>(),null);
         var window = new MainWindow(sim, false);
         window.Show();
+        window.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 1;
         void Step(string name) => window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Step("NextPhase");
         Step("NextPhase");
-        if (window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 2) throw new Exception("Prep tab");
+        if (window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 1) throw new Exception("Prep tab");
         Step("PreviousPhase");
-        if (window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 1) throw new Exception("Opening tab");
+        if (window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 0) throw new Exception("Opening tab");
         Step("NextPhase");
         var scene = window.FindControl<SceneView>("ScenePage")!;
         scene.Attach(sim, window.FindControl<SettingsView>("SettingsPage")!);
@@ -203,7 +219,7 @@ internal static class CurrentRosterTests
         var grid = scene.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.UniformGrid>().Single(g => g.Name == "RosterBoard");
         if (grid.Children.Count != 36 || !grid.Children[6].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "↓") ||
             !grid.Children[14].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "→")) throw new Exception("Unknown cells");
-        if (scene.GetVisualDescendants().OfType<ComboBox>().Any() ||
+        if (scene.GetVisualDescendants().OfType<ComboBox>().Any(c => c.Name != "LivePriority") ||
             !scene.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "叠层统计"))
             throw new Exception("Live roster must show stack statistics instead of identity editors");
         Feed(4);
@@ -211,7 +227,7 @@ internal static class CurrentRosterTests
         Dispatcher.UIThread.RunJobs();
         Click("战术顾问");
         var advisor = scene.FindControl<SelectableTextBlock>("AdvisorAnswer")!;
-        until(() => advisor.Text?.Contains("商店与金币未同步") == true);
+        until(() => advisor.Text?.Contains("金币 1 · 商店 3 级 · 免费刷新 待确认") == true);
         sim.SyncMap(map.Id);
         scene.MapChanged();
         until(() => scene.GetVisualDescendants().OfType<TextBlock>()
@@ -222,8 +238,6 @@ internal static class CurrentRosterTests
         using var frame = window.CaptureRenderedFrame();
         frame!.Save("debug/current-roster.png");
         Feed(5);
-        Click("导入无限制站位");
-        if (sim.Slots.Any(s => s.Occupied)) throw new Exception("Stale import");
         scene.RefreshRoster();
         Dispatcher.UIThread.RunJobs();
         var view = scene.FindControl<ContentControl>("Results")!.Content;
@@ -231,15 +245,11 @@ internal static class CurrentRosterTests
         scene.RefreshRoster();
         if (!ReferenceEquals(view, scene.FindControl<ContentControl>("Results")!.Content))
             throw new Exception("Duplicate sync rebuilt editor");
-        Click("导入无限制站位");
-        if (sim.Board.Id != "unrestricted" || sim.Slots.Count(s => s.Occupied) != 3 ||
-            sim.Slots[1].Operator?.Name != "空弦" || !sim.Slots[1].Elite || sim.Slots[1].Facing != "↑" ||
-            sim.Slots[1].EquipmentLabel != "炎国短刀" || sim.Slots[3 * sim.Columns + 7].Facing != "←" ||
-            sim.Bench[9].Operator?.Name != "渡桥" || !sim.Bench[9].Elite)
-            throw new Exception("Snapshot did not round-trip into simulator");
-        var previous = sim.Slots[1].Unit;
-        Click("导入无限制站位");
-        if (!ReferenceEquals(previous, sim.Slots[1].Unit)) throw new Exception("Overwrote board");
+        var priority = scene.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "LivePriority");
+        if (priority.ItemCount != 4) throw new Exception("Missing preferences");
+        priority.SelectedIndex = 2;
+        if (scene.GetVisualDescendants().OfType<Button>().Any(b => b.Content is "复制纯文本" or "导入无限制站位"))
+            throw new Exception("Obsolete live controls");
         var tracker = new SessionTracker();
         if (tracker.Observe(null, 0) != SessionAction.Follow ||
             tracker.Observe(MatchPhase.Prep, 5) != SessionAction.Follow ||
@@ -254,7 +264,7 @@ internal static class CurrentRosterTests
             tracker.Observe(MatchPhase.Prep, 1) != SessionAction.Follow)
             throw new Exception("Session incorrectly restarted opening capture");
         Click("战术顾问");
-        until(() => advisor.Text?.Contains("商店与金币未同步") == true);
+        until(() => advisor.Text?.Contains("金币 1 · 商店 3 级 · 免费刷新 待确认") == true);
         var advice = advisor.Text;
         var battle = Packet([1,4,5,0,0,0,0,0,0,0,0], 302, seq);
         scene.Monitor.Feed(battle);
