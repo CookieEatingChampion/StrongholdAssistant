@@ -192,6 +192,17 @@ internal static class CurrentRosterTests
         if (window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 1) throw new Exception("Prep tab");
         Step("PreviousPhase");
         if (window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 0) throw new Exception("Opening tab");
+        var opening = window.FindControl<OpeningView>("OpeningPage")!;
+        var library = window.FindControl<RecommendationTemplate>("RecommendationPage")!;
+        library.AttachCatalog(sim.Catalog!, sim);
+        var cards = library.PrepareCards([new("sample", "空弦与佩佩", "", "local", "", "", "", "", "", 0, 0,
+            ["精准"], [], ["空弦","佩佩","华法琳"], "", "", "", [], [])]);
+        typeof(OpeningView).GetProperty(nameof(OpeningView.Recommendations))!.SetValue(opening, cards);
+        Dispatcher.UIThread.RunJobs();
+        using (var shot = window.CaptureRenderedFrame()) shot!.Save("debug/opening-cards.png");
+        var cardView = opening.GetVisualDescendants().OfType<RecommendationCardView>().Single();
+        if (!cardView.GetVisualDescendants().OfType<Image>().Any(i => i.Source != null))
+            throw new Exception("Opening recommendation portraits missing");
         Step("NextPhase");
         var scene = window.FindControl<SceneView>("ScenePage")!;
         scene.Attach(sim, window.FindControl<SettingsView>("SettingsPage")!);

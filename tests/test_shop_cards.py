@@ -357,6 +357,21 @@ def test_pc_highlight() -> None:
         native.foreground.return_value = 7
         highlight.sync_offers([])
         assert not highlight.overlay.cards and not highlight.overlay.isVisible()
+        native.foreground.return_value = None
+        native.calibration_window.return_value = 7
+        native.matches.return_value = True
+        highlight.preview = True
+        highlight.set_running(True, [])
+        highlight._tick()
+        assert highlight.overlay.isVisible() and highlight.overlay.numbered
+        assert len(highlight.overlay.cards) == 6
+        assert highlight.overlay.cards[0].box.x() > highlight.overlay.cards[-1].box.x()
+        highlight.overlay.grab()
+        native.matches.return_value = False
+        native.calibration_window.return_value = None
+        highlight._tick()
+        assert not highlight.overlay.isVisible()
+        highlight.preview = False
         check.assert_not_called()
         ocr.assert_not_called()
         align.assert_not_called()

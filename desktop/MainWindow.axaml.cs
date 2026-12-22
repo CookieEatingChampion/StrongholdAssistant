@@ -30,7 +30,7 @@ public sealed partial class MainWindow : SukiWindow
         BindCompanion();
         ScenePage.Monitor.ShopChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
         {
-            if (_closed || HighlightButton.IsChecked != true) return;
+            if (_closed || SettingsPage.PreviewShop || HighlightButton.IsChecked != true) return;
             try { await _capture.NotifyShopAsync(ScenePage.Monitor.HighlightOffers); }
             catch (Exception ex) { AppendLog("商店高亮", ex.Message); }
         });
@@ -44,6 +44,7 @@ public sealed partial class MainWindow : SukiWindow
         _capture.StatusChanged += text => _simulator.ShopStatus = text;
         _capture.Stopped += reason =>
         {
+            SettingsPage.PreviewShop = false;
             HighlightButton.IsChecked = false;
             AppendLog("截图连接", reason);
         };
@@ -590,16 +591,19 @@ public sealed partial class MainWindow : SukiWindow
 
     private async Task UpdateHighlightAsync()
     {
-        var enabled = HighlightButton.IsChecked == true;
+        if (_closed) return;
+        var preview = SettingsPage.PreviewShop;
+        var enabled = preview || HighlightButton.IsChecked == true;
         try
         {
             await _capture.SetHighlightAsync(SettingsPage.Selected.Id,
-                enabled ? _simulator.HighlightTargets(SettingsPage.SelectedHighlightScope.Id) : [], enabled,
+                enabled && !preview ? _simulator.HighlightTargets(SettingsPage.SelectedHighlightScope.Id) : [], enabled,
                 SettingsPage.HighlightMode == 1, enabled ? ScenePage.Monitor.HighlightOffers : null,
-                SettingsPage.ShopScale, SettingsPage.ShopOffsetX, SettingsPage.ShopOffsetY);
+                SettingsPage.ShopScale, SettingsPage.ShopOffsetX, SettingsPage.ShopOffsetY, preview);
         }
         catch (Exception error)
         {
+            SettingsPage.PreviewShop = false;
             HighlightButton.IsChecked = false;
             _simulator.ShopStatus = error.Message;
             AppendLog("商店高亮", error.Message);

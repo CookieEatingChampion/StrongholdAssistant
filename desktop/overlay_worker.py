@@ -61,7 +61,7 @@ def main(game) -> None:
             self.latest_frame = frame
 
         def poll_round(self):
-            if self.round_busy or self.captures.activeThreadCount():
+            if self.overlay.preview or self.round_busy or self.captures.activeThreadCount():
                 return
             device = self.device
             frame, self.latest_frame = self.latest_frame, None
@@ -136,10 +136,13 @@ def main(game) -> None:
             for key in request["targets"]:
                 targets.update(self.sources.get(key, ()))
             self.targets = frozenset(targets)
+            preview = request.get("preview", False)
+            changed |= self.overlay.preview != preview
+            self.overlay.preview = preview
             if request.get("enabled", True):
                 self.overlay.geometry = (request.get("shopScale", 100) / 100,
                                          request.get("shopOffsetX", 0), request.get("shopOffsetY", 0))
-                offers = request.get("offers")
+                offers = [] if preview else request.get("offers")
                 if changed or not self.overlay.running:
                     self.overlay.set_running(True, offers)
                 elif offers is not None or self.overlay.direct:

@@ -29,8 +29,7 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
 
     public new event PropertyChangedEventHandler? PropertyChanged;
     internal Func<RecommendationCard[], RecommendationCard[]>? PrepareRecommendations;
-    internal event Action? OpeningApplied, BrowseRequested;
-    private void Browse(object? sender, RoutedEventArgs e) => BrowseRequested?.Invoke();
+    internal event Action? OpeningApplied;
 
     internal void ResetSession()
     {

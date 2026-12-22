@@ -79,15 +79,9 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
     private string _status = "切换到此页后读取阵容";
 
     private RecommendationCard[] sessionCards = [];
-    internal void SetSessionCards(RecommendationCard[] cards, bool open = false)
+    internal void SetSessionCards(RecommendationCard[] cards)
     {
         sessionCards = cards;
-        if (open)
-        {
-            SearchBox.Text = "";
-            BondFilter.SelectedIndex = 0;
-            SourceFilter.SelectedItem = "本局推荐";
-        }
         Filter();
     }
 

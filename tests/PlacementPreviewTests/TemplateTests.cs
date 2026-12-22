@@ -164,6 +164,11 @@ internal static class TemplateTests
         Flush();
         Check(settings.ShopScale == 90, "监听高亮缩放");
         zoom.Value = 100;
+        settings.ShopOffsetX = 12;
+        settings.ShopOffsetY = -5;
+        Click(settings.FindControl<Button>("CompactSlots")!);
+        Check(settings.ShopScale == 90 && settings.ShopOffsetX == 0 && settings.ShopOffsetY == 0, "紧凑布局校准");
+        zoom.Value = 100;
         var methods = settings.FindControl<ComboBox>("PcMethodSelector")!;
         Check(!methods.IsVisible, "模拟器隐藏 PC 截图方式");
         settings.Selected = settings.Devices.Single(d => d.Id == "pc");

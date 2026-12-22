@@ -98,6 +98,25 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         }
     }
 
+    private bool previewShop;
+    public bool PreviewShop
+    {
+        get => previewShop;
+        set
+        {
+            if (value == previewShop) return;
+            previewShop = value;
+            Changed(nameof(PreviewShop));
+            HighlightSettingsChanged?.Invoke();
+        }
+    }
+
+    private void PresetSlots(object? sender, RoutedEventArgs e)
+    {
+        ShopScale = sender == CompactSlots ? 90 : 100;
+        ShopOffsetX = ShopOffsetY = 0;
+    }
+
     private int shopScale = 100, shopOffsetX, shopOffsetY;
     public int ShopScale { get => shopScale; set => SetGeometry(ref shopScale, Math.Clamp(value, 70, 120), nameof(ShopScale)); }
     public int ShopOffsetX { get => shopOffsetX; set => SetGeometry(ref shopOffsetX, Math.Clamp(value, -200, 200), nameof(ShopOffsetX)); }

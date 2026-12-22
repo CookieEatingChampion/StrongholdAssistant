@@ -26,6 +26,7 @@ class GameWindow:
         self.api.GetCursorPos.argtypes = (ctypes.POINTER(wintypes.POINT),)
         self.api.IsWindowVisible.argtypes = (wintypes.HWND,)
         self.api.IsIconic.argtypes = (wintypes.HWND,)
+        self.api.EnumWindows.argtypes = (self._enum_proc, wintypes.LPARAM)
         self.api.EnumChildWindows.argtypes = (wintypes.HWND, self._enum_proc, wintypes.LPARAM)
         self.api.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
         self.api.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
@@ -62,8 +63,27 @@ class GameWindow:
         if self.api is None:
             return None
         hwnd = self.api.GetForegroundWindow()
-        if not hwnd or self.api.IsIconic(hwnd):
+        return hwnd if self.matches(hwnd, device) else None
+
+    def calibration_window(self, device: CaptureDevice) -> int | None:
+        if not self.api:
             return None
+        found = []
+
+        @self._enum_proc
+        def collect(hwnd, _):
+            if self.api.IsWindowVisible(hwnd) and self.matches(hwnd, device):
+                bounds = self.client(hwnd)
+                if bounds.width() >= 480 and bounds.height() >= 270:
+                    found.append((bounds.width() * bounds.height(), hwnd))
+            return True
+
+        self.api.EnumWindows(collect, 0)
+        return max(found)[1] if found else None
+
+    def matches(self, hwnd, device):
+        if not hwnd or not self.api.IsWindowVisible(hwnd) or self.api.IsIconic(hwnd):
+            return False
         title = ctypes.create_unicode_buffer(256)
         window_class = ctypes.create_unicode_buffer(256)
         self.api.GetWindowTextW(hwnd, title, len(title))
@@ -73,11 +93,11 @@ class GameWindow:
         unity = window_class.value == "UnityWndClass"
         executable = self._executable(hwnd)
         if device == CaptureDevice.PC:
-            return hwnd if game and (unity or executable == "arknights.exe") else None
+            return game and (unity or executable == "arknights.exe")
         emulator = ("mumu", "nemu") if device == CaptureDevice.MUMU else ("雷电", "ldplayer", "dnplayer")
         branded = any(word in title_part for word in emulator
                       for title_part in (executable, name, window_class.value.casefold()))
-        return hwnd if (game or branded) and not unity else None
+        return (game or branded) and not unity
 
     def shop_pointer(self, hwnd: int, bounds: QRect) -> tuple[bool, int, int] | None:
         """仅在已对齐的游戏前台窗口采样左键，使用客户区物理像素。"""

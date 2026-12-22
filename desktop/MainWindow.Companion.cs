@@ -71,11 +71,6 @@ public sealed partial class MainWindow
     private void BindCompanion()
     {
         RecommendationPage.LibraryTemplates.Click += ManageTemplate;
-        OpeningPage.BrowseRequested += () =>
-        {
-            RecommendationPage.SetSessionCards(OpeningPage.Recommendations, true);
-            WorkspaceTabs.SelectedItem = LibraryTab;
-        };
         OpeningPage.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(OpeningPage.Recommendations))

@@ -47,6 +47,11 @@
                   Name="HighlightModeSelector" AutomationProperties.Name="高亮响应" MinWidth="210" HorizontalAlignment="Left"
                   ToolTip.Tip="监听到商店变化立即绘制。快速模式每 0.1 秒校正窗口位置，视觉兜底时加快巡检。"/>
         <TextBlock Text="监听高亮校准" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
+        <WrapPanel ItemSpacing="10" LineSpacing="6">
+          <CheckBox Name="PreviewSlots" Content="常显六个卡位框" IsChecked="{Binding PreviewShop, Mode=TwoWay}"/>
+          <Button Name="CompactSlots" Content="紧凑 90%" Click="PresetSlots"/>
+          <Button Content="标准 100%" Click="PresetSlots"/>
+        </WrapPanel>
         <WrapPanel ItemSpacing="8" LineSpacing="6">
           <TextBlock VerticalAlignment="Center" Text="缩放 %"/>
           <NumericUpDown Width="100" Minimum="70" Maximum="120" Value="{Binding ShopScale, Mode=TwoWay}"/>
@@ -55,7 +60,7 @@
           <TextBlock VerticalAlignment="Center" Text="垂直偏移"/>
           <NumericUpDown Width="100" Minimum="-200" Maximum="200" Value="{Binding ShopOffsetY, Mode=TwoWay}"/>
         </WrapPanel>
-        <TextBlock Text="标准布局 100%，紧凑布局可试 90%。偏移以 720 高度为基准，正值向右、向下。" TextWrapping="Wrap"/>
+        <TextBlock Text="切到设置也可看框。先选布局，再调偏移，正值向右、向下。预设会清零偏移。校准后取消常显并保存设置。" TextWrapping="Wrap"/>
         <TextBlock Text="偏好管理" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <WrapPanel>
           <Button Content="管理偏好干员" Click="ManagePreferences" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />

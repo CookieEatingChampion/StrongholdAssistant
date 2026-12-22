@@ -25,6 +25,7 @@ def slot_box(slot: int, width: float, scale=1., dx=0, dy=0) -> QRectF:
 class CardCanvas(QWidget):
     def __init__(self, parent=None, flags=Qt.Widget) -> None:
         super().__init__(parent, flags)
+        self.numbered = False
         self.cards: list[ShopCard] = []
         self.shop_scale = 1.
 
@@ -36,13 +37,17 @@ class CardCanvas(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(QPen(QColor("#ffdf40"), 4))
         painter.setBrush(Qt.NoBrush)
-        for card in self.cards:
+        for slot, card in enumerate(self.cards, 1):
             box = card.box
             scale = self.shop_scale
             rect = QRectF((1 - scale + scale * box.x()) * self.width(),
                           (1 - scale + scale * box.y()) * self.height(),
                           scale * box.width() * self.width(), scale * box.height() * self.height())
             painter.drawRoundedRect(rect.adjusted(2, 2, -2, -2), 3, 3)
+            if self.numbered:
+                badge = QRectF(rect.left()+5, rect.top()+5, 25, 25)
+                painter.fillRect(badge, QColor("#172134"))
+                painter.drawText(badge, Qt.AlignCenter, str(slot))
 
 
 def shop_action(x: int, y: int, width: int, positions: list[int]) -> tuple[str, int] | None:
@@ -122,6 +127,7 @@ class ShopHighlight(QObject):
         self._refresh_changes = set()
         self._purchases = set()
         self._fast = False
+        self.preview = False
         self.geometry = (1., 0, 0)
         self._offers = None
         self._collapsed = False
@@ -134,6 +140,7 @@ class ShopHighlight(QObject):
 
     def set_running(self, enabled: bool, offers=None) -> None:
         self.running = enabled
+        self.overlay.numbered = self.preview
         self._offers = None
         self._collapsed = False
         self._theme = None
@@ -171,7 +178,7 @@ class ShopHighlight(QObject):
             self._set_status("")
 
     def _sample_pointer(self):
-        if self._target is None:
+        if self.preview or self._target is None:
             self._down, self._pressed = False, None
             return
         root, render, size, relative = self._target
@@ -240,11 +247,18 @@ class ShopHighlight(QObject):
 
     def _draw_offers(self):
         device = self.device()
-        hwnd = self._native.foreground(device)
+        if self.preview:
+            hwnd = self._target[0] if self._target else None
+            if not hwnd or not self._native.matches(hwnd, device):
+                hwnd = self._native.calibration_window(device)
+        else:
+            hwnd = self._native.foreground(device)
         if not hwnd:
             self._target = None
             self.overlay.hide()
             self.overlay.cards = []
+            if self.preview:
+                self._set_status("卡位校准 · 请打开并还原游戏窗口")
             return
         if self._target:
             root, render, size, _ = self._target
@@ -275,6 +289,8 @@ class ShopHighlight(QObject):
                 continue
             box = slot_box(slot, width, *self.geometry)
             cards.append(ShopCard("equipment" if offer.get("item") else "operator", box))
+        if self.preview:
+            cards = [ShopCard("operator", slot_box(slot, width, *self.geometry)) for slot in range(1, 7)]
         self.overlay.cards = cards
         if self._collapsed or not cards:
             self.overlay.hide()
@@ -287,7 +303,11 @@ class ShopHighlight(QObject):
         if not self.overlay.isVisible():
             self.overlay.show()
         self.overlay.update()
-        self._set_status(f"监听高亮 · 目标卡 {len(cards)} 张")
+        if self.preview:
+            scale, dx, dy = self.geometry
+            self._set_status(f"卡位校准 · {bounds.width()} × {bounds.height()} · {scale:.0%} · 偏移 ({dx}, {dy})")
+        else:
+            self._set_status(f"监听高亮 · 目标卡 {len(cards)} 张")
 
     def shop_event(self, action: str, left: int = 0):
         if not self.running:
