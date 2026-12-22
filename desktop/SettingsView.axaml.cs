@@ -98,6 +98,18 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         }
     }
 
+    private int shopScale = 100, shopOffsetX, shopOffsetY;
+    public int ShopScale { get => shopScale; set => SetGeometry(ref shopScale, Math.Clamp(value, 70, 120), nameof(ShopScale)); }
+    public int ShopOffsetX { get => shopOffsetX; set => SetGeometry(ref shopOffsetX, Math.Clamp(value, -200, 200), nameof(ShopOffsetX)); }
+    public int ShopOffsetY { get => shopOffsetY; set => SetGeometry(ref shopOffsetY, Math.Clamp(value, -200, 200), nameof(ShopOffsetY)); }
+    private void SetGeometry(ref int field, int value, string property)
+    {
+        if (field == value) return;
+        field = value;
+        Changed(property);
+        HighlightSettingsChanged?.Invoke();
+    }
+
     public int[] FontSizes { get; } = [13, 14, 15, 16, 17, 18];
     private int _selectedSize = 15;
     public int SelectedSize
@@ -247,6 +259,9 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             Selected = Devices.FirstOrDefault(item => item.Id == data.Device) ?? Devices[0];
             Configured = data.Configured;
             TrayEnabled = data.Tray;
+            ShopScale = data.ShopScale;
+            ShopOffsetX = data.ShopOffsetX;
+            ShopOffsetY = data.ShopOffsetY;
             HighlightMode = data.FastHighlight ? 1 : 0;
             SelectedSize = data.FontSize;
             SelectedFont = Fonts.FirstOrDefault(item => item.Id == data.Font) ?? Fonts[0];
@@ -271,6 +286,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
             await GameBridge.RunAsync<CaptureSettings>(new
             {
                 action = "settings", device = Selected.Id, tray = TrayEnabled, font = SelectedFont.Id,
+                shopScale = ShopScale, shopOffsetX = ShopOffsetX, shopOffsetY = ShopOffsetY,
                 highlightScope = SelectedHighlightScope.Id, fastHighlight = HighlightMode == 1, fontSize = SelectedSize, pcMethod = PcMethod.Id
             });
             Configured = true;

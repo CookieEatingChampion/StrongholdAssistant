@@ -132,7 +132,7 @@ def handle_runtime(game, request: dict):
             if "device" in request:
                 settings.save(device=CaptureDevice(request["device"]), minimize_to_tray=request["tray"])
             preferences = QSettings(str(config_file("settings.ini")), QSettings.IniFormat)
-            for name in ("font", "highlightScope", "fontSize", "pcMethod", "fastHighlight"):
+            for name in ("font", "highlightScope", "fontSize", "pcMethod", "fastHighlight", "shopScale", "shopOffsetX", "shopOffsetY"):
                 if name in request:
                     preferences.setValue(f"desktop/{name}", request[name])
             preferences.sync()
@@ -141,6 +141,9 @@ def handle_runtime(game, request: dict):
             return {"device": settings.capture_device.value, "tray": settings.minimize_to_tray,
                     "configured": settings.has_saved_device,
                     "pcMethod": preferences.value("desktop/pcMethod", "FramePool", type=str),
+                    "shopScale": preferences.value("desktop/shopScale", 100, type=int),
+                    "shopOffsetX": preferences.value("desktop/shopOffsetX", 0, type=int),
+                    "shopOffsetY": preferences.value("desktop/shopOffsetY", 0, type=int),
                     "fastHighlight": preferences.value("desktop/fastHighlight", False, type=bool),
                     "fontSize": preferences.value("desktop/fontSize", 15, type=int),
                     "font": preferences.value("desktop/font", "", type=str),

@@ -17,6 +17,20 @@ internal sealed class RosterMonitor : IDisposable
     private string? error;
     internal event Action? ShopChanged;
 
+    // null: use visual fallback, empty: synchronized without a visible shelf.
+    internal ShopOffer[]? HighlightOffers
+    {
+        get
+        {
+            lock (gate)
+            {
+                if (error != null || !state.Connected) return null;
+                if (state.Phase is MatchPhase.Battle or MatchPhase.Result) return [];
+                return state.Latest?.Shop?.Offers;
+            }
+        }
+    }
+
     internal bool Connected { get { lock (gate) return state.Connected; } }
     internal string Status { get { lock (gate) return error ?? state.Status; } }
     internal (CurrentRoster? Roster, string Status) Snapshot()
@@ -60,6 +74,7 @@ internal sealed class RosterMonitor : IDisposable
         upstream.Clear();
         downstream.Clear();
         state.Reset(message);
+        ShopChanged?.Invoke();
     }
 
     private void Listen(CancellationToken token)
@@ -102,7 +117,11 @@ internal sealed class RosterMonitor : IDisposable
                         }
                     }
                 }
-                if (token.WaitHandle.WaitOne(40)) break;
+                lock (gate)
+                {
+                    if (connection != null && CurrentTime - lastSeen > 12000) Reset("等待当前对局");
+                }
+                if (token.WaitHandle.WaitOne(12)) break;
             }
         }
         catch (Exception ex)
@@ -146,11 +165,13 @@ internal sealed class RosterMonitor : IDisposable
             connection = key;
         }
         lastSeen = CurrentTime;
+        var phase = state.Phase;
         var before = state.Latest;
         (server ? downstream : upstream).Append(data, U32(tcp[4..]), server, state);
         var after = state.Latest;
-        if (server && after?.Shop is { } shop && (before?.Shop == null || before.Round != after.Round ||
-            !before.Shop.Offers.SequenceEqual(shop.Offers)))
+        if (phase != state.Phase || (before?.Shop == null) != (after?.Shop == null) ||
+            (after?.Shop is { } shop && before?.Shop != null &&
+             (before.Round != after.Round || !before.Shop.Offers.SequenceEqual(shop.Offers))))
             ShopChanged?.Invoke();
     }
     private static long CurrentTime => Environment.TickCount64;
@@ -236,7 +257,7 @@ internal static class Npcap
     internal static IntPtr Open(string id, string local)
     {
         var err = new byte[256];
-        var p = pcap_open_live(@"\Device\NPF_" + id, 65536, 0, 100, err);
+        var p = pcap_open_live(@"\Device\NPF_" + id, 65536, 0, 10, err);
         if (p == IntPtr.Zero) return p;
         bool ok = false;
         try

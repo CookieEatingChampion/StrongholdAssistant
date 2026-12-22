@@ -16,6 +16,12 @@ from ..infrastructure.shop_cards import ShopCard, ShopSlotTracker, locate_shop, 
 from .widgets.game_window import GameWindow, locate_frame
 
 
+def slot_box(slot: int, width: float, scale=1., dx=0, dy=0) -> QRectF:
+    """One-based slots from the right, in a viewport normalized to height 720."""
+    return QRectF((width - (344 + (slot - 1) * 162) * scale + dx) / width,
+                  (720 - 210 * scale + dy) / 720, 156 * scale / width, 203 * scale / 720)
+
+
 class CardCanvas(QWidget):
     def __init__(self, parent=None, flags=Qt.Widget) -> None:
         super().__init__(parent, flags)
@@ -116,8 +122,9 @@ class ShopHighlight(QObject):
         self._refresh_changes = set()
         self._purchases = set()
         self._fast = False
-        self._offers = {}
-        self._offers_until = 0.
+        self.geometry = (1., 0, 0)
+        self._offers = None
+        self._collapsed = False
         self._refresh = QTimer(self, interval=75, timerType=Qt.PreciseTimer)
         self._refresh.timeout.connect(self._capture)
         self._follow = QTimer(self, interval=150)
@@ -125,9 +132,10 @@ class ShopHighlight(QObject):
         self._timeout = QTimer(self, interval=24000, singleShot=True)
         self._timeout.timeout.connect(self.stalled.emit)
 
-    def set_running(self, enabled: bool) -> None:
+    def set_running(self, enabled: bool, offers=None) -> None:
         self.running = enabled
-        self._offers.clear()
+        self._offers = None
+        self._collapsed = False
         self._theme = None
         self.overlay.shop_scale = 1.
         self._shop_image = None
@@ -149,9 +157,12 @@ class ShopHighlight(QObject):
         if enabled:
             self._set_status("正在读取游戏商店…")
             self._pointer.start()
-            self._refresh.start(75)
             self._follow.start()
-            self._capture()
+            if offers is not None:
+                self.sync_offers(offers)
+            else:
+                self._refresh.start(75)
+                self._capture()
         else:
             self._pointer.stop()
             self._refresh.stop()
@@ -177,6 +188,14 @@ class ShopHighlight(QObject):
         if down == self._down:
             return
         self._down = down
+        if self.direct:
+            if down:
+                self._pressed = shop_action(x, y, round(bounds.width() * 720 / bounds.height()), [])
+            elif self._pressed == ("展开/收起", 0):
+                self._pressed = None
+                self._collapsed = not self._collapsed
+                self._draw_offers()
+            return
         positions = self._slots.positions if self._result is not None or self._refresh_deadline else []
         width = round(bounds.width() * 720 / bounds.height())
         scale = self.overlay.shop_scale
@@ -193,24 +212,92 @@ class ShopHighlight(QObject):
 
     def set_fast(self, fast):
         self._fast = fast
-        if self.running and fast and self._refresh.interval() > 100:
+        self._follow.setInterval(100 if fast else 150)
+        if self.running and not self.direct and fast and self._refresh.interval() > 100:
             self._refresh.start(100)
 
+    @property
+    def direct(self):
+        return self._offers is not None
+
     def sync_offers(self, offers):
-        if not self.running:
+        if not self.running or (offers is None and not self.direct):
             return
-        self._offers = {o["slot"]: o["name"] for o in offers if o["name"] != "待确认"}
-        self._offers_until = monotonic() + 2.
-        self.overlay.hide()
+        # Reject in-flight screenshot and OCR completions from a previous shelf.
+        self._generation += 1
         self._result = None
-        self.shop_event("货架同步")
+        self._refresh.stop()
+        if not self.direct:
+            self._target = None
+        if not offers:
+            self._collapsed = False
+        self._offers = offers
+        self.overlay.shop_scale = 1.
+        if offers is None:
+            self.set_running(True)
+            return
+        self._draw_offers()
+
+    def _draw_offers(self):
+        device = self.device()
+        hwnd = self._native.foreground(device)
+        if not hwnd:
+            self._target = None
+            self.overlay.hide()
+            self.overlay.cards = []
+            return
+        if self._target:
+            root, render, size, _ = self._target
+            if root != hwnd or self._native.client(render).size() != size:
+                self._target = None
+        if not self._target:
+            # Use window geometry only. Prefer the largest 16:9 emulator render surface.
+            handles = [hwnd] if device == capture_devices.CaptureDevice.PC else self._native.render_windows(hwnd)
+            views = [(h, self._native.client(h)) for h in handles]
+            views = [(h, b) for h, b in views if not b.isEmpty()]
+            if not views:
+                self.overlay.hide()
+                return
+            render, bounds = min(views, key=lambda pair: (
+                round(abs(pair[1].width()/pair[1].height() - 16/9), 2), -pair[1].width()))
+            self._target = hwnd, render, bounds.size(), QRect(0, 0, bounds.width(), bounds.height())
+        _, render, _, _ = self._target
+        bounds = self._native.client(render)
+        if bounds.isEmpty():
+            self.overlay.hide()
+            return
+        width = bounds.width() * 720 / bounds.height()
+        names = {self.operator_names.get(key) for key in self.target_ids()}
+        cards = []
+        for offer in self._offers:
+            slot = offer["slot"]
+            if not 1 <= slot <= 6 or offer["name"] not in names or offer["name"] == "待确认":
+                continue
+            box = slot_box(slot, width, *self.geometry)
+            cards.append(ShopCard("equipment" if offer.get("item") else "operator", box))
+        self.overlay.cards = cards
+        if self._collapsed or not cards:
+            self.overlay.hide()
+            self._set_status("商店已收起" if self._collapsed else "监听高亮 · 暂无目标卡")
+            return
+        if not self._native.position_overlay(int(self.overlay.winId()), bounds):
+            self.overlay.hide()
+            self._target = None
+            return
+        if not self.overlay.isVisible():
+            self.overlay.show()
+        self.overlay.update()
+        self._set_status(f"监听高亮 · 目标卡 {len(cards)} 张")
 
     def shop_event(self, action: str, left: int = 0):
         if not self.running:
             return
+        if self.direct:
+            if action == "回合":
+                self._collapsed = False
+                self._draw_offers()
+            return
         now = monotonic()
-        if action != "货架同步":
-            self._offers.clear()
         self._log.info("商店事件 %s x=%d", action, left)
         self._generation += 1
         self._captured_generation = self._generation
@@ -231,14 +318,16 @@ class ShopHighlight(QObject):
             self._refresh_changes.clear()
             self._verify_at = 0.
             self._purchases.clear()
-        elif action in ("升级", "回合", "货架同步"):
+        elif action in ("升级", "回合"):
             self._verify_at = now + .12
             self._purchases.clear()
         self._refresh.start(55)
         self._capture()
 
     def targets_changed(self):
-        if self.running:
+        if self.direct:
+            self._draw_offers()
+        elif self.running:
             if self._result is None:
                 self._capture()
             else:
@@ -260,7 +349,7 @@ class ShopHighlight(QObject):
         return self.device() == capture_devices.CaptureDevice.PC or self.game_in_foreground()
 
     def _capture(self) -> None:
-        if not self.running or self._working:
+        if not self.running or self.direct or self._working:
             return
         if not self.target_ids():
             self._result = None
@@ -405,7 +494,9 @@ class ShopHighlight(QObject):
         self._render_shop()
 
     def _tick(self):
-        if self._result is not None and self.can_read_game():
+        if self.direct:
+            self._draw_offers()
+        elif self._result is not None and self.can_read_game():
             self._render_shop()
         else:
             self.overlay.hide()
@@ -520,13 +611,6 @@ class ShopHighlight(QObject):
             self._set_status("请先在阵容中放置干员，或设置偏好干员")
             return
         cards = [card for card, operator_id in recognized if operator_id in targets]
-        # A late frame or cached OCR can still refer to the previous shelf.
-        if self._offers and monotonic() < self._offers_until:
-            width = self._shop_image.width()
-            def confirmed(card, key):
-                slot = 1 + round((width - 344 - card.box.x() * width) / 162)
-                return self._offers.get(slot) == self.operator_names.get(key)
-            cards = [card for card, key in recognized if key in targets and confirmed(card, key)]
         self.overlay.cards = cards
         card_count = f"目标卡 {len(cards)} 张"
         hwnd = self._native.foreground(device) if device == self.device() else None

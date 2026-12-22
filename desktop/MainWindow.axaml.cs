@@ -30,8 +30,8 @@ public sealed partial class MainWindow : SukiWindow
         BindCompanion();
         ScenePage.Monitor.ShopChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
         {
-            if (_closed || HighlightButton.IsChecked != true || ScenePage.Monitor.Snapshot().Roster?.Shop is not { } shop) return;
-            try { await _capture.NotifyShopAsync(shop.Offers); }
+            if (_closed || HighlightButton.IsChecked != true) return;
+            try { await _capture.NotifyShopAsync(ScenePage.Monitor.HighlightOffers); }
             catch (Exception ex) { AppendLog("商店高亮", ex.Message); }
         });
         _capture.RoundChanged += round =>
@@ -594,9 +594,9 @@ public sealed partial class MainWindow : SukiWindow
         try
         {
             await _capture.SetHighlightAsync(SettingsPage.Selected.Id,
-                enabled ? _simulator.HighlightTargets(SettingsPage.SelectedHighlightScope.Id) : [], enabled, SettingsPage.HighlightMode == 1);
-            if (enabled && ScenePage.Monitor.Snapshot().Roster?.Shop is { } shop)
-                await _capture.NotifyShopAsync(shop.Offers);
+                enabled ? _simulator.HighlightTargets(SettingsPage.SelectedHighlightScope.Id) : [], enabled,
+                SettingsPage.HighlightMode == 1, enabled ? ScenePage.Monitor.HighlightOffers : null,
+                SettingsPage.ShopScale, SettingsPage.ShopOffsetX, SettingsPage.ShopOffsetY);
         }
         catch (Exception error)
         {

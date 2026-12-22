@@ -73,14 +73,16 @@ internal sealed class CaptureWorker : IDisposable
         }
     }
 
-    public async Task SetHighlightAsync(string device, string[] targets, bool enabled, bool fastHighlight)
+    public async Task SetHighlightAsync(string device, string[] targets, bool enabled, bool fastHighlight,
+        ShopOffer[]? offers, int shopScale, int shopOffsetX, int shopOffsetY)
     {
         var worker = enabled ? GetOrStart() : _process;
         if (worker != null)
-            await SendAsync(worker, new { action = "highlight", enabled, fastHighlight, device, pcMethod = PcMethod, targets });
+            await SendAsync(worker, new { action = "highlight", enabled, fastHighlight, offers,
+                shopScale, shopOffsetX, shopOffsetY, device, pcMethod = PcMethod, targets });
     }
 
-    internal async Task NotifyShopAsync(ShopOffer[] offers)
+    internal async Task NotifyShopAsync(ShopOffer[]? offers)
     {
         if (_process is { HasExited: false } worker)
             await SendAsync(worker, new { action = "shopChanged", offers });

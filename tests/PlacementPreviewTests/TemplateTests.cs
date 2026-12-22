@@ -158,6 +158,12 @@ internal static class TemplateTests
         timing.SelectedIndex = 1;
         Check(settings.HighlightMode == 1, "快速高亮");
         timing.SelectedIndex = 0;
+        var calibration = settings.GetVisualDescendants().OfType<NumericUpDown>().ToArray();
+        var zoom = calibration.Single(n => n.Minimum == 70 && n.Maximum == 120);
+        zoom.Value = 90;
+        Flush();
+        Check(settings.ShopScale == 90, "监听高亮缩放");
+        zoom.Value = 100;
         var methods = settings.FindControl<ComboBox>("PcMethodSelector")!;
         Check(!methods.IsVisible, "模拟器隐藏 PC 截图方式");
         settings.Selected = settings.Devices.Single(d => d.Id == "pc");

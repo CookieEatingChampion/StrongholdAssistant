@@ -137,8 +137,13 @@ def main(game) -> None:
                 targets.update(self.sources.get(key, ()))
             self.targets = frozenset(targets)
             if request.get("enabled", True):
+                self.overlay.geometry = (request.get("shopScale", 100) / 100,
+                                         request.get("shopOffsetX", 0), request.get("shopOffsetY", 0))
+                offers = request.get("offers")
                 if changed or not self.overlay.running:
-                    self.overlay.set_running(True)
+                    self.overlay.set_running(True, offers)
+                elif offers is not None or self.overlay.direct:
+                    self.overlay.sync_offers(offers)
                 else:
                     self.overlay.targets_changed()
             elif self.overlay.running:

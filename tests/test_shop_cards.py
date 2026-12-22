@@ -331,18 +331,38 @@ def test_pc_highlight() -> None:
         assert highlight._ocr_pool.start.called
     highlight.set_fast(True)
     assert highlight._refresh.interval() <= 100
-    with patch.object(highlight, "_capture") as check:
-        highlight.sync_offers([{"slot": 1, "name": "空弦"}])
+    native.foreground.return_value = 7
+    native.client.return_value = QRect(80, 120, 1280, 720)
+    offers = [{"slot": i, "name": "历阵锐枪芬"} for i in (5, 1, 3)]
+    with (patch.object(highlight, "_capture") as check,
+          patch.object(highlight, "_read") as ocr,
+          patch.object(highlight, "_attach") as align):
+        highlight.set_running(True, offers)
+        highlight._tick()
+        assert highlight.direct and not highlight._refresh.isActive()
+        assert highlight._follow.interval() == 100
+        assert sorted(round(c.box.x()*1280) for c in highlight.overlay.cards) == [288, 612, 936]
+        assert all(round(c.box.y()*720) == 510 for c in highlight.overlay.cards)
+        highlight.sync_offers(offers[:1])
+        assert round(highlight.overlay.cards[0].box.x()*1280) == 288
+        highlight.geometry = (.9, 3, -4)
+        native.client.return_value = QRect(10, 20, 1600, 900)
+        highlight.sync_offers(offers[1:2])
+        box = highlight.overlay.cards[0].box
+        assert abs(box.x()*1600 - (1280 - 344*.9 + 3)*1.25) < .01
+        assert abs(box.y()*900 - (720 - 210*.9 - 4)*1.25) < .01
+        native.foreground.return_value = None
+        highlight._tick()
+        assert not highlight.overlay.isVisible()
+        native.foreground.return_value = 7
+        highlight.sync_offers([])
+        assert not highlight.overlay.cards and not highlight.overlay.isVisible()
+        check.assert_not_called()
+        ocr.assert_not_called()
+        align.assert_not_called()
+        highlight.sync_offers(None)
         check.assert_called_once()
-        assert highlight._result is None
-        highlight._result = (CaptureDevice.PC, frame, 7)
-        highlight._shop_image = scene
-        highlight._slots.complete([card], [(card, fang)])
-        highlight._follow_window()
-        assert not highlight.overlay.cards
-        highlight._offers[1] = "历阵锐枪芬"
-        highlight._follow_window()
-        assert highlight.overlay.cards == [card]
+        assert not highlight.direct
     highlight.set_running(False)
     highlight.overlay.close()
     app.processEvents()

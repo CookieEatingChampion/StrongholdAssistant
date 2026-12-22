@@ -45,7 +45,17 @@
         <TextBlock Text="高亮响应" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <ComboBox ItemsSource="{Binding HighlightModes}" SelectedIndex="{Binding HighlightMode, Mode=TwoWay}"
                   Name="HighlightModeSelector" AutomationProperties.Name="高亮响应" MinWidth="210" HorizontalAlignment="Left"
-                  ToolTip.Tip="两种模式都在商店变化时立即复核。快速模式每 0.1 秒检查画面，资源占用较高。"/>
+                  ToolTip.Tip="监听到商店变化立即绘制。快速模式每 0.1 秒校正窗口位置，视觉兜底时加快巡检。"/>
+        <TextBlock Text="监听高亮校准" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
+        <WrapPanel ItemSpacing="8" LineSpacing="6">
+          <TextBlock VerticalAlignment="Center" Text="缩放 %"/>
+          <NumericUpDown Width="100" Minimum="70" Maximum="120" Value="{Binding ShopScale, Mode=TwoWay}"/>
+          <TextBlock VerticalAlignment="Center" Text="水平偏移"/>
+          <NumericUpDown Width="100" Minimum="-200" Maximum="200" Value="{Binding ShopOffsetX, Mode=TwoWay}"/>
+          <TextBlock VerticalAlignment="Center" Text="垂直偏移"/>
+          <NumericUpDown Width="100" Minimum="-200" Maximum="200" Value="{Binding ShopOffsetY, Mode=TwoWay}"/>
+        </WrapPanel>
+        <TextBlock Text="标准布局 100%，紧凑布局可试 90%。偏移以 720 高度为基准，正值向右、向下。" TextWrapping="Wrap"/>
         <TextBlock Text="偏好管理" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <WrapPanel>
           <Button Content="管理偏好干员" Click="ManagePreferences" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />

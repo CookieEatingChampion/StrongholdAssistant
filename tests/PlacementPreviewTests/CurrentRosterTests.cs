@@ -138,6 +138,13 @@ internal static class CurrentRosterTests
             offset += (uint)payload.Length + 8;
         }
         if (changes != 2) throw new Exception("Duplicate shelf event");
+        var sparse = sync[..12].Concat(Convert.FromHexString("020403008A000004013801")).Concat(sync[13..]).ToArray();
+        store.Feed(Packet(sparse,306,offset));
+        if (store.HighlightOffers is not [{ Slot:1 }, { Slot:5, Name:"空弦" }]) throw new Exception("Sparse slots");
+        store.Feed(Packet([1,4,4,0,0,0,0,0,0,0,0],302,offset + (uint)sparse.Length + 8));
+        if (store.HighlightOffers is not [] || changes != 4) throw new Exception("Battle did not hide highlights");
+        store.Stop();
+        if (store.HighlightOffers != null || changes != 5) throw new Exception("CV fallback not restored");
         if (expected.Units.Length != 4) throw new Exception("Device or loose item included");
         var phase = new byte[16 + sync.Length];
         phase[0] = 1; phase[1] = 3; phase[2] = 4;
