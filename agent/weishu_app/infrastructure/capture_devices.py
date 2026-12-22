@@ -234,14 +234,27 @@ class CaptureSession:
                 self._pc_retry_at = 0.
             return result(frame)
 
-    def capture_scene(self, device, output, shop_output=None, *, opening=False, active=lambda: True):
+    def capture_scene(self, device, output, shop_output=None, *, opening=False, active=lambda: True,
+                      panel_only=False):
+        panel_only = panel_only and opening and device == CaptureDevice.PC
+        try:
+            return self._capture_scene(device, output, shop_output, opening, active, panel_only)
+        except PermissionError as error:
+            if not opening or device != CaptureDevice.PC or getattr(error, "winerror", None) != 5:
+                raise
+            return dict(width=0, height=0, openingBlocked=True,
+                        captureNote="PC 读取游戏画面被拒绝 (WinError 5) · 请检查窗口权限或导入截图")
+
+    def _capture_scene(self, device, output, shop_output, opening, active, panel_only):
         from ..application.scene_capture import capture_board
+        if opening:
+            from ..application.opening_capture import PcClickDenied, capture_opening
 
         # Pin the reader for the whole transaction. Never reconnect to another
         # emulator/window between detecting the button and sending the click.
         with _CAPTURE_LOCK:
             first, hwnd, actual = self.capture_with_source(
-                device, require_game=True, wait_for_foreground=True, log_reuse=True)
+                device, require_game=True, wait_for_foreground=True, log_reuse=not panel_only)
             reader = self._reader
 
             def click(x, y):
@@ -258,7 +271,12 @@ class CaptureSession:
                     # Address only this Unity client. Never move the system cursor.
                     for message, buttons in ((0x200, 0), (0x201, 1), (0x202, 0)):
                         if not post(hwnd, message, buttons, point):
-                            raise ctypes.WinError(ctypes.get_last_error())
+                            code = ctypes.get_last_error()
+                            _LOG.warning("PC PostMessageW 失败 · 消息 %#x · 坐标 (%d, %d) · WinError %d",
+                                         message, x, y, code)
+                            if code == 5 and opening:
+                                raise PcClickDenied("PC 游戏窗口拒绝后台点击") from ctypes.WinError(code)
+                            raise ctypes.WinError(code)
                         if buttons:
                             sleep(.06)
                 else:
@@ -268,8 +286,7 @@ class CaptureSession:
                 return reader(True, False)
 
             if opening:
-                from ..application.opening_capture import capture_opening
-                result = capture_opening(first, read, click, output, active)
+                result = capture_opening(first, read, click, output, active, panel_only=panel_only)
             else:
                 result = capture_board(first, read, click, output, shop_output)
             return dict(result, actual=actual)

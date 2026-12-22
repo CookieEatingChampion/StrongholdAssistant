@@ -122,7 +122,7 @@ public sealed partial class MainWindow
             ShowPhase();
             return;
         }
-        OpeningPage.OpeningBlocked = false;
+        OpeningPage.ResetProbe();
         startedMonitor = !ScenePage.Listening;
         ScenePage.Listening = true;
         CompanionButton.Content = "停止进程";
@@ -195,7 +195,7 @@ public sealed partial class MainWindow
             CancelProbe();
             syncedMap = null;
             openingDone = false;
-            OpeningPage.OpeningBlocked = false;
+            OpeningPage.ResetProbe();
             ScenePage.ClearLiveView();
             OpeningPage.ResetSession();
             RemoveTarget(null, new RoutedEventArgs());
@@ -233,7 +233,7 @@ public sealed partial class MainWindow
         }
         if (OpeningPage.OpeningBlocked)
         {
-            SessionHint.Text = "未确认面板 · 请手动截图或重新启动进程";
+            SessionHint.Text = "自动操作已暂停 · 可导入截图或重新启动进程";
             return;
         }
         if (probing || Environment.TickCount64 < nextProbe) return;
@@ -249,6 +249,7 @@ public sealed partial class MainWindow
                 openingDone = true;
                 AppendLog("开局分析", OpeningPage.Status);
                 SetPhase(ScenePage.Monitor.Progress.Phase ?? MatchPhase.Prep);
+                if (OpeningPage.ManualClose) SessionHint.Text = "已取得截图 · 请手动关闭游戏内的盟约面板";
             }
             else SessionHint.Text = OpeningPage.Status;
         }

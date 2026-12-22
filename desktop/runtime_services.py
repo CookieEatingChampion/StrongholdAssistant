@@ -98,7 +98,8 @@ def handle_runtime(game, request: dict):
             return recognize(game, image)
         case "openingCapture":
             return CAPTURE_SESSION.capture_scene(CaptureDevice(request["device"]),
-                                                 request["output"], opening=True, active=request["active"])
+                                                 request["output"], opening=True, active=request["active"],
+                                                 panel_only=request.get("panelOnly", False))
         case "sceneCapture":
             return CAPTURE_SESSION.capture_scene(CaptureDevice(request["device"]),
                                                  request["output"], request["shopOutput"])

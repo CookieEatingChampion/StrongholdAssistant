@@ -53,7 +53,15 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         _simulator?.ApplyOpening(new HashSet<string>(), null, preserveDraft: true);
     }
 
-    internal bool OpeningBlocked { get; set; }
+    internal bool OpeningBlocked { get; private set; }
+    private bool panelOnly;
+    internal bool ManualClose { get; private set; }
+    internal void ResetProbe()
+    {
+        OpeningBlocked = false;
+        panelOnly = false;
+        ManualClose = false;
+    }
 
     internal async Task<bool> ProbeAsync(Func<bool> active)
     {
@@ -65,15 +73,19 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
             var path = SettingsView.TempScreenshot();
             try
             {
-                var shot = await worker.CaptureOpeningAsync(device, path);
+                var shot = await worker.CaptureOpeningAsync(device, path, panelOnly && device == "pc");
                 if (!active() || _settings.Selected.Id != device) return;
+                ManualClose = shot.ManualClose;
+                panelOnly = shot.PanelOnly;
                 OpeningBlocked = shot.OpeningBlocked;
-                Status = shot.CaptureNote ?? "等待准备阶段";
+                var note = shot.CaptureNote ?? "等待准备阶段";
+                if (Status != note) Status = note;
                 if (shot.Width == 0) return;
                 captured = true;
                 var result = await _settings.RecognizeAsync(path);
                 if (!active() || _settings.Selected.Id != device) return;
                 await Recognize(path, true, result, active);
+                if (shot.ManualClose && active()) Status += " · 请手动关闭盟约面板";
             }
             finally { if (_temporary != path && File.Exists(path)) File.Delete(path); }
         });

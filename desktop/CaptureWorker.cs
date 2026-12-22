@@ -28,8 +28,8 @@ internal sealed class CaptureWorker : IDisposable
     public Task<CaptureSize> CaptureAsync(string device, string output) =>
         RequestAsync<CaptureSize>(id => new { action = "capture", id, device, pcMethod = PcMethod, output }, 45);
 
-    internal Task<CaptureSize> CaptureOpeningAsync(string device, string output) =>
-        RequestAsync<CaptureSize>(id => new { action = "openingCapture", id, device, pcMethod = PcMethod, output }, 45);
+    internal Task<CaptureSize> CaptureOpeningAsync(string device, string output, bool panelOnly) =>
+        RequestAsync<CaptureSize>(id => new { action = "openingCapture", id, device, panelOnly, pcMethod = PcMethod, output }, 45);
 
     internal async Task CancelOpeningAsync()
     {

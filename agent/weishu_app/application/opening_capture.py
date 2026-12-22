@@ -11,6 +11,10 @@ from ..infrastructure.shop_cards import is_battle_frame
 from ..infrastructure.shop_themes import _gray
 
 
+class PcClickDenied(PermissionError):
+    """Windows denied interaction with the pinned PC game window."""
+
+
 @lru_cache(maxsize=12)
 def _signature(rows):
     pixels = np.array([list(row) for row in rows], dtype=np.float32)
@@ -71,10 +75,25 @@ def _locate(image, panel):
     return None
 
 
-def capture_opening(first, read, click, output, active=lambda: True):
+def capture_opening(first, read, click, output, active=lambda: True, *, panel_only=False):
     def result(note, saved=False):
         return dict(width=first.width() if saved else 0, height=first.height() if saved else 0,
                     captureNote=note)
+
+    def save(frame, note):
+        if not frame.save(str(output), "PNG"):
+            raise RuntimeError("盟约截图保存失败")
+        return result(note, True)
+
+    if panel_only:
+        # Windows denied input. Only observe a panel the player opened themselves.
+        waiting = dict(result("PC 自动点击受限 · 请手动打开盟约面板，助手将自动识别"), panelOnly=True)
+        if not active() or not _locate(first, True):
+            return waiting
+        check = read()
+        if check.size() != first.size() or not _locate(check, True) or not active():
+            return waiting
+        return dict(save(check, "已截取手动打开的盟约面板"), manualClose=True)
 
     point = _locate(first, False)
     if not point or not active():
@@ -86,7 +105,11 @@ def capture_opening(first, read, click, output, active=lambda: True):
     if not confirmed or max(abs(a-b) for a,b in zip(point, confirmed)) > tolerance or not active():
         return result("等待准备画面稳定")
     point = confirmed
-    click(*point)
+    try:
+        click(*point)
+    except PcClickDenied:
+        return dict(result("PC 打开盟约被拒绝 (WinError 5) · 请手动打开盟约面板，助手将自动识别"),
+                    panelOnly=True)
     action = f"{first.width()}×{first.height()} · 入口 {point}"
     frames = 0
     last = None
@@ -101,10 +124,11 @@ def capture_opening(first, read, click, output, active=lambda: True):
         close = _locate(frame, True)
         if close:
             # Close the confirmed panel before file encoding or OCR.
-            click(*close)
-            if not frame.save(str(output), "PNG"):
-                raise RuntimeError("盟约截图保存失败")
-            return result(f"已截取盟约面板 · {action} · 第 {frames} 帧确认 · 关闭 {close}", True)
+            try:
+                click(*close)
+            except PcClickDenied:
+                return dict(save(frame, "已截取盟约面板 · PC 关闭被拒绝 (WinError 5)"), manualClose=True)
+            return save(frame, f"已截取盟约面板 · {action} · 第 {frames} 帧确认 · 关闭 {close}")
     if last is None or last.size() != first.size():
         reason = "未取得同尺寸画面"
     elif _locate(last, False):
