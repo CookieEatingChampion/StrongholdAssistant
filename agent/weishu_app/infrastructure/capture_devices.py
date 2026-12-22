@@ -234,7 +234,7 @@ class CaptureSession:
                 self._pc_retry_at = 0.
             return result(frame)
 
-    def capture_scene(self, device, output, shop_output):
+    def capture_scene(self, device, output, shop_output=None, *, opening=False, active=lambda: True):
         from ..application.scene_capture import capture_board
 
         # Pin the reader for the whole transaction. Never reconnect to another
@@ -244,7 +244,7 @@ class CaptureSession:
                 device, require_game=True, wait_for_foreground=True, log_reuse=True)
             reader = self._reader
 
-            def collapse(x, y):
+            def click(x, y):
                 if device == CaptureDevice.PC:
                     from maa.toolkit import Toolkit
                     if hwnd not in {w.hwnd for w in _pc_windows(Toolkit.find_desktop_windows())}:
@@ -264,7 +264,14 @@ class CaptureSession:
                 else:
                     reader.collapse_shop(x, y)
 
-            result = capture_board(first, lambda: reader(True, False), collapse, output, shop_output)
+            def read():
+                return reader(True, False)
+
+            if opening:
+                from ..application.opening_capture import capture_opening
+                result = capture_opening(first, read, click, output, active)
+            else:
+                result = capture_board(first, read, click, output, shop_output)
             return dict(result, actual=actual)
 
     def _release(self, reason: str) -> None:

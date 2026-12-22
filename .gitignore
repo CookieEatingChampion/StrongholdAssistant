@@ -14,3 +14,4 @@ __pycache__/
 assets/data/recommendations.sqlite-journal
 assets/data/recommendations.sqlite-wal
 assets/data/recommendations.sqlite-shm
+/maafw.log

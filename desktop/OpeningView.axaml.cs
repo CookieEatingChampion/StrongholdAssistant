@@ -53,22 +53,31 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         _simulator?.ApplyOpening(new HashSet<string>(), null, preserveDraft: true);
     }
 
-    internal async Task ProbeAsync(Func<bool> active)
+    internal bool OpeningBlocked { get; set; }
+
+    internal async Task<bool> ProbeAsync(Func<bool> active)
     {
-        if (_settings == null || Busy || !active()) return;
+        if (_settings?.CaptureService is not { } worker || Busy || !active()) return false;
+        bool captured = false;
+        var device = _settings.Selected.Id;
         await Run(async () =>
         {
             var path = SettingsView.TempScreenshot();
             try
             {
-                await _settings.CaptureAsync(path);
-                if (!active()) return;
+                var shot = await worker.CaptureOpeningAsync(device, path);
+                if (!active() || _settings.Selected.Id != device) return;
+                OpeningBlocked = shot.OpeningBlocked;
+                Status = shot.CaptureNote ?? "等待准备阶段";
+                if (shot.Width == 0) return;
+                captured = true;
                 var result = await _settings.RecognizeAsync(path);
-                if (!active() || !result.Ok || result.Main.Length + result.Sub.Length == 0) return;
+                if (!active() || _settings.Selected.Id != device) return;
                 await Recognize(path, true, result, active);
             }
             finally { if (_temporary != path && File.Exists(path)) File.Delete(path); }
         });
+        return captured;
     }
     public IReadOnlyList<OpeningChoice> MainChoices { get; private set; } = [];
     public IReadOnlyList<OpeningChoice> SubChoices { get; private set; } = [];
@@ -257,7 +266,7 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
             Check(MainChoices, result.Main);
         if (Current(SubChoices).SequenceEqual(subBefore))
             Check(SubChoices, result.Sub);
-        if (SelectedMap == mapBefore && Maps.FirstOrDefault(map => map.Id == result.Stage) is { } detected)
+        if (SelectedMap == mapBefore && !string.IsNullOrEmpty(result.Stage) && Maps.FirstOrDefault(map => map.Id == result.Stage) is { } detected)
             SelectedMap = detected;
         await Apply(active);
     }

@@ -15,7 +15,7 @@ internal sealed record CurrentRoster(long Time, int Round, CurrentPiece[] Units,
         var board = Units.Count(u => u.Row >= 0);
         var time = DateTimeOffset.FromUnixTimeMilliseconds(Time).ToLocalTime();
         return new($"当前阵容 · {Turn} · 场上 {board} 人 · 备战 {Units.Length - board} 人",
-            $"本机读取 · {time:HH:mm:ss} · 手动修改将暂停自动刷新",
+            $"本机读取 · {time:HH:mm:ss}",
             true, 0, 0, 1, false,
             Units.OrderBy(u => u.Row).ThenBy(u => u.Col).Select(u => new SceneSpot(
                 u.Row, u.Col, 0, 0, 0, 0, 0, 0, u.Name, u.Elite, [], "live", u.Direction, u.Equipment)).ToArray(), []);

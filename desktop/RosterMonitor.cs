@@ -200,12 +200,14 @@ internal sealed class RosterMonitor : IDisposable
 internal static class Npcap
 {
     private const string Lib = "StrongholdRosterNpcap";
+    private static string LibraryPath => Path.Combine(Environment.SystemDirectory, "Npcap", "wpcap.dll");
+    internal static bool Installed => File.Exists(LibraryPath);
     static Npcap()
     {
         NativeLibrary.SetDllImportResolver(typeof(Npcap).Assembly, (name, _, _) =>
         {
             if (name != Lib) return IntPtr.Zero;
-            var module = LoadLibraryExW(Path.Combine(Environment.SystemDirectory, "Npcap", "wpcap.dll"),
+            var module = LoadLibraryExW(LibraryPath,
                 IntPtr.Zero, 0x100 | 0x800);
             return module != IntPtr.Zero ? module : throw new DllNotFoundException();
         });

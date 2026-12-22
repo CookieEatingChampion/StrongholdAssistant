@@ -28,6 +28,15 @@ internal sealed class CaptureWorker : IDisposable
     public Task<CaptureSize> CaptureAsync(string device, string output) =>
         RequestAsync<CaptureSize>(id => new { action = "capture", id, device, pcMethod = PcMethod, output }, 45);
 
+    internal Task<CaptureSize> CaptureOpeningAsync(string device, string output) =>
+        RequestAsync<CaptureSize>(id => new { action = "openingCapture", id, device, pcMethod = PcMethod, output }, 45);
+
+    internal async Task CancelOpeningAsync()
+    {
+        if (_process is { HasExited: false } worker)
+            await SendAsync(worker, new { action = "cancelOpening" });
+    }
+
     public Task<CaptureSize> CaptureSceneAsync(string device, string output, string shopOutput) =>
         RequestAsync<CaptureSize>(id => new { action = "sceneCapture", id, device, pcMethod = PcMethod,
             output, shopOutput }, 45);

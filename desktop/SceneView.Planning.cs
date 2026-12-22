@@ -17,22 +17,26 @@ public sealed partial class SceneView
         var units = new List<PlacementData>();
         var origins = new Dictionary<(int,int), CurrentPiece>();
         var cells = map.Tiles.Select((t,i) => (t,i)).ToDictionary(p => (p.t.Row,p.t.Col));
-        foreach (var piece in live.Units.Where(u => u.Row >= 0))
+        foreach (var piece in live.Units)
         {
-            int index = piece.Row * map.Columns + piece.Col;
-            var tile = map.Tiles.ElementAtOrDefault(index);
+            bool bench = piece.Row < 0;
+            int index = bench ? piece.Col : piece.Row * map.Columns + piece.Col;
+            var tile = bench ? null : map.Tiles.ElementAtOrDefault(index);
             var op = catalog.Operators.FirstOrDefault(o => o.Name == piece.Name);
-            if (tile == null || !tile.Deployable || op == null || piece.Elite == null ||
+            if ((bench ? index is < 0 or >= 10 : tile is not { Deployable: true }) || op == null || piece.Elite == null ||
                 piece.Equipment.Any(name => !catalog.Equipment.Any(e => e.Name == name)))
                 throw new InvalidDataException("请核对地图、干员身份和装备后再计算");
-            origins.Add((tile.Row,tile.Col),piece);
-            units.Add(new(op.Id,tile.Row,tile.Col,false,index,piece.Elite.Value,piece.Direction,piece.Equipment,null));
+            int row = tile?.Row ?? -1;
+            int col = tile?.Col ?? piece.Col;
+            origins.Add((row,col),piece);
+            units.Add(new(op.Id,row,col,bench,index,piece.Elite.Value,piece.Direction,piece.Equipment,null));
         }
-        if (units.Count is < 1 or > 9) throw new InvalidDataException("请核对场上人数");
+        int fielded = units.Count(u => !u.Bench);
+        if (units.Count == 0 || fielded > 9) throw new InvalidDataException("请核对阵容人数");
         var result = await GameBridge.RunAsync<AlphaResponse>(new
         {
-            action = "alphaPlacement", mode = "stack", stage = map.Id, units, locked = true,
-            context = conditions with { Turn = live.Round }, personnel = units.Count == 9,
+            action = "alphaPlacement", mode = "stack", stage = map.Id, units, locked = false,
+            context = conditions with { Turn = live.Round }, personnel = fielded == 9,
             seconds = 1, compareModel = false, wave = "05"
         }, 28, token);
         if (!string.IsNullOrEmpty(result.Error)) throw new InvalidDataException(result.Error);
@@ -45,16 +49,22 @@ public sealed partial class SceneView
                 !target.Add((move.Row,move.Col))) throw new InvalidDataException("建议与地图不匹配");
             output.Add(new(dest.i / map.Columns,dest.i % map.Columns,piece.Name,piece.Elite,move.Direction,piece.Equipment));
         }
-        if (origins.Count != 0) throw new InvalidDataException("未能保留全部上场干员");
-        output.AddRange(live.Units.Where(u => u.Row < 0).Select(u =>
-            new ReviewedUnit(u.Row,u.Col,u.Name,u.Elite,u.Direction,u.Equipment)));
+        var remaining = origins.Values.ToArray();
+        var occupiedBench = remaining.Where(u => u.Row < 0).Select(u => u.Col).ToHashSet();
+        var freeBench = new Queue<int>(Enumerable.Range(0,10).Where(col => !occupiedBench.Contains(col)));
+        foreach (var piece in remaining)
+        {
+            if (piece.Row >= 0 && freeBench.Count == 0)
+                throw new InvalidDataException("备战区没有足够空位");
+            output.Add(new(-1,piece.Row < 0 ? piece.Col : freeBench.Dequeue(),piece.Name,piece.Elite,"",piece.Equipment));
+        }
         return (output.ToArray(),result.Score);
     }
 
     private async Task SuggestAsync(CurrentRoster live, Button compare, TextBlock info, Action<ReviewedUnit[]> ready)
     {
         CancelPlan();
-        if (_simulator?.Catalog is not { } catalog || !live.Units.Any(u => u.Row >= 0)) return;
+        if (_simulator?.Catalog is not { } catalog || live.Units.Length == 0) return;
         if (_simulator.SessionMap is not { } map)
         {
             info.Text = "请在开局分析中确认地图，随后自动计算叠层";
@@ -68,13 +78,13 @@ public sealed partial class SceneView
         using var source = planning = new CancellationTokenSource();
         try
         {
-            info.Text = "正在计算叠层 · 保持上场人员";
+            info.Text = "正在计算叠层 · 纳入场上和备战区";
             await Task.Delay(600, source.Token);
             var plan = await PlanAsync(catalog,map,live,_simulator.Conditions,source.Token);
             if (source.IsCancellationRequested || _simulator.SessionMap != map ||
                 Monitor.Snapshot().Roster is not { } latest || !live.Matches(latest)) return;
             ready(plan.Units);
-            info.Text = $"推荐叠层上限 {plan.Score} · 固定上场人员 · 波次 05 示例";
+            info.Text = $"推荐叠层上限 {plan.Score} · 含备战区 · 波次 05 示例";
             compare.IsVisible = true;
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { }

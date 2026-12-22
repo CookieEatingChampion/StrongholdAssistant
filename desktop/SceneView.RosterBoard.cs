@@ -8,7 +8,7 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class SceneView
 {
-    private Control RosterBoard(ReviewedUnit[] units, Action<int,int> select)
+    private Control RosterBoard(ReviewedUnit[] units)
     {
         var terrain = _simulator?.SessionMap;
         var board = new UniformGrid { Rows = 4, Columns = 9, Width = 648, Height = 288, Name = "RosterBoard" };
@@ -76,8 +76,6 @@ public sealed partial class SceneView
                 HorizontalAlignment.Right, VerticalAlignment.Top, "#244FA8");
             ToolTip.SetTip(tile, string.Join(" · ", new[] { Location(row,col), unit.Name,
                 unit.Elite switch { true => "精锐", false => "普通", _ => "待确认" } }.Concat(unit.Equipment ?? [])));
-            tile.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
-            tile.PointerPressed += (_,_) => select(row,col);
             return tile;
         }
     }

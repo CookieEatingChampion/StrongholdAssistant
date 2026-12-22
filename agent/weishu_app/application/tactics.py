@@ -40,6 +40,10 @@ def recommend_turn(game, scene, units, preferred=()):
     if candidates and (can_field or not open_shop):
         _, name, extra = max(candidates)
         lines.append(f"有部署空位时先上备战区的{name}，可补齐{'、'.join(extra)}。")
+    if scene.phase == "准备 · 商店待同步":
+        bonds = "、".join(sorted(known))
+        status = f"已激活盟约 · {bonds}" if bonds else "当前阵容未激活盟约。"
+        return "\n".join([status, *lines, "商店与金币未同步，暂无购买或刷新建议。"])
     if not open_shop:
         return "\n".join(lines + ["商店收起，暂停购买与刷新建议。"])
     if scene.gold is None:

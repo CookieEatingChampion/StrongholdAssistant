@@ -159,7 +159,7 @@ internal static class CurrentRosterTests
         until(() => plan.IsCompleted);
         var planned = plan.GetAwaiter().GetResult();
         if (planned.Score == null || planned.Units.Count(u => u.Name=="摆渡人") != 2 ||
-            !planned.Units.Any(u=>u.Row == -1 && u.Col==7 && u.Elite==true)) throw new Exception("Plan copies");
+            !planned.Units.Any(u=>u.Row >= 0 && u.Name == "慕斯" && u.Elite==true)) throw new Exception("Plan copies");
         sim.ApplyOpening(new HashSet<string>(),null);
         var window = new MainWindow(sim, false);
         window.Show();
@@ -203,15 +203,22 @@ internal static class CurrentRosterTests
         var grid = scene.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.UniformGrid>().Single(g => g.Name == "RosterBoard");
         if (grid.Children.Count != 36 || !grid.Children[6].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "↓") ||
             !grid.Children[14].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "→")) throw new Exception("Unknown cells");
-        var identity = scene.GetVisualDescendants().OfType<ComboBox>().First(c => Equals(c.SelectedItem, "未识别干员"));
-        identity.SelectedItem = "空弦";
-        Dispatcher.UIThread.RunJobs();
-        if (!scene.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "空弦")) throw new Exception("Edit");
+        if (scene.GetVisualDescendants().OfType<ComboBox>().Any() ||
+            !scene.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "叠层统计"))
+            throw new Exception("Live roster must show stack statistics instead of identity editors");
         Feed(4);
         scene.RefreshRoster();
-        if (!scene.GetVisualDescendants().Contains(identity) || !Equals(identity.SelectedItem,"空弦"))
-            throw new Exception("Automatic update discarded a correction");
-        Click("放弃修改并恢复同步");
+        Dispatcher.UIThread.RunJobs();
+        Click("战术顾问");
+        var advisor = scene.FindControl<SelectableTextBlock>("AdvisorAnswer")!;
+        until(() => advisor.Text?.Contains("商店与金币未同步") == true);
+        sim.SyncMap(map.Id);
+        scene.MapChanged();
+        until(() => scene.GetVisualDescendants().OfType<TextBlock>()
+            .Any(t => t.Text == "当前站位 · 本回合叠层上限"));
+        sim.ApplyOpening(new HashSet<string>(),null);
+        scene.MapChanged();
+        Dispatcher.UIThread.RunJobs();
         using var frame = window.CaptureRenderedFrame();
         frame!.Save("debug/current-roster.png");
         Feed(5);
@@ -233,9 +240,34 @@ internal static class CurrentRosterTests
         var previous = sim.Slots[1].Unit;
         Click("导入无限制站位");
         if (!ReferenceEquals(previous, sim.Slots[1].Unit)) throw new Exception("Overwrote board");
+        var tracker = new SessionTracker();
+        if (tracker.Observe(null, 0) != SessionAction.Follow ||
+            tracker.Observe(MatchPhase.Prep, 5) != SessionAction.Follow ||
+            tracker.Observe(null, 5) != SessionAction.Hold ||
+            tracker.Observe(null, 0) != SessionAction.Hold ||
+            tracker.Observe(MatchPhase.Battle, 5) != SessionAction.Follow ||
+            tracker.Observe(null, 0) != SessionAction.Hold ||
+            tracker.Observe(MatchPhase.Prep, 6) != SessionAction.Follow ||
+            tracker.Observe(MatchPhase.Result, 15) != SessionAction.Follow ||
+            tracker.Observe(null, 0) != SessionAction.Hold ||
+            tracker.Observe(MatchPhase.Prep, 1) != SessionAction.NewMatch ||
+            tracker.Observe(MatchPhase.Prep, 1) != SessionAction.Follow)
+            throw new Exception("Session incorrectly restarted opening capture");
+        Click("战术顾问");
+        until(() => advisor.Text?.Contains("商店与金币未同步") == true);
+        var advice = advisor.Text;
+        var battle = Packet([1,4,5,0,0,0,0,0,0,0,0], 302, seq);
+        scene.Monitor.Feed(battle);
+        scene.RefreshRoster();
+        if (!ReferenceEquals(view, scene.FindControl<ContentControl>("Results")!.Content))
+            throw new Exception("Battle discarded the displayed roster");
         scene.Monitor.Stop();
         scene.RefreshRoster();
-        if (scene.FindControl<ContentControl>("Results")!.Content != null) throw new Exception("Expired preview");
+        if (!ReferenceEquals(view, scene.FindControl<ContentControl>("Results")!.Content) || advisor.Text != advice)
+            throw new Exception("Connection loss discarded the displayed roster or advice");
+        if (scene.Monitor.Snapshot().Roster != null) throw new Exception("Expired roster available as live");
+        scene.ClearLiveView();
+        if (scene.FindControl<ContentControl>("Results")!.Content != null) throw new Exception("Explicit clear failed");
         window.Close();
         Console.WriteLine("PASS local roster decoder, layout, privacy, UI, gear, direction, bench, overwrite protection");
     }

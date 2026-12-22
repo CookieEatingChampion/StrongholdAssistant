@@ -191,8 +191,8 @@
     <TabItem Header="本局">
       <Grid RowDefinitions="Auto,*">
         <WrapPanel Margin="12,3,12,4" ItemSpacing="8" LineSpacing="4">
-          <Button Name="CompanionButton" Content="启动陪伴" Click="ToggleCompanion" IsEnabled="False"
-                  ToolTip.Tip="开启本机阵容监听和开局画面识别，停止后关闭本次启动的监听"/>
+          <Button Name="CompanionButton" Content="启动进程" Click="ToggleCompanion" IsEnabled="False"
+                  ToolTip.Tip="等待准备阶段，自动打开盟约面板、截图并关闭，然后同步棋盘"/>
           <TextBlock Name="PhaseLabel" Text="等待开局" VerticalAlignment="Center" FontWeight="SemiBold"/>
           <Button Name="PreviousPhase" Content="上一阶段" Click="StepPhase" IsEnabled="False"/>
           <Button Name="NextPhase" Content="下一阶段" Click="StepPhase"/>

@@ -26,7 +26,7 @@ public sealed partial class SceneView : UserControl, IDisposable
     private SettingsView? _settings;
     private SimulatorViewModel? _simulator;
     private Bitmap? _preview;
-    private Window? _advisor;
+    private CurrentRoster? advisedRoster;
     private string? _path;
     private SceneArchive? _archive;
     private bool _capturing;
@@ -35,20 +35,21 @@ public sealed partial class SceneView : UserControl, IDisposable
     internal RosterMonitor Monitor { get; } = new();
     private readonly Avalonia.Threading.DispatcherTimer rosterTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private CurrentRoster? displayedRoster;
+    private Action? refreshPlanning;
     internal bool PlanningPaused { get; private set; }
     internal void SetPlanningPaused(bool value)
     {
         if (PlanningPaused == value) return;
         PlanningPaused = value;
         CancelPlan();
-        MapChanged();
+        refreshPlanning?.Invoke();
     }
 
     internal bool Listening { get => ListenRoster.IsChecked == true; set => ListenRoster.IsChecked = value; }
     internal event Action? DraftImported;
     internal void MapChanged()
     {
-        if (displayedRoster != null && !ResumeRoster.IsVisible)
+        if (displayedRoster != null && !PlanningPaused && !ResumeRoster.IsVisible && Monitor.Snapshot().Roster != null)
         {
             CancelPlan();
             displayedRoster = null;
@@ -67,7 +68,7 @@ public sealed partial class SceneView : UserControl, IDisposable
     {
         if (ListenRoster.IsChecked == true)
         {
-            if (_path != null) PauseSync(false);
+            if (_path != null) PauseSync();
             Monitor.Start();
             rosterTimer.Start();
         }
@@ -75,16 +76,22 @@ public sealed partial class SceneView : UserControl, IDisposable
         {
             ResumeRoster.IsVisible = false;
             rosterTimer.Stop();
-            CancelPlan();
             Monitor.Stop();
-            if (displayedRoster != null)
-            {
-                displayedRoster = null;
-                Results.Content = null;
-                Feedback.Text = "本局阵容已清除";
-            }
+            ClearLiveView();
         }
         RosterStatus.Text = Monitor.Status;
+    }
+
+    internal void ClearLiveView()
+    {
+        CancelPlan();
+        advisedRoster = null;
+        AdvisorAnswer.Text = "等待实况阵容同步";
+        if (displayedRoster == null) return;
+        refreshPlanning = null;
+        displayedRoster = null;
+        Results.Content = null;
+        Feedback.Text = "本局阵容已清除";
     }
 
     internal void Attach(SimulatorViewModel simulator, SettingsView settings)
@@ -99,8 +106,8 @@ public sealed partial class SceneView : UserControl, IDisposable
         rosterTimer.Stop();
         CancelPlan();
         Monitor.Dispose();
-        _advisor?.Close();
         Results.Content = null;
+        stackStatsRequest?.Cancel();
         _preview?.Dispose();
         _preview = null;
     }
@@ -116,10 +123,10 @@ public sealed partial class SceneView : UserControl, IDisposable
         catch (Exception error) { Feedback.Text = error.Message; }
     }
 
-    private void PauseSync(bool editing)
+    private void PauseSync()
     {
         CancelPlan();
-        ResumeRoster.Content = editing ? "放弃修改并恢复同步" : "返回自动同步";
+        ResumeRoster.Content = "返回自动同步";
         ResumeRoster.IsVisible = true;
     }
 
@@ -141,6 +148,11 @@ public sealed partial class SceneView : UserControl, IDisposable
     internal void RefreshRoster()
     {
         var (current, status) = Monitor.Snapshot();
+        if (advisedRoster != null && current != null && !advisedRoster.Matches(current))
+        {
+            advisedRoster = null;
+            AdvisorAnswer.Text = "阵容或阶段已变化，请刷新建议。";
+        }
         if (ResumeRoster.IsVisible)
         {
             RosterStatus.Text = (displayedRoster == null ? "截图核对中" :
@@ -154,9 +166,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             if (displayedRoster != null)
             {
                 CancelPlan();
-                displayedRoster = null;
-                Results.Content = null;
-                Feedback.Text = "等待同步 · 可直接使用快捷截图";
+                Feedback.Text = "保留上一份棋盘 · 等待休整期同步";
             }
             return;
         }
@@ -171,61 +181,34 @@ public sealed partial class SceneView : UserControl, IDisposable
 
     private async void CaptureScene(object? sender, RoutedEventArgs e) => await Run(null);
 
-    private void OpenAdvisor(object? sender, RoutedEventArgs e)
+    private async void OpenAdvisor(object? sender, RoutedEventArgs e)
     {
-        if (_advisor != null) { _advisor.Activate(); return; }
-        if (_settings is not { } settings) return;
-        var ask = new Button { Content = "给个建议", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
-        var answer = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "点击后读取当前画面" };
-        var window = new Window { Title = "战术顾问 · 本地规则", Topmost = true, Width = 325,
-            Height = 245, MinWidth = 240, MinHeight = 150, ShowActivated = false,
-            Content = new StackPanel { Margin = new Thickness(12), Spacing = 10,
-                Children = { ask, new ScrollViewer { MaxHeight = 135, Content = answer } } } };
-        _advisor = window;
-        var expiry = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
-        expiry.Tick += (_, _) => { expiry.Stop(); answer.Text = "建议已过期，点击重新分析"; };
-        window.Closed += (_, _) => { expiry.Stop(); _advisor = null; };
-        ask.Click += async (_, _) =>
+        var (live, _) = Monitor.Snapshot();
+        if (PlanningPaused || Monitor.Progress.Phase is MatchPhase.Battle or MatchPhase.Result)
         {
-            if (_capturing) { answer.Text = "正在截取场面，请稍后再试"; return; }
-            _capturing = true;
-            var path = SettingsView.TempScreenshot();
-            var shop = SettingsView.TempScreenshot();
-            expiry.Stop();
-            ask.IsEnabled = false;
-            answer.Text = "正在读取局面…";
-            try
-            {
-                window.Hide();
-                await Task.Delay(120);
-                if (_advisor != window) return;
-                var capture = await settings.CaptureAsync(path, shop);
-                if (_advisor != window) return;
-                window.Show();
-                var stamp = DateTime.Now;
-                var result = await GameBridge.RunAsync<SceneReview>(new { action = "sceneReview", file = path,
-                    shopFile = capture.Paired ? shop : null }, 150);
-                var age = (int)(DateTime.Now - stamp).TotalSeconds;
-                if (_advisor != window) return;
-
-                answer.Text = $"{stamp:HH:mm:ss} 快照 · 已过 {age} 秒，操作后请重算\n{capture.CaptureNote}\n{result.Advice}";
-                expiry.Interval = TimeSpan.FromSeconds(15);
-                expiry.Start();
-            }
-            catch (Exception ex) { answer.Text = ex.Message; }
-            finally
-            {
-                if (_advisor == window && !window.IsVisible) window.Show();
-                ask.IsEnabled = true;
-                _capturing = false;
-                foreach (var temp in new[] { path, shop })
-                {
-                    try { File.Delete(temp); }
-                    catch (Exception ex) { answer.Text += $"\n临时截图清理失败 · {ex.Message}"; }
-                }
-            }
-        };
-        window.Show();
+            AdvisorAnswer.Text = "等待休整期再生成建议。";
+            return;
+        }
+        if (live == null || live.Units.Length == 0 || live.Units.Any(u => u.Elite == null))
+        {
+            AdvisorAnswer.Text = "场上和备战区的身份尚未完整同步。同步后可刷新建议。";
+            return;
+        }
+        advisedRoster = null;
+        AdvisorButton.IsEnabled = false;
+        AdvisorAnswer.Text = "正在根据实况阵容计算…";
+        try
+        {
+            var advice = await GameBridge.RunAsync<string>(new {
+                action = "liveAdvice", turn = live.Round > 0 ? (int?)live.Round : null, units = live.Units
+            }, 30);
+            AdvisorAnswer.Text = Monitor.Snapshot().Roster is { } latest && live.Matches(latest) && !PlanningPaused
+                    ? $"{live.Turn} · 场上 {live.Units.Count(u => u.Row >= 0)} 人 · 备战 {live.Units.Count(u => u.Row < 0)} 人\n{advice}"
+                    : "阵容或阶段已变化，请刷新建议。";
+            advisedRoster = live;
+        }
+        catch (Exception ex) { AdvisorAnswer.Text = ex.Message; }
+        finally { AdvisorButton.IsEnabled = true; }
     }
 
     private async void RetryScene(object? sender, RoutedEventArgs e)
@@ -254,7 +237,7 @@ public sealed partial class SceneView : UserControl, IDisposable
     {
         if (_settings == null || !Actions.IsEnabled || TopLevel.GetTopLevel(this) is not Window owner) return;
         if (_capturing) { Feedback.Text = "正在截取场面，请稍后再试"; return; }
-        if (ListenRoster.IsChecked == true) PauseSync(false);
+        if (ListenRoster.IsChecked == true) PauseSync();
         displayedRoster = null;
         Actions.IsEnabled = false;
         Retry.IsEnabled = false;
@@ -348,13 +331,13 @@ public sealed partial class SceneView : UserControl, IDisposable
         }
         var rows = new StackPanel { Spacing = 8 };
         var board = new ContentControl { HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
-        var fieldsByUnit = new List<ComboBox>();
+        var stackStats = new StackPanel { Spacing = 5 };
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = result.Note };
         var controls = new WrapPanel();
         var copy = new Button { Content = "复制纯文本" };
         var learn = new Button { Content = "保存勾选样本", IsVisible = result.Ready && live == null };
         var import = new Button { Content = _simulator.SessionMap is { } map ? $"导入{map.Name}草稿" : "导入无限制站位", IsVisible = result.Ready };
-        var add = new Button { Content = "补录干员", IsVisible = result.Ready };
+        var add = new Button { Content = "补录干员", IsVisible = result.Ready && live == null };
         var editors = new List<(Func<ReviewedUnit> Read, CheckBox Save, SceneSpot? Spot)>();
         var slots = Enumerable.Range(0,4).SelectMany(r => Enumerable.Range(1,7).Select(c => (row:r,col:c)))
             .Concat(Enumerable.Range(0,10).Select(c => (row:-1,col:c))).ToArray();
@@ -364,13 +347,12 @@ public sealed partial class SceneView : UserControl, IDisposable
         {
             var split = new Grid { ColumnDefinitions = new ColumnDefinitions("1.7*,*"), ColumnSpacing = 16 };
             split.Children.Add(board);
-            var check = new StackPanel { Spacing = 8, Children = {
-                new TextBlock { Text = "核对干员", FontWeight = FontWeight.Bold, FontSize = 17 },
-                new TextBlock { Text = "点击棋子定位到对应条目。问号表示身份待确认。", TextWrapping = TextWrapping.Wrap, Opacity = .8 },
-                new ScrollViewer { MaxHeight = 254, Content = rows }
+            var stats = new StackPanel { Spacing = 8, Children = {
+                new TextBlock { Text = "叠层统计", FontWeight = FontWeight.Bold, FontSize = 17 },
+                new ScrollViewer { MaxHeight = 280, Content = stackStats }
             } };
-            Grid.SetColumn(check,1);
-            split.Children.Add(check);
+            Grid.SetColumn(stats,1);
+            split.Children.Add(stats);
             panel.Children.Add(split);
         }
         else if (result.Ready)
@@ -412,16 +394,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             }
             editors.Add((Read,save,spot));
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(live == null ? "85,*" : "0,*"), ColumnSpacing = live == null ? 8 : 0 };
-            if (live != null)
-            {
-                fieldsByUnit.Add(identity);
-                location.Width = 178;
-                identity.Width = 160;
-                elite.Width = 132;
-                foreach (var field in new[] { location, identity, elite })
-                    field.SelectionChanged += (_,_) => { PauseSync(true); RefreshBoard(); };
-            }
-            else if (spot != null && preview != null)
+            if (spot != null && preview != null)
             {
                 var k = (double)preview.PixelSize.Width / result.Width;
                 var box = new PixelRect((int)((spot.X-48)*k), result.Top+(int)((spot.Y-spot.Size-24)*k),
@@ -449,21 +422,6 @@ public sealed partial class SceneView : UserControl, IDisposable
                     string.Join("   ",spot.Candidates.Select(c => $"{c.Name} {c.Score:F2}"))
             };
             var note = new TextBlock { Text = reason, TextWrapping = TextWrapping.Wrap, Opacity = .8 };
-            if (live != null)
-            {
-                void UpdateNote()
-                {
-                    var unit = Read();
-                    note.Text = string.Join(" · ", new[] {
-                        unit.Name == "待确认" ? "身份待确认" : unit.Name,
-                        unit.Row < 0 ? "备战区" : unit.Direction switch
-                        { "up" => "朝上", "right" => "朝右", "down" => "朝下", "left" => "朝左", _ => "朝向未知" },
-                        string.Join("、", unit.Equipment ?? [])
-                    }.Where(t => t.Length > 0));
-                }
-                identity.SelectionChanged += (_,_) => UpdateNote();
-                location.SelectionChanged += (_,_) => UpdateNote();
-            }
             var details = new StackPanel { Spacing = 4, Children = { fields, note } };
             Grid.SetColumn(details,1);
             grid.Children.Add(details);
@@ -475,7 +433,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             if (result.Ready && live == null)
                 rows.Children.Add(new TextBlock { Text = $"{(bench ? "备战区" : "场上")} · {group.Length} 格",
                     FontWeight = FontWeight.SemiBold });
-            foreach (var spot in group) AddRow(spot);
+            if (live == null) foreach (var spot in group) AddRow(spot);
         }
         void RefreshBoard()
         {
@@ -483,46 +441,47 @@ public sealed partial class SceneView : UserControl, IDisposable
             comparing = false;
             compare.Content = "推荐站位";
             if (ResumeRoster.IsVisible) { compare.IsVisible = false; info.Text = "手动核对中，已暂停推荐"; }
-            board.Content = RosterBoard(Current(), (r,c) =>
-            {
-                int index = editors.FindIndex(e =>
-                {
-                    var unit = e.Read();
-                    return unit.Name != "忽略" && unit.Row == r && unit.Col == c;
-                });
-                if (index < 0) return;
-                fieldsByUnit[index].BringIntoView();
-                fieldsByUnit[index].Focus();
-            });
+            board.Content = RosterBoard(Current());
+            _ = UpdateStackStatsAsync(stackStats, Current(), live.Round, "当前站位");
         }
         RefreshBoard();
+        refreshPlanning = null;
         if (live != null)
         {
             summary.Children.Add(info);
-            if (PlanningPaused) info.Text = "当前阶段暂停叠层计算";
-            else _ = SuggestAsync(live, compare, info, plan => suggestion = plan);
+            refreshPlanning = () =>
+            {
+                if (PlanningPaused)
+                {
+                    compare.IsEnabled = false;
+                    return;
+                }
+                compare.IsEnabled = true;
+                if (Monitor.Snapshot().Roster is { } latest && live.Matches(latest) && !ResumeRoster.IsVisible)
+                    _ = SuggestAsync(live, compare, info, plan => suggestion = plan);
+            };
+            refreshPlanning();
             compare.Click += (_,_) =>
             {
-                if (suggestion == null || Monitor.Snapshot().Roster is not { } latest || !live.Matches(latest)) return;
+                if (PlanningPaused || suggestion == null || Monitor.Snapshot().Roster is not { } latest || !live.Matches(latest)) return;
                 if (comparing) RefreshBoard();
                 else
                 {
                     comparing = true;
                     compare.Content = "返回实况";
-                    board.Content = RosterBoard(suggestion, (_,_) => compare.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)));
+                    board.Content = RosterBoard(suggestion);
+                    _ = UpdateStackStatsAsync(stackStats, suggestion, live.Round, "推荐站位");
                 }
-                rows.IsEnabled = add.IsEnabled = !comparing;
                 import.Content = comparing ? "导入推荐草稿" : _simulator.SessionMap is { } m ? $"导入{m.Name}草稿" : "导入无限制站位";
             };
         }
         add.Click += (_,_) =>
         {
-            int before = editors.Count;
             AddRow(null);
-            if (live != null && editors.Count > before) PauseSync(true);
-            RefreshBoard();
         };
-        ReviewedUnit[] Current() => editors.Select(e => e.Read()).Where(u => u.Name != "忽略").ToArray();
+        ReviewedUnit[] Current() => live == null
+            ? editors.Select(e => e.Read()).Where(u => u.Name != "忽略").ToArray()
+            : live.Units.Select(u => new ReviewedUnit(u.Row,u.Col,u.Name,u.Elite,u.Direction,u.Equipment)).ToArray();
         bool Unique(ReviewedUnit[] items)
         {
             if (items.DistinctBy(u => (u.Row,u.Col)).Count() == items.Length) return true;
@@ -566,6 +525,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             if (!Unique(items)) return;
             if (live != null)
             {
+                if (PlanningPaused) { message.Text = "休整期可以导入实况阵容"; return; }
                 try
                 {
                     if (!live.Matches(Monitor.Read()))

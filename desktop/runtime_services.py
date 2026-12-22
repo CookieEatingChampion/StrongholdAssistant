@@ -73,6 +73,11 @@ def handle_runtime(game, request: dict):
         case "sceneContext":
             from weishu_app.application.scene_advisor import advisor_text
             return advisor_text(game, request)
+        case "liveAdvice":
+            from weishu_app.application.scene_analysis import Scene
+            from weishu_app.application.tactics import recommend_turn
+            scene = Scene("准备 · 商店待同步", request.get("turn"))
+            return recommend_turn(game, scene, request["units"])
         case "scene" | "sceneReview" | "sceneConfirm":
             from weishu_app.application.scene_analysis import review_scene, remember_scene, scene_text
             image = QImage(request["file"])
@@ -91,6 +96,9 @@ def handle_runtime(game, request: dict):
             if image.isNull():
                 raise ValueError("无法读取图片")
             return recognize(game, image)
+        case "openingCapture":
+            return CAPTURE_SESSION.capture_scene(CaptureDevice(request["device"]),
+                                                 request["output"], opening=True, active=request["active"])
         case "sceneCapture":
             return CAPTURE_SESSION.capture_scene(CaptureDevice(request["device"]),
                                                  request["output"], request["shopOutput"])

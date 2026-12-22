@@ -31,8 +31,6 @@ public sealed partial class MainWindow : SukiWindow
         _capture.RoundChanged += round =>
         {
             if (ScenePage.Monitor.Progress.Round > 0 && companionTimer.IsEnabled) return;
-            if (companionTimer.IsEnabled && !testingPhase && phase is MatchPhase.Waiting or MatchPhase.Opening)
-                SetPhase(MatchPhase.Prep);
             _simulator.SetConditions(_simulator.Conditions with { Turn = round });
             _simulator.SetRound(round);
             AppendLog("回合识别", $"第 {round} 回合");
@@ -74,6 +72,7 @@ public sealed partial class MainWindow : SukiWindow
                         : $"读取设备设置失败：{SettingsPage.Status}");
                 }
                 _ = WarmStartupAsync(SettingsPage.Configured);
+                if (!_closed && OperatingSystem.IsWindows() && !Npcap.Installed) await OfferNpcapAsync();
             }
             FitBoardSurface();
         };
@@ -91,6 +90,33 @@ public sealed partial class MainWindow : SukiWindow
         };
         BindBoardInteraction();
         BindRuntimeLog();
+    }
+
+    private async Task OfferNpcapAsync()
+    {
+        var dialog = Dialog("缺少 Npcap", 420, 190);
+        var download = new Button { Content = "打开官方下载安装页" };
+        var later = new Button { Content = "稍后" };
+        var note = new TextBlock { Text = "实时阵容同步需要 Npcap。可稍后安装，截图识别仍可用。",
+            TextWrapping = TextWrapping.Wrap };
+        dialog.Content = new StackPanel { Margin = new Avalonia.Thickness(16), Spacing = 12,
+            Children = { note, new WrapPanel { ItemSpacing = 8, Children = { download, later } } } };
+        later.Click += (_, _) => dialog.Close();
+        download.Click += (_, _) =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://npcap.com/#download")
+                    { UseShellExecute = true });
+                dialog.Close();
+            }
+            catch (Exception ex)
+            {
+                note.Text = "无法打开浏览器，可访问 https://npcap.com/#download";
+                AppendLog("Npcap", ex.Message);
+            }
+        };
+        await dialog.ShowDialog(this);
     }
 
     private async Task WarmStartupAsync(bool connect)

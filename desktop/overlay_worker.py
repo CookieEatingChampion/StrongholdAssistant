@@ -40,6 +40,7 @@ def main(game) -> None:
             names.update({"equip:" + e.name: e.name for e in game.equips})
             self.sources = equipment_sources(game)
             self.overlay = ShopHighlight(owner, lambda: self.device, lambda: self.targets, names)
+            self.opening_id = None
             self.rounds = RoundTracker()
             self.round_busy = False
             self.latest_frame = None
@@ -97,6 +98,12 @@ def main(game) -> None:
         @Slot(str)
         def receive(self, line: str) -> None:
             request = json.loads(line)
+            if request.get("action") == "cancelOpening":
+                self.opening_id = None
+                return
+            if request.get("action") == "openingCapture":
+                self.opening_id = request["id"]
+                request["active"] = lambda: self.opening_id == request["id"]
             if request.get("action") == "resetRound":
                 self.rounds = RoundTracker()
                 self.latest_frame = None
@@ -109,7 +116,7 @@ def main(game) -> None:
             if request.get("action") == "warmup" and request.get("connect"):
                 self.device = CaptureDevice(request["device"])
                 self.round_timer.start()
-            if request.get("action") in ("capture", "sceneCapture", "recognize", "warmup"):
+            if request.get("action") in ("capture", "sceneCapture", "openingCapture", "recognize", "warmup"):
                 self.captures.start(lambda: self.capture(request))
                 return
 
