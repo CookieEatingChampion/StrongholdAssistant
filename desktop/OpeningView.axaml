@@ -15,8 +15,8 @@
       </StackPanel>
     </DataTemplate>
   </UserControl.Resources>
-  <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="12">
-    <WrapPanel>
+  <Grid RowDefinitions="Auto,*" RowSpacing="5">
+    <WrapPanel LineSpacing="4">
       <Button Content="快捷截图" Click="Capture" IsEnabled="{Binding !Busy}" Margin="0,0,6,0" />
       <Button Content="导入截图" Click="ChooseFile" IsEnabled="{Binding !Busy}" Margin="0,0,6,0" />
       <Button Content="重新识别" Click="RetryRecognition" IsEnabled="{Binding CanRecognize}" Margin="0,0,6,0" />

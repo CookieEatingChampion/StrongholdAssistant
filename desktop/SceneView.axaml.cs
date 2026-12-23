@@ -32,7 +32,6 @@ public sealed partial class SceneView : UserControl, IDisposable
     private int viewGeneration;
     private bool advisorRunning;
 
-    internal void BindRecommendations(OpeningView opening) => SessionRecommendations.DataContext = opening;
     private static string ArchiveRoot => Path.Combine(GameBridge.ConfigDirectory, "agnet-analysis");
 
     internal RosterMonitor Monitor { get; } = new();
@@ -380,7 +379,6 @@ public sealed partial class SceneView : UserControl, IDisposable
         }
         if (live != null)
         {
-            panel.Children.Add(board);
             liveStats = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "实况盟约待同步" };
             lastBonds = [];
             RefreshBonds(Monitor.Progress.Bonds);
@@ -565,7 +563,15 @@ public sealed partial class SceneView : UserControl, IDisposable
         var layout = new DockPanel();
         DockPanel.SetDock(footer,Dock.Bottom);
         layout.Children.Add(footer);
-        layout.Children.Add(new ScrollViewer { Content = panel });
+        if (live == null)
+            layout.Children.Add(new ScrollViewer { Content = panel });
+        else
+        {
+            DockPanel.SetDock(panel, Dock.Top);
+            layout.Children.Add(panel);
+            board.Margin = new Thickness(6,0,6,3);
+            layout.Children.Add(board);
+        }
         Results.Content = layout;
     }
 }

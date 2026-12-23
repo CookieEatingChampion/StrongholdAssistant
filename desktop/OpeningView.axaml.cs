@@ -242,7 +242,7 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
     private void ResizeScreenshotPreview(object? sender, SizeChangedEventArgs e)
     {
         if (sender is Border preview && e.WidthChanged && e.NewSize.Width > 0)
-            preview.Height = Math.Round(e.NewSize.Width * 9 / 16);
+            preview.Height = Math.Min(190, Math.Round(e.NewSize.Width * 9 / 16));
     }
 
     private void DragOver(object? sender, DragEventArgs e) =>

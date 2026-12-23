@@ -1,10 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:suki="https://github.com/kikipoulet/SukiUI"
-             xmlns:local="using:StrongholdAssistant.Desktop"
              x:Class="StrongholdAssistant.Desktop.SceneView">
-  <Grid ColumnDefinitions="1.85*,1*" Margin="12" ColumnSpacing="14">
-    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+  <Grid RowDefinitions="Auto,Auto,*" RowSpacing="4">
     <StackPanel Spacing="3">
       <WrapPanel ItemSpacing="6" LineSpacing="4" Name="Actions" IsEnabled="False">
         <WrapPanel Name="CaptureActions" ItemSpacing="6" LineSpacing="4">
@@ -17,10 +14,10 @@
         <ToggleButton Name="StackStatsButton" Content="叠层统计" IsVisible="False"/>
 
       </WrapPanel>
-      <ScrollViewer IsVisible="{Binding #AdvisorButton.IsChecked}" MaxHeight="145">
+      <ScrollViewer IsVisible="{Binding #AdvisorButton.IsChecked}" MaxHeight="96">
         <SelectableTextBlock Name="AdvisorAnswer" Text="等待实况阵容同步" TextWrapping="Wrap"/>
       </ScrollViewer>
-      <ScrollViewer IsVisible="{Binding #StackStatsButton.IsChecked}" MaxHeight="180">
+      <ScrollViewer IsVisible="{Binding #StackStatsButton.IsChecked}" MaxHeight="108">
         <ContentControl Name="StackDetails" />
       </ScrollViewer>
       <TextBlock Name="Feedback" VerticalAlignment="Center" TextWrapping="Wrap"/>
@@ -31,7 +28,8 @@
       <Button Name="ResumeRoster" Content="恢复自动同步" Click="ResumeSync" IsVisible="False" IsEnabled="{Binding #Actions.IsEnabled}"/>
       <TextBlock Name="RosterStatus" VerticalAlignment="Center" Text="建议开局前开启。中途加入时先显示站位，收到身份后自动补全。" TextWrapping="Wrap"/>
     </WrapPanel>
-    <suki:GlassCard Grid.Row="2" Padding="12">
+    <Border Grid.Row="2" Padding="6" CornerRadius="12"
+            Background="{DynamicResource AssistantTile}">
       <ContentControl Name="Results" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="460">
           <TextBlock Text="场面分析" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
@@ -40,23 +38,6 @@
           <TextBlock Text="手动导入的图片不会自动归档" Opacity="0.7" HorizontalAlignment="Center"/>
         </StackPanel>
       </ContentControl>
-    </suki:GlassCard>
-    </Grid>
-    <suki:GlassCard Name="SessionRecommendations" Grid.Column="1" Padding="8">
-      <Grid RowDefinitions="Auto,Auto,*" RowSpacing="5">
-        <TextBlock Text="本局推荐" FontWeight="SemiBold"/>
-        <TextBlock Grid.Row="1" Text="{ReflectionBinding RecommendationsStatus}"
-                   TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"/>
-        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
-          <ItemsControl ItemsSource="{ReflectionBinding Recommendations}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="local:RecommendationCard">
-                <local:RecommendationCardView Classes="compact"/>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
-      </Grid>
-    </suki:GlassCard>
+    </Border>
   </Grid>
 </UserControl>

@@ -115,7 +115,6 @@ public sealed partial class MainWindow
         ClearTarget.IsVisible = true;
         ToolTip.SetTip(ClearTarget, "取消本局目标 · " + card.Title);
         WorkspaceTabs.SelectedItem = SessionTab;
-        MatchTabs.SelectedIndex = 1;
         if (HighlightButton.IsChecked == true) _ = UpdateHighlightAsync();
     }
 
@@ -132,7 +131,6 @@ public sealed partial class MainWindow
         {
             if (!_closed) AppendLog("开局解析", message);
         });
-        ScenePage.BindRecommendations(OpeningPage);
         RecommendationPage.LibraryTemplates.Click += ManageTemplate;
         OpeningPage.PropertyChanged += (_, e) =>
         {
@@ -205,8 +203,6 @@ public sealed partial class MainWindow
 
     private void SetPhase(MatchPhase next)
     {
-        bool keepTab = !testingPhase && phase is (MatchPhase.Prep or MatchPhase.Battle or MatchPhase.Result)
-            && next is (MatchPhase.Prep or MatchPhase.Battle or MatchPhase.Result);
         phase = next;
         ScenePage.SetPlanningPaused(phase is MatchPhase.Battle or MatchPhase.Result);
         ShowPhase();
@@ -218,7 +214,6 @@ public sealed partial class MainWindow
             MatchPhase.Battle => "战斗中暂停站位计算",
             _ => "结算中 · 等待后续回合或新局"
         };
-        if (!keepTab) MatchTabs.SelectedIndex = next is MatchPhase.Waiting or MatchPhase.Opening ? 0 : 1;
     }
 
     private void ShowBanStatus(string message)

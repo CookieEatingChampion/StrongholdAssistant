@@ -408,14 +408,13 @@ public sealed partial class MainWindow
 
     private void LeaveBoardTab(object? sender, SelectionChangedEventArgs e)
     {
-        if ((e.Source != WorkspaceTabs && e.Source != MatchTabs) || MatchTabs == null ||
-            (WorkspaceTabs.SelectedItem == PlannerTab))
+        if (e.Source != WorkspaceTabs || WorkspaceTabs.SelectedItem == PlannerTab)
             return;
         if (_simulator.ChoosingFacing)
             CancelDirection();
         _simulator.ClearMapTemplatePreview();
         CancelJianleiDrag();
-        if (e.Source == WorkspaceTabs && WorkspaceTabs.SelectedItem == LibraryTab)
+        if (WorkspaceTabs.SelectedItem == LibraryTab && OpeningPage != null)
             _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
     }
 }

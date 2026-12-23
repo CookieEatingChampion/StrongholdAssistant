@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
@@ -291,9 +292,9 @@ internal static class CurrentRosterTests
         void Step(string name) => window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Step("NextPhase");
         Step("NextPhase");
-        if (window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 1) throw new Exception("Prep tab");
+        if (!window.FindControl<TextBlock>("PhaseLabel")!.Text!.Contains("休整期")) throw new Exception("Prep phase");
         Step("PreviousPhase");
-        if (window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 0) throw new Exception("Opening tab");
+        if (!window.FindControl<TextBlock>("PhaseLabel")!.Text!.Contains("禁用分析")) throw new Exception("Opening phase");
         var opening = window.FindControl<OpeningView>("OpeningPage")!;
         var library = window.FindControl<RecommendationTemplate>("RecommendationPage")!;
         library.AttachCatalog(sim.Catalog!, sim);
@@ -305,7 +306,17 @@ internal static class CurrentRosterTests
         Step("NextPhase");
         Dispatcher.UIThread.RunJobs();
         var scene = window.FindControl<SceneView>("ScenePage")!;
-        var cardView = scene.GetVisualDescendants().OfType<RecommendationCardView>().Single();
+        var recommendations = window.FindControl<ContentControl>("SessionRecommendations")!;
+        var dashboard = window.FindControl<Grid>("SessionDashboard")!;
+        var scenePosition = scene.TranslatePoint(default, dashboard);
+        var openingPosition = opening.TranslatePoint(default, dashboard);
+        var recommendationPosition = recommendations.TranslatePoint(default, dashboard);
+        if (!opening.IsEffectivelyVisible || !scene.IsEffectivelyVisible || !recommendations.IsEffectivelyVisible ||
+            scenePosition == null || openingPosition == null || recommendationPosition == null ||
+            scenePosition.Value.X <= openingPosition.Value.X || recommendationPosition.Value.X != scenePosition.Value.X ||
+            recommendationPosition.Value.Y < scenePosition.Value.Y + scene.Bounds.Height)
+            throw new Exception("Session dashboard must show opening, scene and recommendations together");
+        var cardView = recommendations.GetVisualDescendants().OfType<RecommendationCardView>().Single();
         if (!cardView.GetVisualDescendants().OfType<Image>().Any(i => i.Source != null))
             throw new Exception("Opening recommendation portraits missing");
         scene.Attach(sim, window.FindControl<SettingsView>("SettingsPage")!);
@@ -420,7 +431,7 @@ internal static class CurrentRosterTests
         clock.Start();
         Step("CompanionButton");
         if (clock.IsEnabled || scene.Listening || opening.Recommendations.Length != 0 ||
-            window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 0)
+            window.FindControl<TextBlock>("PhaseLabel")!.Text != "等待开局")
             throw new Exception("Stop did not reset the session and return to opening");
         window.Close();
         Console.WriteLine("PASS local roster decoder, layout, privacy, UI, gear, direction, bench, overwrite protection");

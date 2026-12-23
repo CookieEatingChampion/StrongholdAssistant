@@ -3,27 +3,13 @@
              xmlns:local="using:StrongholdAssistant.Desktop"
              x:Class="StrongholdAssistant.Desktop.RecommendationCardView"
              x:DataType="local:RecommendationCard">
-  <UserControl.Styles>
-    <Style Selector="Border.cardBody"><Setter Property="Padding" Value="10,7"/></Style>
-    <Style Selector="Border.cardSurface"><Setter Property="Margin" Value="0,0,6,7"/></Style>
-    <Style Selector="Border.unitFrame"><Setter Property="Height" Value="46"/></Style>
-    <Style Selector="Grid.unitPortrait"><Setter Property="Width" Value="48"/><Setter Property="Height" Value="50"/></Style>
-    <Style Selector="StackPanel.unitTile"><Setter Property="Width" Value="58"/></Style>
-    <Style Selector=":is(UserControl).compact Border.cardSurface"><Setter Property="Margin" Value="0,0,2,4"/></Style>
-    <Style Selector=":is(UserControl).compact Border.cardBody"><Setter Property="Padding" Value="6,4"/></Style>
-    <Style Selector=":is(UserControl).compact StackPanel.unitTile"><Setter Property="Width" Value="38"/></Style>
-    <Style Selector=":is(UserControl).compact Grid.unitPortrait"><Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/></Style>
-    <Style Selector=":is(UserControl).compact Border.unitFrame"><Setter Property="Height" Value="33"/></Style>
-    <Style Selector=":is(UserControl).compact Button.cardAction"><Setter Property="Padding" Value="5,1"/></Style>
-    <Style Selector="Button.cardAction"><Setter Property="Padding" Value="8,3"/></Style>
-  </UserControl.Styles>
   <UserControl.Resources>
     <ItemsPanelTemplate x:Key="Flow"><WrapPanel /></ItemsPanelTemplate>
     <DataTemplate x:Key="UnitTile" x:DataType="local:RecommendationUnitView">
-      <StackPanel Classes="unitTile" Margin="1,2" ToolTip.Tip="{Binding Details}">
-        <Grid Classes="unitPortrait">
-          <Border Classes="unitFrame" CornerRadius="6" BorderThickness="2" BorderBrush="{Binding TierBrush}"
-                  Background="{DynamicResource AssistantTile}" VerticalAlignment="Top" ClipToBounds="True">
+      <StackPanel Width="58" Margin="1,2" ToolTip.Tip="{Binding Details}">
+        <Grid Height="50" Width="48">
+          <Border CornerRadius="6" BorderThickness="2" BorderBrush="{Binding TierBrush}"
+                  Background="{DynamicResource AssistantTile}" Height="46" VerticalAlignment="Top" ClipToBounds="True">
             <Grid>
               <Image Source="{Binding Portrait}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality"/>
               <TextBlock IsVisible="{Binding !HasPortrait}" Text="{Binding PortraitFallback}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -92,8 +78,8 @@
       </Border>
     </DataTemplate>
   </UserControl.Resources>
-  <Border Classes="cardSurface" Background="{DynamicResource AssistantTile}" BorderBrush="{DynamicResource AssistantBorder}" BorderThickness="1" CornerRadius="9">
-    <Border Classes="cardBody" BorderBrush="{DynamicResource AssistantAccent}" BorderThickness="3,0,0,0" CornerRadius="8">
+  <Border Background="{DynamicResource AssistantTile}" BorderBrush="{DynamicResource AssistantBorder}" BorderThickness="1" CornerRadius="9" Margin="0,0,6,7">
+    <Border BorderBrush="{DynamicResource AssistantAccent}" BorderThickness="3,0,0,0" CornerRadius="8" Padding="10,7">
       <StackPanel>
         <Grid x:Name="Heading" ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="3">
           <StackPanel VerticalAlignment="Center" Spacing="3">
@@ -119,10 +105,10 @@
             <TextBlock Text="{Binding StageCount}" TextAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource AssistantAccent}" FontSize="{DynamicResource AssistantFont13}"/>
             <TextBlock Text="{Binding Popularity}" TextAlignment="Center" Classes="muted" FontSize="{DynamicResource AssistantFont10}"/>
           </StackPanel>
-          <StackPanel x:Name="CardActions" Grid.Column="3" VerticalAlignment="Center" Spacing="4">
-            <Button Classes="cardAction" Content="设为目标" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="SetTarget" FontSize="{DynamicResource AssistantFont12}"/>
-            <Button Classes="cardAction" Content="导入草稿" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ImportLineup" FontSize="{DynamicResource AssistantFont12}"/>
-            <Button Classes="cardAction" Content="{Binding StageButtonLabel}" Click="ToggleStages" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent" BorderThickness="0" FontSize="{DynamicResource AssistantFont11}"/>
+          <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="4">
+            <Button Content="设为目标" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,4" Click="SetTarget" FontSize="{DynamicResource AssistantFont12}"/>
+            <Button Content="导入草稿" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,4" Click="ImportLineup" FontSize="{DynamicResource AssistantFont12}"/>
+            <Button Content="{Binding StageButtonLabel}" Click="ToggleStages" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="Transparent" BorderThickness="0" Padding="8,3" FontSize="{DynamicResource AssistantFont11}"/>
           </StackPanel>
         </Grid>
         <TextBlock Text="{Binding OpenError}" IsVisible="{Binding HasError}" TextWrapping="Wrap"/>

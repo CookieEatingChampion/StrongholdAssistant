@@ -12,15 +12,6 @@ public sealed partial class RecommendationCardView : UserControl
         SizeChanged += (_, e) =>
         {
             if (e.NewSize.Width == e.PreviousSize.Width) return;
-            if (Classes.Contains("compact"))
-            {
-                if (Heading.RowDefinitions.Count == 2) Heading.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-                Grid.SetRow(CardActions, 2);
-                Grid.SetColumn(CardActions, 0);
-                Grid.SetColumnSpan(CardActions, 4);
-                CardActions.Orientation = Avalonia.Layout.Orientation.Horizontal;
-                return;
-            }
             bool narrow = e.NewSize.Width < 855;
             Metrics.IsVisible = e.NewSize.Width >= 972;
             Heading.ColumnDefinitions[0].Width = narrow ? GridLength.Star : new GridLength(226);

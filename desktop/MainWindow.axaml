@@ -475,7 +475,7 @@
       <Grid RowDefinitions="Auto,*">
         <WrapPanel Margin="12,3,12,4" ItemSpacing="8" LineSpacing="4">
           <Button Name="CompanionButton" Content="启动进程" Click="ToggleCompanion" IsEnabled="False"
-                  ToolTip.Tip="等待准备阶段，自动打开盟约面板、截图并关闭，然后同步棋盘"/>
+                  ToolTip.Tip="自动同步开局禁用和实况棋盘"/>
           <ToggleButton Content="商店高亮" IsChecked="{Binding #HighlightButton.IsChecked, Mode=TwoWay}"/>
           <TextBlock Name="PhaseLabel" Text="等待开局" VerticalAlignment="Center" FontWeight="SemiBold"/>
           <Button Name="PreviousPhase" Content="上一阶段" Click="StepPhase" IsEnabled="False"/>
@@ -484,10 +484,44 @@
           <Button Name="ClearTarget" Content="清除目标" Click="RemoveTarget" IsVisible="False" MaxWidth="205"/>
           <TextBlock Name="SessionHint" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="410" Text="可从开局或局中启动，手动切换阶段仅用于测试"/>
         </WrapPanel>
-        <TabControl Grid.Row="1" Name="MatchTabs" SelectionChanged="LeaveBoardTab">
-    <TabItem Header="开局分析"><local:OpeningView x:Name="OpeningPage" /></TabItem>
-    <TabItem Header="实况棋盘"><local:SceneView x:Name="ScenePage" /></TabItem>
-        </TabControl>
+        <Grid Grid.Row="1" x:Name="SessionDashboard" ColumnDefinitions="1*,1.85*"
+              Margin="12,4,12,12" ColumnSpacing="10">
+          <Grid RowDefinitions="Auto,*" RowSpacing="6">
+            <TextBlock Text="开局分析" FontWeight="SemiBold"/>
+            <local:OpeningView Grid.Row="1" x:Name="OpeningPage" />
+          </Grid>
+          <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="1.6*" MinHeight="225"/>
+              <RowDefinition Height="10"/>
+              <RowDefinition Height="1*" MinHeight="130"/>
+            </Grid.RowDefinitions>
+            <Grid RowDefinitions="Auto,*" RowSpacing="6">
+              <TextBlock Text="场面分析" FontWeight="SemiBold"/>
+              <local:SceneView Grid.Row="1" x:Name="ScenePage" />
+            </Grid>
+            <GridSplitter Grid.Row="1" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
+                          Height="6" VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                          Background="{DynamicResource AssistantBorder}" ToolTip.Tip="拖动调整场面分析和阵容推荐高度"/>
+            <suki:GlassCard Grid.Row="2" Name="SessionRecommendations" Padding="8"
+                            DataContext="{Binding #OpeningPage}">
+              <Grid RowDefinitions="Auto,Auto,*" RowSpacing="5">
+                <TextBlock Text="本局推荐 · 相似阵容聚类" FontWeight="SemiBold"/>
+                <TextBlock Grid.Row="1" Text="{ReflectionBinding RecommendationsStatus}"
+                           TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"/>
+                <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+                  <ItemsControl ItemsSource="{ReflectionBinding Recommendations}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="local:RecommendationCard">
+                        <local:RecommendationCardView />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+            </suki:GlassCard>
+          </Grid>
+        </Grid>
       </Grid>
     </TabItem>
     <TabItem Header="阵容库" Name="LibraryTab"><local:RecommendationTemplate x:Name="RecommendationPage" /></TabItem>
