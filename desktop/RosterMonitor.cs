@@ -12,7 +12,8 @@ internal sealed class RosterMonitor : IDisposable
     private readonly RosterState state = new();
     private readonly Direction upstream = new(), downstream = new();
     private (uint Host, ushort Remote, ushort Local)? connection;
-    private long lastSeen, roomSeen;
+    private long lastSeen, roomSeen, finishedAt;
+    private bool endPending;
     private readonly Direction room = new();
     private (uint Host, ushort Remote, ushort Local)? roomConnection;
     private CancellationTokenSource? lifetime;
@@ -50,6 +51,16 @@ internal sealed class RosterMonitor : IDisposable
     {
         get { lock (gate) return state.Progress; }
     }
+    internal bool TryTakeMatchEnd()
+    {
+        lock (gate)
+        {
+            bool ended = endPending || finishedAt != 0 && CurrentTime - finishedAt >= 3000;
+            if (ended) { endPending = false; finishedAt = 0; }
+            return ended;
+        }
+    }
+
     internal CurrentRoster Read()
     {
         lock (gate)
@@ -81,6 +92,8 @@ internal sealed class RosterMonitor : IDisposable
         connection = null;
         if (clearRoom)
         {
+            finishedAt = 0;
+            endPending = false;
             roomConnection = null;
             room.Clear();
             state.Candidates = [];
@@ -139,7 +152,9 @@ internal sealed class RosterMonitor : IDisposable
                         state.Candidates = [];
                     }
                     if (connection != null && CurrentTime - lastSeen > 12000) Reset("等待当前对局");
+                    bool wasTerminal = state.Terminal;
                     bool resumed = downstream.RecoverExpired(true, state);
+                    if (state.Terminal && !wasTerminal) endPending = true;
                     resumed |= upstream.RecoverExpired(false, state);
                     room.RecoverExpired(true, state, isRoom: true);
                     if (resumed) ShopChanged?.Invoke();
@@ -203,7 +218,12 @@ internal sealed class RosterMonitor : IDisposable
                 !tcp[(start+10)..].StartsWith("mode_"u8)) return;
             Reset("收到新对局同步");
         }
-        if ((tcp[13] & 5) != 0) { if (connection != null) Reset("对局连接已关闭"); return; }
+        bool closing = (tcp[13] & 5) != 0;
+        if (start == tcp.Length && closing)
+        {
+            CloseMatchConnection(tcp[13]);
+            return;
+        }
         if (start == tcp.Length)
         {
             // SYN-ACK identifies the server stream before any split frame header arrives.
@@ -211,6 +231,7 @@ internal sealed class RosterMonitor : IDisposable
             {
                 connection = key;
                 downstream.Begin(unchecked(U32(tcp[4..]) + 1));
+                finishedAt = 0;
                 lastSeen = CurrentTime;
             }
             return;
@@ -224,14 +245,34 @@ internal sealed class RosterMonitor : IDisposable
         }
         lastSeen = CurrentTime;
         var phase = state.Phase;
+        bool wasTerminal = state.Terminal;
         var before = state.Latest;
         (server ? downstream : upstream).Append(data, U32(tcp[4..]), server, state);
         var after = state.Latest;
+        if (state.Terminal && !wasTerminal)
+            endPending = true;
+        if (state.Connected && !state.Terminal)
+            finishedAt = 0;
+        if (closing)
+        {
+            CloseMatchConnection(tcp[13]);
+            return;
+        }
         if (phase != state.Phase || (before?.Shop == null) != (after?.Shop == null) ||
             (after?.Shop is { } shop && before?.Shop != null &&
              (before.Round != after.Round || !before.Shop.Offers.SequenceEqual(shop.Offers))))
             ShopChanged?.Invoke();
     }
+    private void CloseMatchConnection(byte flags)
+    {
+        if (connection == null) return;
+        if (state.Terminal || state.Phase == MatchPhase.Result)
+            endPending = true;
+        else if ((flags & 1) != 0 && state.Round > 0)
+            finishedAt = CurrentTime;
+        Reset("对局连接已关闭");
+    }
+
     private static long CurrentTime => Environment.TickCount64;
     private static ushort U16(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt16BigEndian(bytes);
     private static uint U32(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt32BigEndian(bytes);

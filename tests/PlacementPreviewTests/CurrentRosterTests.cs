@@ -142,6 +142,19 @@ internal static class CurrentRosterTests
             tracker.Observe(MatchPhase.Prep,1,key) != SessionAction.Follow ||
             tracker.Observe(MatchPhase.Prep,3,key + "2") != SessionAction.NewMatch)
             throw new Exception("Reconnect or same-map restart");
+        using var settlement = new RosterMonitor();
+        var prep = Packet(Sync(15), 306);
+        settlement.Feed(prep);
+        uint terminalSeq = 10 + (uint)prep.Length - 54;
+        var waveEnd = Packet([], 311, terminalSeq);
+        settlement.Feed(waveEnd);
+        if (settlement.TryTakeMatchEnd()) throw new Exception("Wave settlement ended the match");
+        terminalSeq += (uint)waveEnd.Length - 54;
+        settlement.Feed(Packet([0,7,0,0,0,0,0,0,0,0,0], 302, terminalSeq));
+        if (settlement.Progress.Phase != MatchPhase.Result || !settlement.TryTakeMatchEnd() ||
+            settlement.TryTakeMatchEnd() || settlement.Snapshot().Roster != null)
+            throw new Exception("Terminal settlement without TCP close");
+
         var state = new RosterState();
         var sync = Sync(4);
         var table = new List<byte> { 0,26 };
@@ -289,17 +302,19 @@ internal static class CurrentRosterTests
         typeof(OpeningView).GetProperty(nameof(OpeningView.Recommendations))!.SetValue(opening, cards);
         Dispatcher.UIThread.RunJobs();
         using (var shot = window.CaptureRenderedFrame()) shot!.Save("debug/opening-cards.png");
-        var cardView = opening.GetVisualDescendants().OfType<RecommendationCardView>().Single();
+        Step("NextPhase");
+        Dispatcher.UIThread.RunJobs();
+        var scene = window.FindControl<SceneView>("ScenePage")!;
+        var cardView = scene.GetVisualDescendants().OfType<RecommendationCardView>().Single();
         if (!cardView.GetVisualDescendants().OfType<Image>().Any(i => i.Source != null))
             throw new Exception("Opening recommendation portraits missing");
-        Step("NextPhase");
-        var scene = window.FindControl<SceneView>("ScenePage")!;
         scene.Attach(sim, window.FindControl<SettingsView>("SettingsPage")!);
         Dispatcher.UIThread.RunJobs();
         void Click(string name)
         {
             var b = scene.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Content, name));
-            b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (b is Avalonia.Controls.Primitives.ToggleButton toggle) toggle.IsChecked = toggle.IsChecked != true;
+            else b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
         }
         if (Environment.GetEnvironmentVariable("SA_TEST_LIVE_RECORDS") is { } records)
@@ -330,24 +345,29 @@ internal static class CurrentRosterTests
         if (grid.Children.Count != 36 || !grid.Children[6].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "↓") ||
             !grid.Children[14].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "→")) throw new Exception("Unknown cells");
         if (scene.GetVisualDescendants().OfType<ComboBox>().Any(c => c.Name != "LivePriority") ||
-            !scene.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "叠层统计"))
+            !scene.GetVisualDescendants().OfType<Button>().Any(t => Equals(t.Content,"叠层统计")))
             throw new Exception("Live roster must show stack statistics instead of identity editors");
         Feed(4);
         scene.RefreshRoster();
         Dispatcher.UIThread.RunJobs();
+        Click("叠层统计");
         var labels = scene.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
         if (!labels.Any(t => t?.Contains("42 层 · 3 人 · 已激活") == true)) throw new Exception("Bond display");
         if (!labels.Any(t => t?.StartsWith("未穿戴 1 件") == true) ||
             !labels.Any(t => t?.StartsWith("已穿戴 1 件") == true)) throw new Exception("Equipment panel");
+        Click("叠层统计");
         Click("战术顾问");
         var advisor = scene.FindControl<SelectableTextBlock>("AdvisorAnswer")!;
         until(() => advisor.Text?.Contains("金币 1 · 商店 3 级 · 免费刷新 待确认") == true);
         sim.SyncMap(map.Id);
         scene.MapChanged();
+        Click("叠层统计");
         until(() => scene.GetVisualDescendants().OfType<TextBlock>()
             .Any(t => t.Text == "当前站位 · 本回合叠层上限"));
+        Click("叠层统计");
         sim.ApplyOpening(new HashSet<string>(),null);
         scene.MapChanged();
+        Click("战术顾问");
         Dispatcher.UIThread.RunJobs();
         using var frame = window.CaptureRenderedFrame();
         frame!.Save("debug/current-roster.png");
@@ -359,9 +379,11 @@ internal static class CurrentRosterTests
         scene.RefreshRoster();
         if (!ReferenceEquals(view, scene.FindControl<ContentControl>("Results")!.Content))
             throw new Exception("Duplicate sync rebuilt editor");
+        Click("叠层统计");
         var priority = scene.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "LivePriority");
         if (priority.ItemCount != 4) throw new Exception("Missing preferences");
         priority.SelectedIndex = 2;
+        Click("叠层统计");
         if (scene.GetVisualDescendants().OfType<Button>().Any(b => b.Content is "复制纯文本" or "导入无限制站位"))
             throw new Exception("Obsolete live controls");
         var tracker = new SessionTracker();
@@ -392,6 +414,14 @@ internal static class CurrentRosterTests
         if (scene.Monitor.Snapshot().Roster != null) throw new Exception("Expired roster available as live");
         scene.ClearLiveView();
         if (scene.FindControl<ContentControl>("Results")!.Content != null) throw new Exception("Explicit clear failed");
+        var clock = (DispatcherTimer)typeof(MainWindow)
+            .GetField("companionTimer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(window)!;
+        clock.Start();
+        Step("CompanionButton");
+        if (clock.IsEnabled || scene.Listening || opening.Recommendations.Length != 0 ||
+            window.FindControl<TabControl>("MatchTabs")!.SelectedIndex != 0)
+            throw new Exception("Stop did not reset the session and return to opening");
         window.Close();
         Console.WriteLine("PASS local roster decoder, layout, privacy, UI, gear, direction, bench, overwrite protection");
     }

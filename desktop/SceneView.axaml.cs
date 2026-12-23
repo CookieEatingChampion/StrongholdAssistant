@@ -29,6 +29,10 @@ public sealed partial class SceneView : UserControl, IDisposable
     private string? _path;
     private SceneArchive? _archive;
     private bool _capturing;
+    private int viewGeneration;
+    private bool advisorRunning;
+
+    internal void BindRecommendations(OpeningView opening) => SessionRecommendations.DataContext = opening;
     private static string ArchiveRoot => Path.Combine(GameBridge.ConfigDirectory, "agnet-analysis");
 
     internal RosterMonitor Monitor { get; } = new();
@@ -84,11 +88,24 @@ public sealed partial class SceneView : UserControl, IDisposable
     internal void ClearLiveView()
     {
         CancelPlan();
+        stackStatsRequest?.Cancel();
+        viewGeneration++;
+        advisorRunning = false;
+        AdvisorButton.IsChecked = false;
+        StackStatsButton.IsChecked = false;
+        StackStatsButton.IsVisible = false;
+        StackDetails.Content = null;
         liveStats = null;
         lastBonds = [];
         advisedRoster = null;
         AdvisorAnswer.Text = "等待实况阵容同步";
-        if (displayedRoster == null) return;
+        ResumeRoster.IsVisible = false;
+        CaptureActions.IsVisible = Feedback.IsVisible = RosterControls.IsVisible = true;
+        _path = null;
+        _archive = null;
+        _preview?.Dispose();
+        _preview = null;
+        Retry.IsEnabled = false;
         refreshPlanning = null;
         displayedRoster = null;
         Results.Content = null;
@@ -185,6 +202,7 @@ public sealed partial class SceneView : UserControl, IDisposable
 
     private async void OpenAdvisor(object? sender, RoutedEventArgs e)
     {
+        if (AdvisorButton.IsChecked != true) return;
         var (live, _) = Monitor.Snapshot();
         if (PlanningPaused || Monitor.Progress.Phase is MatchPhase.Battle or MatchPhase.Result)
         {
@@ -196,8 +214,10 @@ public sealed partial class SceneView : UserControl, IDisposable
             AdvisorAnswer.Text = "场上和备战区的身份尚未完整同步。同步后可刷新建议。";
             return;
         }
+        if (advisorRunning) return;
         advisedRoster = null;
-        AdvisorButton.IsEnabled = false;
+        var generation = viewGeneration;
+        advisorRunning = true;
         AdvisorAnswer.Text = "正在根据实况阵容计算…";
         try
         {
@@ -205,13 +225,14 @@ public sealed partial class SceneView : UserControl, IDisposable
                 action = "liveAdvice", turn = live.Round > 0 ? (int?)live.Round : null,
                 units = live.Units, shop = live.Shop, bonds = Monitor.Progress.Bonds, preferred = _simulator?.HighlightTargets(_simulator.Target == null ? "preferred" : "both")
             }, 30);
+            if (generation != viewGeneration) return;
             AdvisorAnswer.Text = Monitor.Snapshot().Roster is { } latest && live.SameAdvice(latest) && !PlanningPaused
                     ? $"{live.Turn} · 场上 {live.Units.Count(u => u.Row >= 0)} 人 · 备战 {live.Units.Count(u => u.Row < 0)} 人\n{advice}"
                     : "阵容或商店已变化，请刷新建议。";
             advisedRoster = live;
         }
-        catch (Exception ex) { AdvisorAnswer.Text = ex.Message; }
-        finally { AdvisorButton.IsEnabled = true; }
+        catch (Exception ex) { if (generation == viewGeneration) AdvisorAnswer.Text = ex.Message; }
+        finally { if (generation == viewGeneration) advisorRunning = false; }
     }
 
     private async void RetryScene(object? sender, RoutedEventArgs e)
@@ -241,6 +262,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         if (_settings == null || !Actions.IsEnabled || TopLevel.GetTopLevel(this) is not Window) return;
         if (_capturing) { Feedback.Text = "正在截取场面，请稍后再试"; return; }
         if (ListenRoster.IsChecked == true) PauseSync();
+        int generation = viewGeneration;
         displayedRoster = null;
         Actions.IsEnabled = false;
         Retry.IsEnabled = false;
@@ -267,6 +289,7 @@ public sealed partial class SceneView : UserControl, IDisposable
                 }
                 finally { _capturing = false; }
                 path = archive.ImagePath;
+                if (generation != viewGeneration) return;
             }
             else archive?.BeginRetry();
             _path = path;
@@ -282,11 +305,13 @@ public sealed partial class SceneView : UserControl, IDisposable
                 result = result with { Note = captureNote + " · " + result.Note };
             archive?.Record("completed", result);
             archive = null;
+            if (generation != viewGeneration) return;
             ShowResult(path, _preview, result);
             Feedback.Text = _archive == null ? "识别完成 · 手动导入" : "识别完成 · 截图和结果已归档";
         }
         catch (Exception error)
         {
+            if (generation != viewGeneration) return;
             Feedback.Text = error.Message;
             try { archive?.Record("failed", error: error.Message); }
             catch (Exception io) { Feedback.Text += $" · 归档失败 {io.Message}"; }
@@ -346,15 +371,21 @@ public sealed partial class SceneView : UserControl, IDisposable
             .Concat(Enumerable.Range(0,10).Select(c => (row:-1,col:c))).ToArray();
         var names = catalog.Operators.OrderBy(op => op.Tier).ThenBy(op => op.Name).Select(op => op.Name).ToArray();
         var states = new[] { "待确认", "普通", "精锐" };
+        CaptureActions.IsVisible = Feedback.IsVisible = RosterControls.IsVisible = live == null;
+        StackStatsButton.IsVisible = live != null;
+        if (live == null)
+        {
+            StackStatsButton.IsChecked = false;
+            StackDetails.Content = null;
+        }
         if (live != null)
         {
-            var split = new Grid { ColumnDefinitions = new ColumnDefinitions("1.7*,*"), ColumnSpacing = 16 };
-            split.Children.Add(board);
+            panel.Children.Add(board);
             liveStats = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "实况盟约待同步" };
             lastBonds = [];
             RefreshBonds(Monitor.Progress.Bonds);
             var stats = new StackPanel { Spacing = 8, Children = {
-                new TextBlock { Text = "叠层统计", FontWeight = FontWeight.Bold, FontSize = 17 },
+                priority,
                 new ScrollViewer { MaxHeight = 152, Content = liveStats },
                 new ScrollViewer { MaxHeight = 90, Content = stackStats }
             } };
@@ -366,9 +397,7 @@ public sealed partial class SceneView : UserControl, IDisposable
                 Text = $"未穿戴 {loose.Length} 件  " + string.Join("、", loose) });
             stats.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
                 Text = $"已穿戴 {worn.Length} 件  " + string.Join("、", worn) });
-            Grid.SetColumn(stats,1);
-            split.Children.Add(stats);
-            panel.Children.Add(split);
+            StackDetails.Content = stats;
         }
         else if (result.Ready)
         {
@@ -381,7 +410,7 @@ public sealed partial class SceneView : UserControl, IDisposable
 
         ReviewedUnit[]? suggestion = null;
         bool comparing = false;
-        var compare = new Button { Content = "推荐站位", IsVisible = false };
+        var compare = new Button { Content = "叠层推荐", IsVisible = false };
         var info = new TextBlock { TextWrapping = TextWrapping.Wrap };
         void AddRow(SceneSpot? spot)
         {
@@ -454,7 +483,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         {
             if (live == null) return;
             comparing = false;
-            compare.Content = "推荐站位";
+            compare.Content = "叠层推荐";
             if (ResumeRoster.IsVisible) { compare.IsVisible = false; info.Text = "手动核对中，已暂停推荐"; }
             board.Content = RosterBoard(Current());
             _ = UpdateStackStatsAsync(stackStats, Current(), live.Round, "当前站位");
@@ -529,9 +558,10 @@ public sealed partial class SceneView : UserControl, IDisposable
             catch (Exception error) { message.Text = error.Message; }
             finally { learn.IsEnabled = true; }
         };
-        foreach (var control in new Control[] { compare, priority, add, learn }) controls.Children.Add(control);
+        foreach (var control in new Control[] { compare, add, learn }) controls.Children.Add(control);
         controls.ItemSpacing = 8;
-        var footer = new WrapPanel { Margin = new Thickness(6,3), ItemSpacing = 8, Children = { controls,message } };
+        var footer = new WrapPanel { Margin = new Thickness(6,3), ItemSpacing = 8, Children = { controls, message } };
+        message.IsVisible = live == null;
         var layout = new DockPanel();
         DockPanel.SetDock(footer,Dock.Bottom);
         layout.Children.Add(footer);

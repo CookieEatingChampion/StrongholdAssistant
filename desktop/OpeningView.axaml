@@ -22,7 +22,7 @@
       <Button Content="重新识别" Click="RetryRecognition" IsEnabled="{Binding CanRecognize}" Margin="0,0,6,0" />
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" VerticalAlignment="Center" />
     </WrapPanel>
-    <Grid Grid.Row="1" ColumnDefinitions="3*,5*" ColumnSpacing="8">
+    <Grid Grid.Row="1" >
       <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="8">
       <suki:GlassCard IsOpaque="True" Padding="10" VerticalAlignment="Top">
@@ -108,21 +108,6 @@
       </suki:GlassCard>
         </StackPanel>
       </ScrollViewer>
-      <suki:GlassCard Grid.Column="1" IsOpaque="True" Padding="10">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="6">
-            <TextBlock Text="本局推荐 · 相似阵容聚类" FontSize="{DynamicResource AssistantFont16}" FontWeight="SemiBold" Margin="0,2,0,0" />
-            <TextBlock Text="{Binding RecommendationsStatus}" TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}" />
-            <ItemsControl ItemsSource="{Binding Recommendations}" IsVisible="{Binding HasRecommendations}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="local:RecommendationCard">
-                  <local:RecommendationCardView />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-        </ScrollViewer>
-      </suki:GlassCard>
     </Grid>
   </Grid>
 </UserControl>

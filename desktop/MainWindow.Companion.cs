@@ -45,7 +45,7 @@ public sealed partial class MainWindow
     private static readonly string[] PhaseNames = ["等待开局", "禁用分析", "休整期", "战斗中", "结算"];
     private readonly DispatcherTimer companionTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private MatchPhase phase;
-    private bool testingPhase, startedMonitor, probing;
+    private bool testingPhase, probing;
     private long nextProbe;
     private int generation, lastTurn;
     private string? syncedMap;
@@ -74,6 +74,19 @@ public sealed partial class MainWindow
         RemoveTarget(null, new RoutedEventArgs());
         _simulator.SetRound(0);
         SetPhase(MatchPhase.Waiting);
+    }
+
+    private void ResetSession()
+    {
+        session = new();
+        ResetMatch();
+        _ = ResetCaptureRoundAsync();
+    }
+
+    private async Task ResetCaptureRoundAsync()
+    {
+        try { await _capture.ResetRoundAsync(); }
+        catch (Exception ex) { AppendLog("回合识别", ex.Message); }
     }
 
     private void VisualRound(int turn)
@@ -119,6 +132,7 @@ public sealed partial class MainWindow
         {
             if (!_closed) AppendLog("开局解析", message);
         });
+        ScenePage.BindRecommendations(OpeningPage);
         RecommendationPage.LibraryTemplates.Click += ManageTemplate;
         OpeningPage.PropertyChanged += (_, e) =>
         {
@@ -149,31 +163,20 @@ public sealed partial class MainWindow
 
     private void ToggleCompanion(object? sender, RoutedEventArgs e)
     {
-        CancelProbe();
-        openingDone = false;
         testingPhase = false;
         if (companionTimer.IsEnabled)
         {
             companionTimer.Stop();
-            session = new();
-            holding = false;
-            lastTurn = 0;
-            syncedMap = null;
-            if (startedMonitor) ScenePage.Listening = false;
+            ScenePage.Listening = false;
+            ResetSession();
             CompanionButton.Content = "启动进程";
             SessionHint.Text = "进程已停止";
-            phase = MatchPhase.Waiting;
-            ScenePage.SetPlanningPaused(false);
-            ShowPhase();
             return;
         }
-        ResetMatch();
-        startedMonitor = !ScenePage.Listening;
+        ResetSession();
         ScenePage.Listening = true;
         CompanionButton.Content = "停止进程";
-        nextProbe = 0;
         companionTimer.Start();
-        SetPhase(MatchPhase.Waiting);
         PollSession();
     }
 
@@ -230,6 +233,12 @@ public sealed partial class MainWindow
     private async void PollSession()
     {
         if (_closed || testingPhase || !companionTimer.IsEnabled) return;
+        if (ScenePage.Monitor.TryTakeMatchEnd())
+        {
+            ResetSession();
+            AppendLog("本局", "对局已结束 · 清除本局数据，等待下一局");
+            return;
+        }
         var progress = ScenePage.Monitor.Progress;
         var action = session.Observe(progress.Phase, progress.Round, progress.Key);
         if (action == SessionAction.NewMatch)
@@ -259,8 +268,7 @@ public sealed partial class MainWindow
         }
         if (phase == MatchPhase.Result && progress.Key == null && progress.Phase == null && !ScenePage.Monitor.Connected)
         {
-            session = new();
-            ResetMatch();
+            ResetSession();
             AppendLog("本局", "结算后对局连接已关闭，等待下一局");
             return;
         }

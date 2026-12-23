@@ -20,6 +20,7 @@ internal sealed partial class RosterState
     private int seat, round, viewing;
     private bool outsidePrep;
     internal MatchPhase? Phase { get; private set; }
+    internal bool Terminal { get; private set; }
     internal string? MapId { get; private set; }
     internal int Round => round;
     internal bool Connected => activity != 0 && Now - activity <= 12000;
@@ -53,6 +54,7 @@ internal sealed partial class RosterState
         bans = null;
         bonds = [];
         Phase = null;
+        Terminal = false;
         session++;
         seat = round = viewing = 0;
         outsidePrep = receivedOpening = loggedFirstRound = false;
@@ -72,6 +74,7 @@ internal sealed partial class RosterState
 
     internal void Accept(bool server, int kind, ReadOnlySpan<byte> body)
     {
+        if (Terminal && !(server && kind == 300)) return;
         if (activity != 0 && Now - activity > 12000) Reset("连接恢复，等待阵容同步");
         activity = Now;
         if (kind is 1 or 2)
@@ -101,7 +104,7 @@ internal sealed partial class RosterState
         if (kind == 311)
         {
             outsidePrep = true;
-            Phase = round >= 15 ? MatchPhase.Result : MatchPhase.Battle;
+            Phase = MatchPhase.Battle;
             Clear("回合结算，等待下一回合");
             return;
         }
@@ -114,6 +117,14 @@ internal sealed partial class RosterState
             ReportOpening($"收到开局帧 300 · {body.Length} 字节");
             var tail = SyncTail(body);
             if (tail.Length >= 11) Accept(true, 302, tail);
+            return;
+        }
+        if (kind == 302 && body.Length >= 11 && body[0] == 0 && body[1] is 7 or 8 && body[2] <= 30)
+        {
+            Terminal = true;
+            outsidePrep = true;
+            Phase = MatchPhase.Result;
+            Clear("已收到本局最终结算");
             return;
         }
         if (kind == 302 && body.Length >= 11 && body[0] <= 4 && body[2] is >= 1 and <= 30)
