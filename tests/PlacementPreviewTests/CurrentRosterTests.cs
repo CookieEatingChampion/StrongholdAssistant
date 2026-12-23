@@ -109,7 +109,20 @@ internal static class CurrentRosterTests
         if (listener.Progress.Candidates.Length != 2 || listener.Progress.Bans != null)
             throw new Exception("Prematch choices must not apply");
         byte[] header = [0,6,.."mode_1"u8,0,17,.."act3autochess_m01"u8,0,0,0,0,0,0,0,9,0,0,1,0,7,.."yanShip"u8,..group];
-        listener.Feed(Packet(header,300));
+        var handshake = Packet([], 0)[..54];
+        BinaryPrimitives.WriteUInt16BigEndian(handshake.AsSpan(16), 40);
+        handshake[47] = 0x12;
+        listener.Feed(handshake);
+        var matchFrame = Packet(header, 300, 11);
+        const int split = 59;
+        var firstPart = matchFrame[..split];
+        BinaryPrimitives.WriteUInt16BigEndian(firstPart.AsSpan(16), (ushort)(firstPart.Length - 14));
+        listener.Feed(firstPart);
+        if (listener.Progress.Bans != null) throw new Exception("Incomplete match frame applied");
+        var secondPart = matchFrame[..54].Concat(matchFrame[split..]).ToArray();
+        BinaryPrimitives.WriteUInt16BigEndian(secondPart.AsSpan(16), (ushort)(secondPart.Length - 14));
+        BinaryPrimitives.WriteUInt32BigEndian(secondPart.AsSpan(38), 11 + split - 54);
+        listener.Feed(secondPart);
         if (listener.Progress.Candidates.Length != 0 || listener.Progress.Bans?.Exclusions?["炎"] is not ["折光"])
             throw new Exception("Final bans with duplicate variants");
         var tracker = new SessionTracker();

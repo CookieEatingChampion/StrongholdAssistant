@@ -82,6 +82,11 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         _simulator?.ApplyOpening(new HashSet<string>(), null, preserveDraft: true);
     }
 
+    internal void ShowNetworkStatus(string message)
+    {
+        if (!Busy && _image == null && confirmed == null && Status != message) Status = message;
+    }
+
     internal bool OpeningBlocked { get; private set; }
     private bool panelOnly;
     internal bool ManualClose { get; private set; }

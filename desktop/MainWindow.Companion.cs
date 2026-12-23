@@ -52,12 +52,14 @@ public sealed partial class MainWindow
     private SessionTracker session = new();
     private bool openingDone, holding;
     private string? appliedKey;
+    private bool appliedExact;
     private LiveBans[] candidates = [];
 
     private void ResetMatch()
     {
         CancelProbe();
         appliedKey = syncedMap = null;
+        appliedExact = false;
         openingDone = holding = false;
         candidates = [];
         nextProbe = lastTurn = 0;
@@ -201,7 +203,7 @@ public sealed partial class MainWindow
         ShowPhase();
         SessionHint.Text = testingPhase ? "自动切换已暂停 · 不改变游戏进度" : next switch
         {
-            MatchPhase.Waiting => "等待对局同步 · 缺少禁用时自动截取盟约面板",
+            MatchPhase.Waiting => "等待房间与开局禁用同步",
             MatchPhase.Opening => "核对地图和禁用后，可在阵容库选择目标",
             MatchPhase.Prep => "实况自动更新 · 可切换站位偏好",
             MatchPhase.Battle => "战斗中暂停站位计算",
@@ -247,14 +249,17 @@ public sealed partial class MainWindow
             AppendLog("本局", "结算后对局连接已关闭，等待下一局");
             return;
         }
-        if (action == SessionAction.Hold && (progress.Bans == null || appliedKey == progress.Key))
+        bool pendingBans = progress.Bans is { } incoming && progress.Key != null &&
+            (appliedKey != progress.Key || !appliedExact && incoming.Exclusions != null);
+        if (action == SessionAction.Hold && !pendingBans)
         {
             if (!holding)
             {
                 holding = true;
                 if (probing) CancelProbe();
                 ScenePage.SetPlanningPaused(true);
-                SessionHint.Text = "等待对局同步 · 保留当前界面";
+                SessionHint.Text = openingDone ? "等待对局同步 · 保留当前界面" :
+                    "等待禁用同步 · 可在开局分析手动补录";
                 AppendLog("本局", "阶段暂不可用，保留本局数据，暂停开局截图");
             }
             return;
@@ -277,21 +282,27 @@ public sealed partial class MainWindow
             _simulator.SetRound(lastTurn);
             _simulator.SetConditions(_simulator.Conditions with { Turn = lastTurn });
         }
-        if (progress.Bans is { } bans && progress.Key is { } key && appliedKey != key &&
+        if (pendingBans && progress.Bans is { } bans && progress.Key is { } key &&
             OpeningPage.MainChoices.Count > 0 &&
             bans.Names.All(name => OpeningPage.MainChoices.Concat(OpeningPage.SubChoices).Any(c => c.Name == name)))
         {
             if (probing) { CancelProbe(); return; }
             if (OpeningPage.Busy || Environment.TickCount64 < nextProbe) return;
             appliedKey = key;
+            appliedExact = bans.Exclusions != null;
             var epoch = generation;
             bool Current() => epoch == generation && companionTimer.IsEnabled && ScenePage.Monitor.Progress.Key == key;
             try
             {
+                if (!openingDone || progress.Phase is { } detected && phase != detected)
+                    SetPhase(progress.Phase ?? MatchPhase.Opening);
                 openingDone = true;
-                SetPhase(progress.Phase ?? MatchPhase.Opening);
                 await OpeningPage.ApplyLive(bans, Current);
-                if (Current()) AppendLog("禁用同步", OpeningPage.Status);
+                if (Current())
+                {
+                    AppendLog("禁用同步", OpeningPage.Status);
+                    if (phase == MatchPhase.Opening) SessionHint.Text = OpeningPage.Status;
+                }
                 else if (epoch == generation) appliedKey = null;
             }
             catch (Exception ex)
@@ -318,6 +329,16 @@ public sealed partial class MainWindow
             return;
         }
         if (phase is MatchPhase.Battle or MatchPhase.Result) SetPhase(MatchPhase.Waiting);
+        if (SettingsPage.Selected.Id == "pc")
+        {
+            var detail = ScenePage.Monitor.Failure;
+            var hint = detail ?? (progress.Round > 0
+                ? "本局禁用尚未同步 · 可在开局分析手动补录"
+                : "等待房间与开局禁用同步");
+            SessionHint.Text = hint;
+            OpeningPage.ShowNetworkStatus(hint);
+            return;
+        }
         if (OpeningPage.OpeningBlocked)
         {
             SessionHint.Text = "自动操作已暂停 · 可导入截图或重新启动进程";

@@ -33,6 +33,7 @@ internal sealed class RosterMonitor : IDisposable
         }
     }
 
+    internal string? Failure { get { lock (gate) return error; } }
     internal bool Connected { get { lock (gate) return state.Connected; } }
     internal string Status { get { lock (gate) return error ?? state.Status; } }
     internal (CurrentRoster? Roster, string Status) Snapshot()
@@ -96,7 +97,6 @@ internal sealed class RosterMonitor : IDisposable
                 if (adapter.OperationalStatus != OperationalStatus.Up ||
                     adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
                 var ip = adapter.GetIPProperties();
-                if (!ip.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork)) continue;
                 var hosts = ip.UnicastAddresses.Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
                     .Select(a => "host " + a.Address).ToArray();
                 if (hosts.Length == 0) continue;
@@ -151,7 +151,7 @@ internal sealed class RosterMonitor : IDisposable
         finally { foreach (var handle in handles) Npcap.Close(handle); }
     }
 
-    // Ethernet + IPv4 on the local gateway interface, no promiscuous mode.
+    // Ethernet + IPv4 from interfaces with a local IPv4 address, no promiscuous mode.
     internal void Feed(ReadOnlySpan<byte> frame)
     {
         if (frame.Length < 54 || U16(frame[12..]) != 0x0800) return;
@@ -193,7 +193,16 @@ internal sealed class RosterMonitor : IDisposable
             Reset("收到新对局同步");
         }
         if ((tcp[13] & 5) != 0) { if (connection != null) Reset("对局连接已关闭"); return; }
-        if (start == tcp.Length) return;
+        if (start == tcp.Length)
+        {
+            // SYN-ACK identifies the server stream before any split frame header arrives.
+            if (server && connection == null && (tcp[13] & 0x12) == 0x12)
+            {
+                connection = key;
+                lastSeen = CurrentTime;
+            }
+            return;
+        }
         var data = tcp[start..];
         if (connection == null)
         {
