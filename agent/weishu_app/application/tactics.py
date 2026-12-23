@@ -2,7 +2,7 @@
 from ..domain.models import BENCH_SIZE, Placement
 
 
-def recommend_turn(game, scene, units, preferred=()):
+def recommend_turn(game, scene, units, preferred=(), *, live_bonds=()):
     if not scene.phase.startswith("准备"):
         return "当前不是已确认的准备阶段，暂停建议。"
     ops = {op.name: op for op in game.operators.values()}
@@ -20,14 +20,20 @@ def recommend_turn(game, scene, units, preferred=()):
         counts = game.bond_counts(placed, reserve)
         return {b.name for b in game.bonds if counts.get(b.name, 0) >= b.need}
 
-    known = active(board, bench) | {b.name for b in scene.bonds if b.active}
+    baseline = active(board, bench)
+    known = baseline | {b.name for b in scene.bonds if b.active}
+    for bond in live_bonds:
+        if bond["active"]:
+            known.add(bond["name"])
+        else:
+            known.discard(bond["name"])
     incomplete = any(u.get("kind") == "unknown" or u["name"] not in ops
                      for u in units if u.get("kind") != "nonOperator")
 
     def gain(p, reserve):
         if incomplete:
             return []
-        return sorted(active({**board, (-2, 0): p}, reserve) - known - {"独行"})
+        return sorted(active({**board, (-2, 0): p}, reserve) - known - baseline - {"独行"})
 
     lines = []
     live_shop = scene.phase == "准备 · 商店同步"

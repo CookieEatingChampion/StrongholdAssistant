@@ -98,6 +98,57 @@ internal static class CurrentRosterTests
         catch (InvalidDataException) { }
     }
 
+    private static void TestSessionData()
+    {
+        byte[] group = [0,1,0,7,.."yanShip"u8,0,2,0,0,0,1];
+        byte[] room = [..new byte[8],5,0,0,0,6,.."mode_1"u8,0,2,0,..group,1,..group];
+        using var listener = new RosterMonitor();
+        var frame = Packet(room,802);
+        BinaryPrimitives.WriteUInt16BigEndian(frame.AsSpan(34),6001);
+        listener.Feed(frame);
+        if (listener.Progress.Candidates.Length != 2 || listener.Progress.Bans != null)
+            throw new Exception("Prematch choices must not apply");
+        byte[] header = [0,6,.."mode_1"u8,0,17,.."act3autochess_m01"u8,0,0,0,0,0,0,0,9,0,0,1,0,7,.."yanShip"u8,..group];
+        listener.Feed(Packet(header,300));
+        if (listener.Progress.Candidates.Length != 0 || listener.Progress.Bans?.Exclusions?["炎"] is not ["折光"])
+            throw new Exception("Final bans with duplicate variants");
+        var tracker = new SessionTracker();
+        string? key = listener.Progress.Key;
+        if (tracker.Observe(null,0,key) != SessionAction.NewMatch ||
+            tracker.Observe(MatchPhase.Prep,1,key) != SessionAction.Follow ||
+            tracker.Observe(null,0) != SessionAction.Hold ||
+            tracker.Observe(MatchPhase.Prep,1,key) != SessionAction.Follow ||
+            tracker.Observe(MatchPhase.Prep,3,key + "2") != SessionAction.NewMatch)
+            throw new Exception("Reconnect or same-map restart");
+        var state = new RosterState();
+        var sync = Sync(4);
+        var table = new List<byte> { 0,26 };
+        for (byte id = 1; id <= 26; id++) table.AddRange([1,1,7,0,0,id,4]);
+        state.Accept(true,306,[..sync,..table]);
+        if (state.Progress.Bonds.Length != 26 || state.Progress.Bonds[0] != new LiveBond("炎",263,4,true) ||
+            state.Read().Loose?.Length != 1 || state.Read().Units.Sum(u => u.Equipment.Length) != 1)
+            throw new Exception("Full bond table or equipment partition");
+        byte[] receipt = [2,0,6,..sync[^60..],0,1,0,0,9,0,0,1,2];
+        state.Accept(true,328,receipt);
+        if (state.Progress.Bonds[0].Stacks != 263) throw new Exception("Other seat");
+        receipt[0] = 1;
+        state.Accept(true,328,receipt);
+        if (state.Progress.Bonds.Length != 26 || state.Progress.Bonds.Single(b => b.Name == "炎") != new LiveBond("炎",9,2,false))
+            throw new Exception("Incremental bond patch");
+        var battle = new List<byte> {0,4};
+        foreach (byte seat in new byte[] {3,2,1,4})
+        {
+            table[4] = seat;
+            battle.AddRange([seat,0,0,0,0,..table]);
+        }
+        state.Accept(true,379,battle.ToArray());
+        if (state.Progress.Bonds[0].Stacks != 257) throw new Exception("Battle seat");
+        state.Accept(true,300,header);
+        if (state.Progress.Bonds.Length != 0 || state.Latest != null) throw new Exception("Old session retained");
+        state.Accept(true,300,header[..^1]);
+        if (state.Progress.Bans?.Exclusions != null) throw new Exception("Truncated ban data");
+    }
+
     internal static void Run(SimulatorViewModel sim, Action<Func<bool>> until)
     {
         if (Environment.GetEnvironmentVariable("SA_TEST_LISTENER") == "1")
@@ -119,6 +170,7 @@ internal static class CurrentRosterTests
         BinaryPrimitives.WriteUInt32BigEndian(second.AsSpan(38), 35);
         segments.Feed(second);
         if (segments.Read().Units.Length != 4) throw new Exception("Segmented sync");
+        TestSessionData();
         var state = new RosterState();
         var sync = Sync(4);
         state.Accept(true, 306, sync);
@@ -222,7 +274,10 @@ internal static class CurrentRosterTests
         uint seq = 10;
         void Feed(int round)
         {
-            var packet = Packet(Sync(round),306,seq);
+            var table = new List<byte> { 0,26 };
+            for (byte id = 1; id <= 26; id++)
+                table.AddRange(id <= 3 ? new byte[] {1,0,42,0,0,id,3} : new byte[] {0,0,0,0,0,id,0});
+            var packet = Packet([..Sync(round),..table],306,seq);
             scene.Monitor.Feed(packet);
             scene.Monitor.Feed(packet); // TCP duplicate
             seq += (uint)packet.Length - 54;
@@ -243,6 +298,10 @@ internal static class CurrentRosterTests
         Feed(4);
         scene.RefreshRoster();
         Dispatcher.UIThread.RunJobs();
+        var labels = scene.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+        if (!labels.Any(t => t?.Contains("42 层 · 3 人 · 已激活") == true)) throw new Exception("Bond display");
+        if (!labels.Any(t => t?.StartsWith("未穿戴 1 件") == true) ||
+            !labels.Any(t => t?.StartsWith("已穿戴 1 件") == true)) throw new Exception("Equipment panel");
         Click("战术顾问");
         var advisor = scene.FindControl<SelectableTextBlock>("AdvisorAnswer")!;
         until(() => advisor.Text?.Contains("金币 1 · 商店 3 级 · 免费刷新 待确认") == true);

@@ -43,6 +43,7 @@
       <suki:GlassCard IsOpaque="True" Padding="10">
           <StackPanel Spacing="5">
             <TextBlock Text="本局禁用" FontWeight="SemiBold" />
+            <TextBlock x:Name="BanDetails" IsVisible="False" TextWrapping="Wrap" />
             <TextBlock Text="主盟约" FontSize="{DynamicResource AssistantFont11}" />
             <ItemsControl ItemsSource="{Binding MainChoices}" ItemTemplate="{StaticResource Choice}">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>

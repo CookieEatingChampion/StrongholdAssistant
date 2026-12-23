@@ -84,6 +84,8 @@ public sealed partial class SceneView : UserControl, IDisposable
     internal void ClearLiveView()
     {
         CancelPlan();
+        liveStats = null;
+        lastBonds = [];
         advisedRoster = null;
         AdvisorAnswer.Text = "等待实况阵容同步";
         if (displayedRoster == null) return;
@@ -147,6 +149,7 @@ public sealed partial class SceneView : UserControl, IDisposable
     internal void RefreshRoster()
     {
         var (current, status) = Monitor.Snapshot();
+        RefreshBonds(Monitor.Progress.Bonds);
         if (advisedRoster != null && current != null && !advisedRoster.SameAdvice(current))
         {
             advisedRoster = null;
@@ -200,7 +203,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         {
             var advice = await GameBridge.RunAsync<string>(new {
                 action = "liveAdvice", turn = live.Round > 0 ? (int?)live.Round : null,
-                units = live.Units, shop = live.Shop, preferred = _simulator?.HighlightTargets(_simulator.Target == null ? "preferred" : "both")
+                units = live.Units, shop = live.Shop, bonds = Monitor.Progress.Bonds, preferred = _simulator?.HighlightTargets(_simulator.Target == null ? "preferred" : "both")
             }, 30);
             AdvisorAnswer.Text = Monitor.Snapshot().Roster is { } latest && live.SameAdvice(latest) && !PlanningPaused
                     ? $"{live.Turn} · 场上 {live.Units.Count(u => u.Row >= 0)} 人 · 备战 {live.Units.Count(u => u.Row < 0)} 人\n{advice}"
@@ -347,10 +350,22 @@ public sealed partial class SceneView : UserControl, IDisposable
         {
             var split = new Grid { ColumnDefinitions = new ColumnDefinitions("1.7*,*"), ColumnSpacing = 16 };
             split.Children.Add(board);
+            liveStats = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "实况盟约待同步" };
+            lastBonds = [];
+            RefreshBonds(Monitor.Progress.Bonds);
             var stats = new StackPanel { Spacing = 8, Children = {
                 new TextBlock { Text = "叠层统计", FontWeight = FontWeight.Bold, FontSize = 17 },
-                new ScrollViewer { MaxHeight = 280, Content = stackStats }
+                new ScrollViewer { MaxHeight = 152, Content = liveStats },
+                new ScrollViewer { MaxHeight = 90, Content = stackStats }
             } };
+            var loose = live.Loose ?? [];
+            var worn = live.Units.SelectMany(u => u.Equipment.Select(e => $"{e}（{u.Name}）")).ToArray();
+            stats.Children.Add(new TextBlock {
+                Text = $"装备区 · 合计 {loose.Length + worn.Length} 件", FontWeight = FontWeight.SemiBold });
+            stats.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
+                Text = $"未穿戴 {loose.Length} 件  " + string.Join("、", loose) });
+            stats.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
+                Text = $"已穿戴 {worn.Length} 件  " + string.Join("、", worn) });
             Grid.SetColumn(stats,1);
             split.Children.Add(stats);
             panel.Children.Add(split);

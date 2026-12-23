@@ -42,7 +42,8 @@ def analyze_bans(game, request: dict) -> dict:
     main = set(request["main"])
     sub = set(request["sub"]) - NON_BANNABLE_SUB
     selected = main | sub
-    details = analyze(game, selected)
+    excluded = request.get("excluded")
+    details = analyze(game, selected, None if excluded is None else set(excluded))
     preferred = load_preferred_ids(preferences_path())
     groups = [
         {"name": b, "ids": [op.charId for op in details["by_bond"].get(b, [])]}
@@ -62,7 +63,9 @@ def record(game, request: dict) -> None:
     groups = request["training"]
     enemies = {item["name"]: item["enemies"] for item in game.analysis["training_groups"]
                if item["name"] in groups}
-    data = build_record(request.get("file") or "", main, sub, analyze(game, set(main + sub)),
+    excluded = request.get("excluded")
+    details = analyze(game, set(main + sub), None if excluded is None else set(excluded))
+    data = build_record(request.get("file") or "", main, sub, details,
                         boss, groups, enemies)
     data["stage"] = request.get("stage")
     save_record(data)
@@ -76,9 +79,10 @@ def handle_runtime(game, request: dict):
         case "liveAdvice":
             from weishu_app.application.scene_analysis import Scene
             from weishu_app.application.tactics import recommend_turn
+            live_bonds = request.get("bonds") or ()
             shop = request.get("shop")
             if not shop:
-                return recommend_turn(game, Scene("准备 · 商店待同步", request.get("turn")), request["units"])
+                return recommend_turn(game, Scene("准备 · 商店待同步", request.get("turn")), request["units"], live_bonds=live_bonds)
             cards = tuple((o["slot"], "装备" if o["item"] else "干员", o["name"], o["price"])
                           for o in shop["offers"])
             free = shop.get("freeRefreshes")
@@ -89,7 +93,7 @@ def handle_runtime(game, request: dict):
                                for o in shop["offers"])
             info = f"金币 {scene.gold} · 商店 {scene.level} 级 · 免费刷新 {free if free is not None else '待确认'}"
             detail = "商店从右起 · " + offers if cards else "暂无可确认的商品"
-            return "\n".join((info, detail, recommend_turn(game, scene, request["units"], request.get("preferred") or ())))
+            return "\n".join((info, detail, recommend_turn(game, scene, request["units"], request.get("preferred") or (), live_bonds=live_bonds)))
         case "scene" | "sceneReview" | "sceneConfirm":
             from weishu_app.application.scene_analysis import review_scene, remember_scene, scene_text
             image = QImage(request["file"])

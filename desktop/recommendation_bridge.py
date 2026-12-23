@@ -5,7 +5,8 @@ from weishu_app.infrastructure.plaza_client import online_lineups
 
 def recommendation_cards(game: Game, request: dict) -> dict:
     banned = set(request.get("banned") or [])
-    local = recommend(game, banned, limit=100)
+    excluded = None if request.get("excluded") is None else set(request["excluded"])
+    local = recommend(game, banned, limit=100, excluded=excluded)
     cards = [{
         "id": f"local-{row.lineup_id}", "title": row.lineup_name or row.title,
         "source": "本地阵容库", "sourceKind": "local", "url": row.video_url,
@@ -20,7 +21,7 @@ def recommendation_cards(game: Game, request: dict) -> dict:
     info = {"onlineError": "", "syncedAt": "", "needsSync": False}
     try:
         cards.extend(online_lineups(game, banned, force=request.get("refreshPrts") is True,
-                                    cache_only=request.get("cacheOnly") is True, info=info))
+                                    cache_only=request.get("cacheOnly") is True, info=info, excluded=excluded))
     except Exception as exc:
         info["onlineError"] = f"在线阵容暂时无法加载：{exc}"
     return {"items": cards, **info,

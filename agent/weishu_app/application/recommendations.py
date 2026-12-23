@@ -41,12 +41,12 @@ class Recommendation:
 
 
 def recommend(game: GameData, banned: set[str], path: str | None = None,
-              limit: int = 5) -> list[Recommendation]:
+              limit: int = 5, *, excluded: set[str] | None = None) -> list[Recommendation]:
     """推荐通过结构与证据校验的阵容，并兼容以前审核过的阵容。"""
     rows = load_candidates(path)
 
     available = {cid for cid, op in game.operators.items()
-                 if not is_operator_banned(op, banned)}
+                 if not is_operator_banned(op, banned, excluded)}
     known_bonds = {b.name: b for b in game.bonds}
     out: list[Recommendation] = []
     for row in rows:

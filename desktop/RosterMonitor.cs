@@ -12,7 +12,9 @@ internal sealed class RosterMonitor : IDisposable
     private readonly RosterState state = new();
     private readonly Direction upstream = new(), downstream = new();
     private (uint Host, ushort Remote, ushort Local)? connection;
-    private long lastSeen;
+    private long lastSeen, roomSeen;
+    private readonly Direction room = new();
+    private (uint Host, ushort Remote, ushort Local)? roomConnection;
     private CancellationTokenSource? lifetime;
     private string? error;
     internal event Action? ShopChanged;
@@ -38,9 +40,9 @@ internal sealed class RosterMonitor : IDisposable
         lock (gate) return (error == null ? state.Latest : null, error ?? state.Status);
     }
 
-    internal (MatchPhase? Phase, int Round, string? MapId) Progress
+    internal MatchProgress Progress
     {
-        get { lock (gate) return state.Connected ? (state.Phase, state.Round, state.MapId) : (null, 0, null); }
+        get { lock (gate) return state.Progress; }
     }
     internal CurrentRoster Read()
     {
@@ -55,7 +57,7 @@ internal sealed class RosterMonitor : IDisposable
     {
         if (lifetime != null) return;
         var token = (lifetime = new()).Token;
-        lock (gate) { error = null; Reset("准备连接 Npcap…"); }
+        lock (gate) { error = null; Reset("准备连接 Npcap…", clearRoom: true); }
         _ = Task.Run(() => Listen(token));
     }
 
@@ -64,13 +66,19 @@ internal sealed class RosterMonitor : IDisposable
         lifetime?.Cancel();
         lifetime?.Dispose();
         lifetime = null;
-        lock (gate) { error = null; Reset("监听已关闭"); }
+        lock (gate) { error = null; Reset("监听已关闭", clearRoom: true); }
     }
     public void Dispose() => Stop();
 
-    private void Reset(string message)
+    private void Reset(string message, bool clearRoom = false)
     {
         connection = null;
+        if (clearRoom)
+        {
+            roomConnection = null;
+            room.Clear();
+            state.Candidates = [];
+        }
         upstream.Clear();
         downstream.Clear();
         state.Reset(message);
@@ -119,6 +127,11 @@ internal sealed class RosterMonitor : IDisposable
                 }
                 lock (gate)
                 {
+                    if (roomConnection != null && CurrentTime - roomSeen > 12000)
+                    {
+                        roomConnection = null;
+                        state.Candidates = [];
+                    }
                     if (connection != null && CurrentTime - lastSeen > 12000) Reset("等待当前对局");
                 }
                 if (token.WaitHandle.WaitOne(12)) break;
@@ -130,7 +143,7 @@ internal sealed class RosterMonitor : IDisposable
             {
                 if (!token.IsCancellationRequested)
                 {
-                    Reset("监听已中断");
+                    Reset("监听已中断", clearRoom: true);
                     error = ex is IOException ? ex.Message : "无法使用 Npcap，请检查驱动或改用快捷截图";
                 }
             }
@@ -150,11 +163,35 @@ internal sealed class RosterMonitor : IDisposable
         int start = (tcp[12] >> 4) * 4;
         if (start < 20 || start > tcp.Length) return;
         ushort src = U16(tcp), dst = U16(tcp[2..]);
+        if (src is >= 6000 and <= 6009)
+        {
+            var roomKey = (U32(ip[12..]),src,dst);
+            if ((tcp[13] & 5) != 0)
+            {
+                if (roomConnection == roomKey) { roomConnection = null; state.Candidates = []; }
+                return;
+            }
+            if (start == tcp.Length) return;
+            if (roomConnection != roomKey || CurrentTime - roomSeen > 12000)
+            {
+                room.Clear();
+                roomConnection = roomKey;
+                state.Candidates = [];
+            }
+            roomSeen = CurrentTime;
+            room.Append(tcp[start..], U32(tcp[4..]), true, state, true);
+            return;
+        }
         bool server = src is >= 6100 and <= 6109;
         if (server == (dst is >= 6100 and <= 6109)) return;
         var key = (U32(ip[(server ? 12 : 16)..]), server ? src : dst, server ? dst : src);
         if (connection != null && CurrentTime - lastSeen > 12000) Reset("等待当前对局");
-        if (connection != null && connection != key) return;
+        if (connection != null && connection != key)
+        {
+            if (!server || tcp.Length - start < 16 || U32(tcp[(start+4)..]) != 300 ||
+                !tcp[(start+10)..].StartsWith("mode_"u8)) return;
+            Reset("收到新对局同步");
+        }
         if ((tcp[13] & 5) != 0) { if (connection != null) Reset("对局连接已关闭"); return; }
         if (start == tcp.Length) return;
         var data = tcp[start..];
@@ -185,13 +222,13 @@ internal sealed class RosterMonitor : IDisposable
         private uint? next;
         internal void Clear() { next = null; used = 0; Array.Clear(buffer); }
 
-        internal void Append(ReadOnlySpan<byte> data, uint sequence, bool server, RosterState state)
+        internal void Append(ReadOnlySpan<byte> data, uint sequence, bool server, RosterState state, bool isRoom = false)
         {
             int delta = unchecked((int)(sequence - (next ?? sequence)));
             if (delta > 0)
             {
                 Clear();
-                state.Reset("对局数据不连续，等待重新同步");
+                if (!isRoom) state.Reset("对局数据不连续，等待重新同步");
             }
             if (delta <= -data.Length) return;
             next = unchecked(sequence + (uint)data.Length);
@@ -207,9 +244,13 @@ internal sealed class RosterMonitor : IDisposable
                 {
                     var header = buffer.AsSpan(offset);
                     uint len = U32(header), kind = U32(header[4..]);
-                    if (len > 65536 || kind > 65535) { Clear(); state.Reset("等待下一次有效同步"); return; }
+                    if (len > 65536 || kind > 65535) { Clear(); if (!isRoom) state.Reset("等待下一次有效同步"); return; }
                     if (used - offset < 8 + len) break;
-                    if (server ? kind is 1 or 2 or 300 or 302 or 306 or 311 or 354 : kind is 1 or 2 or 327 or 355)
+                    if (isRoom)
+                    {
+                        if (kind == 802) state.Room(header.Slice(8, (int)len));
+                    }
+                    else if (server ? kind is 1 or 2 or 300 or 302 or 306 or 311 or 328 or 354 or 379 : kind is 1 or 2 or 327 or 355)
                         state.Accept(server, (int)kind, header.Slice(8, (int)len));
                     offset += 8 + (int)len;
                 }
@@ -263,7 +304,7 @@ internal static class Npcap
         try
         {
             if (pcap_datalink(p) != 1 || pcap_setnonblock(p, 1, err) != 0 ||
-                pcap_compile(p, out var filter, "ip and tcp portrange 6100-6109 and (" + local + ")", 1, uint.MaxValue) != 0)
+                pcap_compile(p, out var filter, "ip and (tcp portrange 6100-6109 or tcp src portrange 6000-6009) and (" + local + ")", 1, uint.MaxValue) != 0)
                 return IntPtr.Zero;
             try { ok = pcap_setfilter(p, ref filter) == 0; }
             finally { pcap_freecode(ref filter); }

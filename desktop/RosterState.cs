@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace StrongholdAssistant.Desktop;
 
 // Only the current player's roster, positions and shop are kept. Never decode the spawn plan.
-internal sealed class RosterState
+internal sealed partial class RosterState
 {
     private sealed record Definition(string Name, bool Elite, bool Item);
     private sealed record Owned(Definition Card, uint[] Gear);
@@ -36,7 +36,9 @@ internal sealed class RosterState
 
     internal void Reset(string message)
     {
-        MapId = null;
+        MapId = matchKey = null;
+        bans = null;
+        bonds = [];
         Phase = null;
         session++;
         seat = round = viewing = 0;
@@ -81,6 +83,8 @@ internal sealed class RosterState
             }
             return;
         }
+        if (kind == 328) { Receipt(body); return; }
+        if (kind == 379) { BattleTable(body); return; }
         if (kind == 311)
         {
             outsidePrep = true;
@@ -92,12 +96,14 @@ internal sealed class RosterState
         {
             Reset("已连接对局，等待本人阵容");
             activity = Now;
+            Candidates = [];
             var tail = SyncTail(body);
             if (tail.Length >= 11) Accept(true, 302, tail);
             return;
         }
-        if (kind == 302 && body.Length >= 11 && body[2] is >= 1 and <= 30)
+        if (kind == 302 && body.Length >= 11 && body[0] <= 4 && body[2] is >= 1 and <= 30)
         {
+            if (round > body[2] && body[2] == 1) { Reset("新局同步"); activity = Now; }
             syncIssue = "回合同步中未匹配本人阵容";
             Clear("等待本人阵容同步");
             outsidePrep = body[1] is not (2 or 3 or 101 or 102 or 103);
@@ -108,7 +114,7 @@ internal sealed class RosterState
                 100 => null,
                 _ => outsidePrep ? MatchPhase.Battle : MatchPhase.Prep
             };
-            if (outsidePrep) { status = "非休整期，等下一回合再读取"; return; }
+            if (outsidePrep) status = Phase == MatchPhase.Result ? "回合结算，保留上一份棋盘" : "非休整期，等下一回合再读取";
             if (body[0] is >= 1 and <= 4) seat = body[0];
             if (seat == 0 || (viewing != 0 && viewing != seat)) return;
             // A team sync contains multiple player sections. Only match the receiver's header.
@@ -116,9 +122,8 @@ internal sealed class RosterState
             {
                 var h = body[(i-16)..i];
                 if (h[0] != 0 || h[1] != 0 || h[2] != 0 || h[4] != seat || h[5] != 0 ||
-                    h[6] > 50 || h[7] != round || h[8] is < 1 or > 6 || h[11] != 1 ||
-                    BinaryPrimitives.ReadUInt32BigEndian(h[12..]) != 0) continue;
-                if (ReadContents(body[(i-12)..])) return;
+                    h[6] > 50 || h[7] != round || h[8] is < 1 or > 6) continue;
+                if (ReadContents(body[(i-12)..], h[11] != 1 || BinaryPrimitives.ReadUInt32BigEndian(h[12..]) != 0)) return;
             }
             return;
         }
@@ -132,6 +137,7 @@ internal sealed class RosterState
         if (kind == 354 && seat != 0 && player[0] != seat) return;
         if (viewing != 0 && viewing != player[0]) return;
         if (outsidePrep && player[3] == round) return;
+        if (player[3] == 1 && round > 1) { Reset("新局同步"); activity = Now; }
         outsidePrep = false;
         seat = player[0];
         round = player[3];
@@ -140,18 +146,19 @@ internal sealed class RosterState
         ReadContents(player);
     }
 
+    private static ReadOnlySpan<byte> Token(ref ReadOnlySpan<byte> src, int max)
+    {
+        if (src.Length < 2) { src = default; return default; }
+        int n = BinaryPrimitives.ReadUInt16BigEndian(src);
+        if (n > max || n + 2 > src.Length) { src = default; return default; }
+        var result = src.Slice(2, n);
+        src = src[(2+n)..];
+        return result;
+    }
+
     // Reconnect messages can carry the current phase directly after the last bond map.
     private ReadOnlySpan<byte> SyncTail(ReadOnlySpan<byte> data)
     {
-        static ReadOnlySpan<byte> Token(ref ReadOnlySpan<byte> src, int max)
-        {
-            if (src.Length < 2) { src = default; return default; }
-            int n = BinaryPrimitives.ReadUInt16BigEndian(src);
-            if (n > max || n + 2 > src.Length) { src = default; return default; }
-            var result = src.Slice(2, n);
-            src = src[(2+n)..];
-            return result;
-        }
         if (!Token(ref data, 64).StartsWith("mode_"u8)) return default;
         var map = Token(ref data, 64);
         if (map.Length != 17 || !map.StartsWith("act3autochess_m"u8)) return default;
@@ -159,6 +166,7 @@ internal sealed class RosterState
         Token(ref data, 64);
         Token(ref data, 64);
         if (data.Length < 7) return default;
+        matchKey = $"{MapId}/{BinaryPrimitives.ReadUInt32BigEndian(data)}";
         int count = BinaryPrimitives.ReadUInt16BigEndian(data[5..]);
         if (count is < 1 or > 24) return default;
         data = data[7..];
@@ -168,10 +176,13 @@ internal sealed class RosterState
             var bond = Token(ref data, 32);
             if (!bond.EndsWith("Ship"u8) || !bonds.Add(System.Text.Encoding.ASCII.GetString(bond))) return default;
         }
+        var names = bonds.Select(BondName).OfType<string>().ToArray();
+        if (names.Length == count) bans = new(names,null);
         var original = data;
         int remaining = 0;
         while (data.Length >= 11)
         {
+            var mapReader = new Reader(data);
             var candidate = data[2..];
             bool match = BinaryPrimitives.ReadUInt16BigEndian(data) == count;
             data = data[1..];
@@ -185,7 +196,13 @@ internal sealed class RosterState
                 if (n > 40 || candidate.Length < 2 + n*2) { match = false; break; }
                 candidate = candidate[(2 + n*2)..];
             }
-            if (match && missing.Count == 0) { data = candidate; remaining = candidate.Length; }
+            if (match && missing.Count == 0)
+            {
+                if (bans != null && bans.Exclusions == null && Exclusions(ref mapReader) is { } groups)
+                    bans = new(names,groups);
+                data = candidate;
+                remaining = candidate.Length;
+            }
         }
         return remaining >= 11 ? original[^remaining..] : default;
     }
@@ -225,15 +242,13 @@ internal sealed class RosterState
         return new(player[5], level, level < 6 ? player[6] : null, offers.OrderBy(o => o.Slot).ToArray());
     }
 
-    private bool ReadContents(ReadOnlySpan<byte> player)
+    private static bool ReadOwned(ref Reader r, out Dictionary<uint,Owned> owned, out Dictionary<uint,string> items)
     {
-        var data = player[12..];
-        if (data.IsEmpty || data[0] > 6 || data.Length < 4 + data[0] * 5) return false;
-        var r = new Reader(data[(2 + data[0] * 5)..]);
+        owned = [];
+        items = [];
+        if (r.Rest.Length < 2) return false;
         int count = r.Count();
         if (count > 38) return false;
-        var owned = new Dictionary<uint, Owned>();
-        var items = new Dictionary<uint, string>();
         for (var i = 0; i < count; i++)
         {
             if (r.Rest.Length < 11) return false;
@@ -248,7 +263,7 @@ internal sealed class RosterState
         }
         if (r.Rest.Length < 2) return false;
         int itemCount = r.Count();
-        if (itemCount > 64 || r.Rest.Length < itemCount*6 + 4) return false;
+        if (itemCount > 64 || r.Rest.Length < itemCount*6) return false;
         for (int i = 0; i < itemCount; i++)
         {
             var id = r.Id();
@@ -256,9 +271,23 @@ internal sealed class RosterState
             if (id == 0 || c >= Cards.Length || !Cards[c].Item || owned.ContainsKey(id) ||
                 !items.TryAdd(id, Cards[c].Name)) return false;
         }
+        return true;
+    }
+
+    private bool ReadContents(ReadOnlySpan<byte> player, bool requireTable = false)
+    {
+        var data = player[12..];
+        if (data.IsEmpty || data[0] > 6 || data.Length < 4 + data[0] * 5) return false;
+        var r = new Reader(data[(2 + data[0] * 5)..]);
+        if (!ReadOwned(ref r, out var owned, out var items) || r.Rest.Length < 4) return false;
         if (r.Count() != 0) return false;
         var positions = r.Count();
         if (positions > 40 || r.Rest.Length < positions * 10) return false;
+        var tail = new Reader(r.Rest[(positions * 10)..]);
+        var table = ReadTable(ref tail);
+        if ((outsidePrep || requireTable) && table == null) return false;
+        if (table != null) bonds = table;
+        if (outsidePrep) return true;
         syncIssue = null;
         shop = ReadShop(player);
         pieces = owned;
@@ -293,7 +322,9 @@ internal sealed class RosterState
         }
         if (pieces.Keys.Any(id => !seen.Contains(id))) return;
         Phase = MatchPhase.Prep;
-        current = new(Now, round, units.OrderBy(u => u.Row).ThenBy(u => u.Col).ToArray(), session, shop);
+        var worn = pieces.Values.SelectMany(p => p.Gear).ToHashSet();
+        var loose = equipment.Where(e => !worn.Contains(e.Key)).OrderBy(e => e.Key).Select(e => e.Value).ToArray();
+        current = new(Now, round, units.OrderBy(u => u.Row).ThenBy(u => u.Col).ToArray(), session, shop, loose);
         status = units.Any(u => u.Elite == null) ? (syncIssue ?? (round == 0 ? "仅收到站位，未收到本人阵容同步" : "站位已更新，部分身份待同步")) :
             $"{current.Turn} · 场上 {units.Count(u => u.Row >= 0)} 人 · 备战 {units.Count(u => u.Row < 0)} 人";
     }

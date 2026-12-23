@@ -31,8 +31,38 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
     internal Func<RecommendationCard[], RecommendationCard[]>? PrepareRecommendations;
     internal event Action? OpeningApplied;
 
+    private int revision;
+    private LiveBans? confirmed;
+    private string[]? Excluded => confirmed?.Exclusions is { } groups &&
+        SelectedBonds.ToHashSet().SetEquals(confirmed.Names)
+        ? groups.Values.SelectMany(names => names).Distinct().Order().ToArray() : null;
+
+    internal void ShowCandidates(LiveBans[] choices)
+    {
+        BanDetails.IsVisible = choices.Length != 0;
+        BanDetails.Text = string.Join("\n", choices.Select((choice,i) =>
+            $"候选 {i+1} · {string.Join("、",choice.Names)} · 禁用 {choice.Exclusions!.Values.SelectMany(x => x).Distinct().Count()} 人"));
+        ToolTip.SetTip(BanDetails, string.Join("\n", choices.SelectMany((choice,i) =>
+            choice.Exclusions!.Select(g => $"{i+1} · {g.Key}  {string.Join("、",g.Value)}"))));
+    }
+
+    internal async Task ApplyLive(LiveBans data, Func<bool> active)
+    {
+        confirmed = data;
+        Check(MainChoices,data.Names);
+        Check(SubChoices,data.Names);
+        BanDetails.Text = data.Exclusions == null ? "已同步禁用盟约 · 按本地规则推算干员" : "已同步禁用盟约与干员 · 悬停查看明细";
+        BanDetails.IsVisible = true;
+        ToolTip.SetTip(BanDetails, data.Exclusions == null ? null :
+            string.Join("\n",data.Exclusions.Select(g => $"{g.Key}  {string.Join("、",g.Value)}")));
+        await Apply(active);
+    }
+
     internal void ResetSession()
     {
+        revision++;
+        confirmed = null;
+        BanDetails.IsVisible = false;
         _preview?.Dispose();
         _preview = null;
         _image = null;
@@ -245,6 +275,7 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
 
     private async Task Recognize(string path, bool temporary = false, Recognition? known = null, Func<bool>? active = null)
     {
+        var version = revision;
         var image = new Bitmap(path);
         _preview?.Dispose();
         _preview = image;
@@ -263,6 +294,7 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         Status = "正在识别禁用盟约、地图和 Boss…";
         var result = known ?? await (_settings ?? throw new InvalidOperationException("识别服务尚未就绪"))
             .RecognizeAsync(path);
+        if (version != revision || active != null && !active()) return;
         OcrLines = string.Join('\n', result.Lines);
         if (SelectedBoss == bossBefore && Bosses.FirstOrDefault(b => b.Id == result.BossId) is { } boss)
             SelectedBoss = boss;
@@ -305,14 +337,18 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         SelectedBonds,
         SelectedBoss is { Id.Length: > 0 } boss ? boss.Name : "",
         Selected(Training),
-        SelectedMap is { Id.Length: > 0 } map ? map.Name : "");
+        SelectedMap is { Id.Length: > 0 } map ? map.Name : "", Excluded);
 
     private async Task Apply(Func<bool>? active = null)
     {
         var main = Selected(MainChoices);
         var sub = Selected(SubChoices);
-        var bans = await GameBridge.RunAsync<OpeningBans>(new { action = "analyze", main, sub });
-        if (active != null && !active()) return;
+        int version = ++revision;
+        var excluded = Excluded;
+        if (confirmed != null && !SelectedBonds.ToHashSet().SetEquals(confirmed.Names))
+            BanDetails.IsVisible = false;
+        var bans = await GameBridge.RunAsync<OpeningBans>(new { action = "analyze", main, sub, excluded });
+        if (version != revision || active != null && !active()) return;
         var simulator = _simulator!;
         Available = bans.Groups.Select(g => new AvailableGroup(g.Name, g.Ids
             .Select(simulator.FindOperator).OfType<OperatorCard>()
@@ -323,23 +359,25 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         Recommendations = [];
         OpeningApplied?.Invoke();
         Status = $"已同步 · 禁用 {bans.Banned.Length} 名干员 · {SelectedMap?.Name ?? "地图待确认"}";
-        await RefreshRecommendations(main.Concat(sub).ToArray());
+        await RefreshRecommendations(main.Concat(sub).ToArray(), excluded, version);
     }
 
     private async void ApplySelection(object? sender, RoutedEventArgs e) => await Run(() => Apply());
-    private async Task RefreshRecommendations(string[] banned)
+    private async Task RefreshRecommendations(string[] banned, string[]? excluded, int version)
     {
         RecommendationsStatus = "正在筛选并聚类阵容…";
         try
         {
             var response = await GameBridge.RunAsync<RecommendationResponse>(
-                new { action = "opening_recommendations", banned }, seconds: 45);
+                new { action = "opening_recommendations", banned, excluded }, seconds: 45);
+            if (version != revision) return;
             Recommendations = PrepareRecommendations?.Invoke(response.Items ?? []) ?? response.Items ?? [];
             RecommendationsStatus = $"已显示 {Recommendations.Length} 组代表阵容" +
                 (string.IsNullOrWhiteSpace(response.OnlineError) ? "" : $" · {response.OnlineError}");
         }
         catch (Exception error)
         {
+            if (version != revision) return;
             Recommendations = [];
             RecommendationsStatus = $"生成推荐失败：{error.Message}";
         }
@@ -375,7 +413,7 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
     {
         await GameBridge.RunAsync<bool>(new
         {
-            action = "record", file = _image, main = Selected(MainChoices), sub = Selected(SubChoices),
+            action = "record", file = _image, excluded = Excluded, main = Selected(MainChoices), sub = Selected(SubChoices),
             bossId = SelectedBoss?.Id, training = Selected(Training), stage = SelectedMap?.Id
         });
         await RefreshHistory();

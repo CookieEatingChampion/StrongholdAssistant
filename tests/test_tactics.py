@@ -33,6 +33,13 @@ class Tactics(unittest.TestCase):
         self.assertEqual(result["summons"][0]["name"], "樱桃三号")
         service.assert_called_once()
 
+    def test_confirmed_bonds_override_inference(self):
+        scene = Scene("准备 · 商店待同步", 1)
+        result = recommend_turn(self.game, scene, [], live_bonds=[
+            {"name": "炎", "active": True}, {"name": "灵巧", "active": False}])
+        self.assertIn("已激活盟约 · 炎", result)
+        self.assertNotIn("灵巧", result)
+
     def test_alpha_round_context(self):
         units = [Placement(self.ids[n], 1, 3+i) for i, n in enumerate(["锡人", "山", "老鲤"])]
         ctx = RoundContext(12, 3, 6, 100, 320)

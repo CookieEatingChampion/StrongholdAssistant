@@ -196,15 +196,17 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
     {
         SetOpeningContext(context);
         var banned = context.BannedBonds.Order(StringComparer.Ordinal).ToArray();
+        var excluded = context.Excluded;
+        var filterKey = excluded == null ? banned : banned.Concat(["#"]).Concat(excluded).ToArray();
         if (_busy)
         {
-            _pendingContext = banned.SequenceEqual(_banned) ? null : context;
+            _pendingContext = filterKey.SequenceEqual(_banned) ? null : context;
             return;
         }
-        if (!force && _loaded && _loadedDay == DateTime.Today && CacheWrite == _cacheWrite && banned.SequenceEqual(_banned))
+        if (!force && _loaded && _loadedDay == DateTime.Today && CacheWrite == _cacheWrite && filterKey.SequenceEqual(_banned))
             return;
-        var showCache = !_loaded || !banned.SequenceEqual(_banned) || CacheWrite != _cacheWrite;
-        _banned = banned;
+        var showCache = !_loaded || !filterKey.SequenceEqual(_banned) || CacheWrite != _cacheWrite;
+        _banned = filterKey;
         _busy = true;
         Changed(nameof(IsEmpty), nameof(CanRefresh));
         void Show(RecommendationResponse response)
@@ -228,13 +230,13 @@ public sealed partial class RecommendationTemplate : UserControl, System.Compone
             {
                 Status = "正在读取本地阵容和缓存…";
                 var cached = await GameBridge.RunAsync<RecommendationResponse>(
-                    new { action = "recommendations", banned, cacheOnly = true }, seconds: 40);
+                    new { action = "recommendations", banned, excluded, cacheOnly = true }, seconds: 40);
                 Show(cached);
                 if (!force && !cached.NeedsSync) return;
             }
             Status = "正在同步 PRTS，已有阵容可继续查看…";
             Show(await GameBridge.RunAsync<RecommendationResponse>(
-                new { action = "recommendations", banned, refreshPrts = force }, seconds: 40));
+                new { action = "recommendations", banned, excluded, refreshPrts = force }, seconds: 40));
         }
         catch (Exception error)
         {

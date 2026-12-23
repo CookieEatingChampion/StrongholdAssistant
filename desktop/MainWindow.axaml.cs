@@ -37,6 +37,7 @@ public sealed partial class MainWindow : SukiWindow
         _capture.RoundChanged += round =>
         {
             if (ScenePage.Monitor.Progress.Round > 0 && companionTimer.IsEnabled) return;
+            VisualRound(round);
             _simulator.SetConditions(_simulator.Conditions with { Turn = round });
             _simulator.SetRound(round);
             AppendLog("回合识别", $"第 {round} 回合");

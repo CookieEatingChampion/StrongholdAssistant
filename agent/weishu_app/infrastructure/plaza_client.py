@@ -126,12 +126,12 @@ def _fetch(game, *, force=False, cache_only=False, info):
         return cached[1] if cached else []
 
 
-def online_lineups(game, banned: set[str], *, force=False, cache_only=False, info=None) -> list[dict]:
+def online_lineups(game, banned: set[str], *, force=False, cache_only=False, info=None, excluded=None) -> list[dict]:
     items = _fetch(game, force=force, cache_only=cache_only, info=info if info is not None else {})
-    return _project(game, banned, items)
+    return _project(game, banned, items, excluded)
 
 
-def _project(game, banned, items):
+def _project(game, banned, items, excluded=None):
     names = {op.name: op for op in game.operators.values()}
     result = []
     for item in items:
@@ -150,7 +150,7 @@ def _project(game, banned, items):
         if any(bond in banned for bond in required):
             continue
         critical = lineup.get("banPolicy", {}).get("criticalOperators", []) if isinstance(lineup.get("banPolicy"), dict) else []
-        if any(name in names and is_operator_banned(names[name], banned) for name in critical):
+        if any(name in names and is_operator_banned(names[name], banned, excluded) for name in critical):
             continue
         bonds = [entry.get("name") for entry in lineup.get("alliances", [])
                  if isinstance(entry, dict) and isinstance(entry.get("name"), str)]

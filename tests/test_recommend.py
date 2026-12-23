@@ -28,6 +28,8 @@ def main() -> None:
         db.commit()
         assert len(recommend(game, set(), path)) == 1, "审核后应能推荐"
         assert not recommend(game, set(op.main), path), "核心干员被禁后不能推荐"
+        assert recommend(game, set(op.main), path, excluded=set()), "明确保留的干员仍应可用"
+        assert not recommend(game, set(), path, excluded={op.name}), "按服务器名单排除禁用干员"
         db.execute("UPDATE lineups SET required_bonds=?", (json.dumps(op.main),))
         db.commit()
         assert not recommend(game, set(op.main), path), "前置盟约被禁后不能推荐"

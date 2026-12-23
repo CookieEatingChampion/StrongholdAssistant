@@ -28,6 +28,8 @@
 
 ## 关键数据流与约定
 
+- 局内辅助由 MainWindow.Companion.cs 控制。RosterMonitor.cs 分离房间和战斗连接，RosterState.Bonds.cs 处理候选、最终禁用和本人盟约。仅最终同步可自动应用，空名单和缺失名单含义不同。按地图与种子区分新局，普通战斗和断流保留界面。装备按实例排除已穿戴件。修改后运行 PlacementPreviewTests --current-roster 和 tests.test_recommend、tests.test_plaza_client、tests.test_tactics。
+
 1. `tools/` 生成并同步 `assets/data/`；`agent/weishu_app/infrastructure/game_catalog.py` 读取干员、盟约、装备及地图，建立共用游戏目录。
 2. Avalonia 通过 `GameBridge.cs` 启动 `game_bridge.py` 或打包后的 `StrongholdWorker.exe`。Python 返回目录和规则计算结果；C# 维护窗口内的选中、拖放、缩放等临时交互状态。
 3. 简易阵容、完整地图模板和偏好设置写入 `config/`。详细运行日志写入 `config/logs/YYYY-MM-DD/log.txt`，界面日志只显示连接、OCR 和有效商店识别等关键事件。新增持久化字段时考虑旧文件兼容、首次迁移和写入中断；不要把用户文件当成测试夹具覆盖。

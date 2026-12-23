@@ -14,7 +14,7 @@ internal sealed record Recognition(bool Ok, string Reason, string[] Main, string
     string? BossId, string[] Training, string[] Lines);
 internal sealed record BanGroup(string Name, string[] Ids);
 internal sealed record OpeningBans(BanGroup[] Groups, string[] Banned, string[] PreferredBanned);
-internal sealed record RecommendationContext(string[] BannedBonds, string Boss, string[] Training, string Map);
+internal sealed record RecommendationContext(string[] BannedBonds, string Boss, string[] Training, string Map, string[]? Excluded = null);
 internal sealed record CaptureSize(int Width, int Height, string Actual = "unknown",
     bool Paired = false, string? CaptureNote = null, bool OpeningBlocked = false,
     bool PanelOnly = false, bool ManualClose = false);

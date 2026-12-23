@@ -5,6 +5,21 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class SceneView
 {
+    private TextBlock? liveStats;
+    private LiveBond[] lastBonds = [];
+
+    private void RefreshBonds(LiveBond[] rows)
+    {
+        if (liveStats == null || ReferenceEquals(rows,lastBonds)) return;
+        if (rows.Length == 0 && lastBonds.Length != 0) return;
+        lastBonds = rows;
+        liveStats.Text = rows.Length == 0 ? "实况盟约待同步" :
+            (rows.Length == 26 ? "实况盟约" : "实况盟约 · 部分同步") + "\n" +
+            string.Join("\n", rows.OrderByDescending(b => b.Active).ThenByDescending(b => b.People)
+                .ThenByDescending(b => b.Stacks).Select(b =>
+                    $"{b.Name}   {b.Stacks} 层 · {b.People} 人 · {(b.Active ? "已激活" : "未激活")}"));
+    }
+
     private CancellationTokenSource? stackStatsRequest;
 
     private async Task UpdateStackStatsAsync(StackPanel panel, ReviewedUnit[] units, int round, string label)

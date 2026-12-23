@@ -13,18 +13,28 @@ internal sealed class SessionTracker
     private int lastRound;
     private bool seenPhase;
 
-    internal SessionAction Observe(MatchPhase? phase, int round)
+    private string? key;
+    private bool ended;
+
+    internal SessionAction Observe(MatchPhase? phase, int round, string? incoming = null)
     {
+        if (incoming != null && incoming != key ||
+            round == 1 && lastRound > 1 && phase is MatchPhase.Prep or MatchPhase.Battle ||
+            ended && phase == MatchPhase.Prep && round <= lastRound)
+        {
+            key = incoming;
+            lastRound = round;
+            ended = phase == MatchPhase.Result;
+            seenPhase = true;
+            return SessionAction.NewMatch;
+        }
+        if (round > lastRound) ended = false;
+        if (phase == MatchPhase.Result) ended = true;
         // A quiet connection or a transitional frame does not end the match.
         if (round > 0) seenPhase = true;
         if (phase == null)
             return seenPhase ? SessionAction.Hold : SessionAction.Follow;
         seenPhase = true;
-        if (phase == MatchPhase.Prep && round == 1 && lastRound > 1)
-        {
-            lastRound = 1;
-            return SessionAction.NewMatch;
-        }
         lastRound = Math.Max(lastRound, round);
         return SessionAction.Follow;
     }
@@ -41,6 +51,37 @@ public sealed partial class MainWindow
     private string? syncedMap;
     private SessionTracker session = new();
     private bool openingDone, holding;
+    private string? appliedKey;
+    private LiveBans[] candidates = [];
+
+    private void ResetMatch()
+    {
+        CancelProbe();
+        appliedKey = syncedMap = null;
+        openingDone = holding = false;
+        candidates = [];
+        nextProbe = lastTurn = 0;
+        OpeningPage.ResetProbe();
+        ScenePage.ClearLiveView();
+        _simulator.StopFollowing();
+        OpeningPage.ResetSession();
+        if (WorkspaceTabs.SelectedItem == LibraryTab)
+            _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
+        RemoveTarget(null, new RoutedEventArgs());
+        _simulator.SetRound(0);
+        SetPhase(MatchPhase.Waiting);
+    }
+
+    private void VisualRound(int turn)
+    {
+        if (!companionTimer.IsEnabled || testingPhase || ScenePage.Monitor.Connected) return;
+        if (turn == 1 && lastTurn > 1)
+        {
+            session = new();
+            ResetMatch();
+        }
+        lastTurn = turn;
+    }
 
     private async void CancelProbe()
     {
@@ -79,6 +120,8 @@ public sealed partial class MainWindow
         OpeningPage.OpeningApplied += async () =>
         {
             ScenePage.MapChanged();
+            if (WorkspaceTabs.SelectedItem == LibraryTab)
+                _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
             if (!testingPhase && companionTimer.IsEnabled && phase == MatchPhase.Waiting && !probing)
             {
                 openingDone = true;
@@ -116,7 +159,7 @@ public sealed partial class MainWindow
             ShowPhase();
             return;
         }
-        OpeningPage.ResetProbe();
+        ResetMatch();
         startedMonitor = !ScenePage.Listening;
         ScenePage.Listening = true;
         CompanionButton.Content = "停止进程";
@@ -158,11 +201,11 @@ public sealed partial class MainWindow
         ShowPhase();
         SessionHint.Text = testingPhase ? "自动切换已暂停 · 不改变游戏进度" : next switch
         {
-            MatchPhase.Waiting => "等待准备阶段 · 确认后自动截取盟约面板",
+            MatchPhase.Waiting => "等待对局同步 · 缺少禁用时自动截取盟约面板",
             MatchPhase.Opening => "核对地图和禁用后，可在阵容库选择目标",
             MatchPhase.Prep => "实况自动更新 · 可切换站位偏好",
             MatchPhase.Battle => "战斗中暂停站位计算",
-            _ => "本局结束，等待下一局"
+            _ => "结算中 · 等待后续回合或新局"
         };
         if (!keepTab) MatchTabs.SelectedIndex = next is MatchPhase.Waiting or MatchPhase.Opening ? 0 : 1;
     }
@@ -171,8 +214,40 @@ public sealed partial class MainWindow
     {
         if (_closed || testingPhase || !companionTimer.IsEnabled) return;
         var progress = ScenePage.Monitor.Progress;
-        var action = session.Observe(progress.Phase, progress.Round);
-        if (action == SessionAction.Hold)
+        var action = session.Observe(progress.Phase, progress.Round, progress.Key);
+        if (action == SessionAction.NewMatch)
+        {
+            ResetMatch();
+            AppendLog("本局", "新对局已确认，清除上局禁用、推荐与实况");
+        }
+        if (progress.Candidates.Length != 0 && progress.Key == null && progress.Round == 0)
+        {
+            if (progress.Candidates != candidates)
+            {
+                if (openingDone || holding || phase == MatchPhase.Result)
+                {
+                    ResetMatch();
+                    session = new();
+                }
+                candidates = progress.Candidates;
+                OpeningPage.ShowCandidates(candidates);
+                SessionHint.Text = "已收到候选禁用 · 等待游戏确认";
+            }
+            return;
+        }
+        if (candidates.Length != 0)
+        {
+            candidates = [];
+            OpeningPage.ShowCandidates(candidates);
+        }
+        if (phase == MatchPhase.Result && progress.Key == null && progress.Phase == null && !ScenePage.Monitor.Connected)
+        {
+            session = new();
+            ResetMatch();
+            AppendLog("本局", "结算后对局连接已关闭，等待下一局");
+            return;
+        }
+        if (action == SessionAction.Hold && (progress.Bans == null || appliedKey == progress.Key))
         {
             if (!holding)
             {
@@ -183,18 +258,6 @@ public sealed partial class MainWindow
                 AppendLog("本局", "阶段暂不可用，保留本局数据，暂停开局截图");
             }
             return;
-        }
-        if (action == SessionAction.NewMatch)
-        {
-            CancelProbe();
-            syncedMap = null;
-            openingDone = false;
-            OpeningPage.ResetProbe();
-            ScenePage.ClearLiveView();
-            OpeningPage.ResetSession();
-            RemoveTarget(null, new RoutedEventArgs());
-            lastTurn = 0;
-            SetPhase(MatchPhase.Waiting);
         }
         if (holding && progress.Phase != null)
             SetPhase(openingDone ? progress.Phase.Value : MatchPhase.Waiting);
@@ -214,6 +277,34 @@ public sealed partial class MainWindow
             _simulator.SetRound(lastTurn);
             _simulator.SetConditions(_simulator.Conditions with { Turn = lastTurn });
         }
+        if (progress.Bans is { } bans && progress.Key is { } key && appliedKey != key &&
+            OpeningPage.MainChoices.Count > 0 &&
+            bans.Names.All(name => OpeningPage.MainChoices.Concat(OpeningPage.SubChoices).Any(c => c.Name == name)))
+        {
+            if (probing) { CancelProbe(); return; }
+            if (OpeningPage.Busy || Environment.TickCount64 < nextProbe) return;
+            appliedKey = key;
+            var epoch = generation;
+            bool Current() => epoch == generation && companionTimer.IsEnabled && ScenePage.Monitor.Progress.Key == key;
+            try
+            {
+                openingDone = true;
+                SetPhase(progress.Phase ?? MatchPhase.Opening);
+                await OpeningPage.ApplyLive(bans, Current);
+                if (Current()) AppendLog("禁用同步", OpeningPage.Status);
+                else if (epoch == generation) appliedKey = null;
+            }
+            catch (Exception ex)
+            {
+                if (epoch != generation) return;
+                openingDone = false;
+                appliedKey = null;
+                nextProbe = Environment.TickCount64 + 5000;
+                SessionHint.Text = "禁用同步失败，稍后重试";
+                AppendLog("禁用同步", ex.Message);
+            }
+            return;
+        }
         if (openingDone)
         {
             if (progress.Phase is { } detected && detected != phase) SetPhase(detected);
@@ -221,10 +312,12 @@ public sealed partial class MainWindow
         }
         if (progress.Phase is MatchPhase.Battle or MatchPhase.Result)
         {
+            if (phase != progress.Phase) SetPhase(progress.Phase.Value);
             if (probing) CancelProbe();
             SessionHint.Text = "等待下一次准备阶段 · 暂不操作游戏";
             return;
         }
+        if (phase is MatchPhase.Battle or MatchPhase.Result) SetPhase(MatchPhase.Waiting);
         if (OpeningPage.OpeningBlocked)
         {
             SessionHint.Text = "自动操作已暂停 · 可导入截图或重新启动进程";
