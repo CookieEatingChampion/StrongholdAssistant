@@ -1,5 +1,4 @@
 using Avalonia.Interactivity;
-using Avalonia.Platform.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -27,10 +26,16 @@ public sealed partial class SceneView : UserControl, IDisposable
     private Bitmap? _preview;
     private CurrentRoster? advisedRoster;
     private string? _path;
-    private SceneArchive? _archive;
     private bool _capturing;
     private int viewGeneration;
     private bool advisorRunning;
+    public static readonly StyledProperty<string> AdvisorTextProperty =
+        AvaloniaProperty.Register<SceneView, string>(nameof(AdvisorText), "");
+    public string AdvisorText
+    {
+        get => GetValue(AdvisorTextProperty);
+        private set => SetValue(AdvisorTextProperty, value);
+    }
 
     private static string ArchiveRoot => Path.Combine(GameBridge.ConfigDirectory, "agnet-analysis");
 
@@ -81,7 +86,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             Monitor.Stop();
             ClearLiveView();
         }
-        RosterStatus.Text = Monitor.Status;
+        RosterStatus.Text = Monitor.Failure ?? "";
     }
 
     internal void ClearLiveView()
@@ -90,25 +95,22 @@ public sealed partial class SceneView : UserControl, IDisposable
         stackStatsRequest?.Cancel();
         viewGeneration++;
         advisorRunning = false;
-        AdvisorButton.IsChecked = false;
         StackStatsButton.IsChecked = false;
         StackStatsButton.IsVisible = false;
         StackDetails.Content = null;
         liveStats = null;
         lastBonds = [];
         advisedRoster = null;
-        AdvisorAnswer.Text = "等待实况阵容同步";
+        AdvisorText = "";
         ResumeRoster.IsVisible = false;
         CaptureActions.IsVisible = Feedback.IsVisible = RosterControls.IsVisible = true;
         _path = null;
-        _archive = null;
         _preview?.Dispose();
         _preview = null;
-        Retry.IsEnabled = false;
         refreshPlanning = null;
         displayedRoster = null;
         Results.Content = null;
-        Feedback.Text = "本局阵容已清除";
+        Feedback.Text = "";
     }
 
     internal void Attach(SimulatorViewModel simulator, SettingsView settings)
@@ -154,11 +156,9 @@ public sealed partial class SceneView : UserControl, IDisposable
         displayedRoster = null;
         Results.Content = null;
         _path = null;
-        _archive = null;
         _preview?.Dispose();
         _preview = null;
-        Retry.IsEnabled = false;
-        Feedback.Text = "等待对局同步";
+        Feedback.Text = "";
         RefreshRoster();
     }
 
@@ -169,7 +169,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         if (advisedRoster != null && current != null && !advisedRoster.SameAdvice(current))
         {
             advisedRoster = null;
-            AdvisorAnswer.Text = "阵容或商店已变化，请刷新建议。";
+            AdvisorText = "阵容或商店已变化，请刷新建议。";
         }
         if (ResumeRoster.IsVisible)
         {
@@ -178,13 +178,13 @@ public sealed partial class SceneView : UserControl, IDisposable
                 + " · " + status;
             return;
         }
-        RosterStatus.Text = status;
+        RosterStatus.Text = current == null ? Monitor.Failure ?? "" : status;
         if (current == null)
         {
             if (displayedRoster != null)
             {
                 CancelPlan();
-                Feedback.Text = "保留上一份棋盘 · 等待休整期同步";
+                Feedback.Text = "";
             }
             return;
         }
@@ -197,27 +197,26 @@ public sealed partial class SceneView : UserControl, IDisposable
             ? "身份待同步 · 可用快捷截图核对" : "棋盘已自动更新";
     }
 
-    private async void CaptureScene(object? sender, RoutedEventArgs e) => await Run(null);
+    private async void CaptureScene(object? sender, RoutedEventArgs e) => await Run();
 
-    private async void OpenAdvisor(object? sender, RoutedEventArgs e)
+    internal async Task RequestAdviceAsync()
     {
-        if (AdvisorButton.IsChecked != true) return;
         var (live, _) = Monitor.Snapshot();
         if (PlanningPaused || Monitor.Progress.Phase is MatchPhase.Battle or MatchPhase.Result)
         {
-            AdvisorAnswer.Text = "等待休整期再生成建议。";
+            AdvisorText = "等待休整期再生成建议。";
             return;
         }
         if (live == null || (live.Units.Length == 0 && live.Shop == null) || live.Units.Any(u => u.Elite == null))
         {
-            AdvisorAnswer.Text = "场上和备战区的身份尚未完整同步。同步后可刷新建议。";
+            AdvisorText = "场上和备战区的身份尚未完整同步。同步后可刷新建议。";
             return;
         }
         if (advisorRunning) return;
         advisedRoster = null;
         var generation = viewGeneration;
         advisorRunning = true;
-        AdvisorAnswer.Text = "正在根据实况阵容计算…";
+        AdvisorText = "正在根据实况阵容计算…";
         try
         {
             var advice = await GameBridge.RunAsync<string>(new {
@@ -225,38 +224,16 @@ public sealed partial class SceneView : UserControl, IDisposable
                 units = live.Units, shop = live.Shop, bonds = Monitor.Progress.Bonds, preferred = _simulator?.HighlightTargets(_simulator.Target == null ? "preferred" : "both")
             }, 30);
             if (generation != viewGeneration) return;
-            AdvisorAnswer.Text = Monitor.Snapshot().Roster is { } latest && live.SameAdvice(latest) && !PlanningPaused
+            AdvisorText = Monitor.Snapshot().Roster is { } latest && live.SameAdvice(latest) && !PlanningPaused
                     ? $"{live.Turn} · 场上 {live.Units.Count(u => u.Row >= 0)} 人 · 备战 {live.Units.Count(u => u.Row < 0)} 人\n{advice}"
                     : "阵容或商店已变化，请刷新建议。";
             advisedRoster = live;
         }
-        catch (Exception ex) { if (generation == viewGeneration) AdvisorAnswer.Text = ex.Message; }
+        catch (Exception ex) { if (generation == viewGeneration) AdvisorText = ex.Message; }
         finally { if (generation == viewGeneration) advisorRunning = false; }
     }
 
-    private async void RetryScene(object? sender, RoutedEventArgs e)
-    {
-        if (_path != null) await Run(_path, _archive);
-    }
-
-    private async void ImportScene(object? sender, RoutedEventArgs e)
-    {
-        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (provider == null) return;
-        try
-        {
-            var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "导入完整游戏画面", AllowMultiple = false,
-                FileTypeFilter = [FilePickerFileTypes.ImageAll]
-            });
-            if (files.FirstOrDefault()?.TryGetLocalPath() is { } path)
-                await Run(path);
-        }
-        catch (Exception error) { Feedback.Text = error.Message; }
-    }
-
-    private async Task Run(string? path, SceneArchive? archive = null)
+    private async Task Run()
     {
         if (_settings == null || !Actions.IsEnabled || TopLevel.GetTopLevel(this) is not Window) return;
         if (_capturing) { Feedback.Text = "正在截取场面，请稍后再试"; return; }
@@ -264,36 +241,25 @@ public sealed partial class SceneView : UserControl, IDisposable
         int generation = viewGeneration;
         displayedRoster = null;
         Actions.IsEnabled = false;
-        Retry.IsEnabled = false;
         _path = null;
-        _archive = null;
         Results.Content = null;
         _preview?.Dispose();
         _preview = null;
+        SceneArchive? archive = null;
+        _capturing = true;
         try
         {
-            if (path == null)
-            {
-                var device = _settings.Selected;
-                archive = new SceneArchive(ArchiveRoot, device.Id) { Source = _settings.RequestedSource() };
-                archive.Record("capturing");
-                Feedback.Text = "正在记录商店并等待棋盘稳定，请勿操作游戏";
-                _capturing = true;
-                try
-                {
-                    var frame = await _settings.CaptureAsync(archive.ImagePath, archive.ShopPath);
-                    archive.Paired = frame.Paired;
-                    archive.CaptureNote = frame.CaptureNote;
-                    archive.Source = archive.Source.WithFrame(frame);
-                }
-                finally { _capturing = false; }
-                path = archive.ImagePath;
-                if (generation != viewGeneration) return;
-            }
-            else archive?.BeginRetry();
+            var device = _settings.Selected;
+            archive = new SceneArchive(ArchiveRoot, device.Id) { Source = _settings.RequestedSource() };
+            archive.Record("capturing");
+            Feedback.Text = "正在记录商店并等待棋盘稳定，请勿操作游戏";
+            var frame = await _settings.CaptureAsync(archive.ImagePath, archive.ShopPath);
+            archive.Paired = frame.Paired;
+            archive.CaptureNote = frame.CaptureNote;
+            archive.Source = archive.Source.WithFrame(frame);
+            var path = archive.ImagePath;
+            if (generation != viewGeneration) return;
             _path = path;
-            _archive = archive;
-            Retry.IsEnabled = true;
             archive?.Record("analyzing");
             Feedback.Text = (archive?.CaptureNote is { Length: > 0 } note ? note + " · " : "") + "正在本地识别场面和干员…";
             _preview = new Bitmap(path);
@@ -306,7 +272,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             archive = null;
             if (generation != viewGeneration) return;
             ShowResult(path, _preview, result);
-            Feedback.Text = _archive == null ? "识别完成 · 手动导入" : "识别完成 · 截图和结果已归档";
+            Feedback.Text = "识别完成 · 截图和结果已归档";
         }
         catch (Exception error)
         {
@@ -315,7 +281,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             try { archive?.Record("failed", error: error.Message); }
             catch (Exception io) { Feedback.Text += $" · 归档失败 {io.Message}"; }
         }
-        finally { Actions.IsEnabled = true; }
+        finally { _capturing = false; Actions.IsEnabled = true; }
     }
 
     private void ShowResult(string? path, Bitmap? preview, SceneReview result, CurrentRoster? live = null)

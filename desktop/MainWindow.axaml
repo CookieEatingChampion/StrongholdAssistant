@@ -478,38 +478,31 @@
                   ToolTip.Tip="自动同步开局禁用和实况棋盘"/>
           <ToggleButton Content="商店高亮" IsChecked="{Binding #HighlightButton.IsChecked, Mode=TwoWay}"/>
           <TextBlock Name="PhaseLabel" Text="等待开局" VerticalAlignment="Center" FontWeight="SemiBold"/>
-          <Button Name="PreviousPhase" Content="上一阶段" Click="StepPhase" IsEnabled="False"/>
-          <Button Name="NextPhase" Content="下一阶段" Click="StepPhase"/>
-          <Button Name="AutoPhase" Content="恢复自动" Click="FollowPhase" IsVisible="False"/>
           <Button Name="ClearTarget" Content="清除目标" Click="RemoveTarget" IsVisible="False" MaxWidth="205"/>
-          <TextBlock Name="SessionHint" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="410" Text="可从开局或局中启动，手动切换阶段仅用于测试"/>
+          <TextBlock Name="SessionHint" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="410"/>
         </WrapPanel>
         <Grid Grid.Row="1" x:Name="SessionDashboard" ColumnDefinitions="1*,1.85*"
               Margin="12,4,12,12" ColumnSpacing="10">
-          <Grid RowDefinitions="Auto,*" RowSpacing="6">
-            <TextBlock Text="开局分析" FontWeight="SemiBold"/>
-            <local:OpeningView Grid.Row="1" x:Name="OpeningPage" />
-          </Grid>
+          <local:OpeningView x:Name="OpeningPage" />
           <Grid Grid.Column="1">
             <Grid.RowDefinitions>
               <RowDefinition Height="1.6*" MinHeight="225"/>
-              <RowDefinition Height="10"/>
-              <RowDefinition Height="1*" MinHeight="130"/>
+              <RowDefinition Height="8"/>
+              <RowDefinition Height="1*" MinHeight="110"/>
+              <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <Grid RowDefinitions="Auto,*" RowSpacing="6">
-              <TextBlock Text="场面分析" FontWeight="SemiBold"/>
-              <local:SceneView Grid.Row="1" x:Name="ScenePage" />
-            </Grid>
-            <GridSplitter Grid.Row="1" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
+            <local:SceneView x:Name="ScenePage" />
+            <GridSplitter x:Name="RecommendationSplitter" Grid.Row="1" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
                           Height="6" VerticalAlignment="Center" HorizontalAlignment="Stretch"
                           Background="{DynamicResource AssistantBorder}" ToolTip.Tip="拖动调整场面分析和阵容推荐高度"/>
-            <suki:GlassCard Grid.Row="2" Name="SessionRecommendations" Padding="8"
-                            DataContext="{Binding #OpeningPage}">
-              <Grid RowDefinitions="Auto,Auto,*" RowSpacing="5">
-                <TextBlock Text="本局推荐 · 相似阵容聚类" FontWeight="SemiBold"/>
-                <TextBlock Grid.Row="1" Text="{ReflectionBinding RecommendationsStatus}"
+            <Expander Grid.Row="2" Name="SessionRecommendations" Header="本局推荐" IsExpanded="True"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                      Expanded="ResizeRecommendations" Collapsed="ResizeRecommendations"
+                      DataContext="{Binding #OpeningPage}">
+              <Grid RowDefinitions="Auto,*" RowSpacing="5">
+                <TextBlock Text="{ReflectionBinding RecommendationsStatus}"
                            TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"/>
-                <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
                   <ItemsControl ItemsSource="{ReflectionBinding Recommendations}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="local:RecommendationCard">
@@ -517,6 +510,15 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+            </Expander>
+            <suki:GlassCard Grid.Row="3" Padding="8" Margin="0,6,0,0">
+              <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="4">
+                <TextBlock Text="战术顾问" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Button Grid.Column="1" Name="RefreshAdvisorButton" Content="生成建议" Click="RefreshAdvisor"/>
+                <ScrollViewer Grid.Row="1" Grid.ColumnSpan="2" MaxHeight="90">
+                  <SelectableTextBlock Name="AdvisorAnswer" Text="{Binding #ScenePage.AdvisorText}" TextWrapping="Wrap"/>
                 </ScrollViewer>
               </Grid>
             </suki:GlassCard>
@@ -538,9 +540,11 @@
     <suki:GlassCard Grid.Column="1" x:Name="LogPanel" IsOpaque="True" Width="228"
                     IsVisible="{Binding #LogToggle.IsChecked}" Margin="0,42,12,12" Padding="10">
       <Grid RowDefinitions="Auto,*" RowSpacing="8">
-        <Grid ColumnDefinitions="*,Auto">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
           <TextBlock Text="运行日志" Classes="section" VerticalAlignment="Center" />
-          <Button Grid.Column="1" Content="清空" Click="ClearRuntimeLog" FontSize="{DynamicResource AssistantFont12}" Padding="6,3"
+          <ToggleButton Grid.Column="1" x:Name="LogDetails" Content="详情" IsCheckedChanged="SwitchLogDetail"
+                        ToolTip.Tip="查看网络解析与禁用同步详情" Padding="6,3"/>
+          <Button Grid.Column="2" Content="清空" Click="ClearRuntimeLog" FontSize="{DynamicResource AssistantFont12}" Padding="6,3"
                   AutomationProperties.Name="清空运行日志" />
         </Grid>
         <ScrollViewer Grid.Row="1" x:Name="LogScroll" HorizontalScrollBarVisibility="Disabled">

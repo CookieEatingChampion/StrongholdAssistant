@@ -1,9 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform.Storage;
 
 namespace StrongholdAssistant.Desktop;
 
@@ -13,11 +10,9 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
     private SettingsView? _settings;
     private string? _image;
     private string? _temporary;
-    private Bitmap? _preview;
     private bool _busy;
     private bool _showOperatorBonds;
-    private string _status = "导入、拖入或快捷截取开局画面";
-    private string _ocrLines = "";
+    private string _status = "";
     private string _recommendationsStatus = "完成开局分析后显示 5 组代表阵容";
     private RecommendationCard[] _recommendations = [];
 
@@ -63,28 +58,19 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         revision++;
         confirmed = null;
         BanDetails.IsVisible = false;
-        _preview?.Dispose();
-        _preview = null;
         _image = null;
-        OcrLines = "";
-        Status = "等待下一局开局画面";
-        Changed(nameof(Preview), nameof(CanRecognize));
+        Status = "";
         Check(MainChoices, []);
         Check(SubChoices, []);
         Check(Training, []);
         SelectedMap = Maps.FirstOrDefault();
         SelectedBoss = Bosses.FirstOrDefault();
         Recommendations = [];
-        RecommendationsStatus = "等待开局";
+        RecommendationsStatus = "";
         Available = [];
         PreferredBans = [];
         Changed(nameof(Available), nameof(PreferredBans));
         _simulator?.ApplyOpening(new HashSet<string>(), null, preserveDraft: true);
-    }
-
-    internal void ShowNetworkStatus(string message)
-    {
-        if (!Busy && _image == null && confirmed == null && Status != message) Status = message;
     }
 
     internal bool OpeningBlocked { get; private set; }
@@ -162,20 +148,16 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
     public string Status
     {
         get => _status;
-        private set { _status = value; Changed(nameof(Status)); }
+        private set { _status = value; Changed(nameof(Status), nameof(HasStatus)); }
     }
-    public string OcrLines
-    {
-        get => _ocrLines;
-        private set { _ocrLines = value; Changed(nameof(OcrLines)); }
-    }
-    public Bitmap? Preview => _preview;
+    public bool HasStatus => !string.IsNullOrWhiteSpace(Status);
+    public string TrainingSummary => $"已选 {Training.Count(choice => choice.Checked)} 项";
+
     public bool Busy
     {
         get => _busy;
-        private set { _busy = value; Changed(nameof(Busy), nameof(CanRecognize)); }
+        private set { _busy = value; Changed(nameof(Busy)); }
     }
-    public bool CanRecognize => !Busy && _image != null;
     public bool ShowOperatorBonds
     {
         get => _showOperatorBonds;
@@ -199,10 +181,15 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         SubChoices = catalog.Bonds.Where(b => b.Bannable && b.Kind == "副盟约")
             .Select(b => new OpeningChoice(b.Name, b.Kind)).ToArray();
         Training = catalog.Training.Select(group => new OpeningChoice(group.Name)).ToArray();
+        foreach (var choice in Training)
+            choice.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(OpeningChoice.Checked)) Changed(nameof(TrainingSummary));
+            };
         Maps = [new("", "地图待确认"), ..catalog.Maps.Select(map => new NamedChoice(map.Id, map.Name))];
         Bosses = [new("", "Boss 待确认"), ..catalog.Bosses.DistinctBy(boss => boss.Name)
             .Select(boss => new NamedChoice(boss.Id, boss.Name))];
-        Changed(nameof(MainChoices), nameof(SubChoices), nameof(Training), nameof(Maps), nameof(Bosses));
+        Changed(nameof(MainChoices), nameof(SubChoices), nameof(Training), nameof(TrainingSummary), nameof(Maps), nameof(Bosses));
         SelectedMap = Maps[0];
         SelectedBoss = Bosses[0];
         try { await RefreshHistory(); }
@@ -225,35 +212,6 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         finally { Busy = false; }
     }
 
-    private async void ChooseFile(object? sender, RoutedEventArgs e)
-    {
-        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (provider == null)
-            return;
-        var choices = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            AllowMultiple = false, Title = "选择开局截图",
-            FileTypeFilter = [FilePickerFileTypes.ImageAll]
-        });
-        if (choices.FirstOrDefault()?.TryGetLocalPath() is { } path)
-            await Run(() => Recognize(path));
-    }
-
-    private void ResizeScreenshotPreview(object? sender, SizeChangedEventArgs e)
-    {
-        if (sender is Border preview && e.WidthChanged && e.NewSize.Width > 0)
-            preview.Height = Math.Min(190, Math.Round(e.NewSize.Width * 9 / 16));
-    }
-
-    private void DragOver(object? sender, DragEventArgs e) =>
-        e.DragEffects = !Busy && e.DataTransfer.TryGetFiles()?.Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
-
-    private async void DropImage(object? sender, DragEventArgs e)
-    {
-        if (e.DataTransfer.TryGetFiles()?.FirstOrDefault()?.TryGetLocalPath() is { } path)
-            await Run(() => Recognize(path));
-    }
-
     private async void Capture(object? sender, RoutedEventArgs e) => await Run(async () =>
     {
         if (_settings == null)
@@ -272,23 +230,13 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         }
     });
 
-    private async void RetryRecognition(object? sender, RoutedEventArgs e)
-    {
-        if (_image is { } path)
-            await Run(() => Recognize(path, _temporary == path));
-    }
-
     private async Task Recognize(string path, bool temporary = false, Recognition? known = null, Func<bool>? active = null)
     {
         var version = revision;
-        var image = new Bitmap(path);
-        _preview?.Dispose();
-        _preview = image;
         if (_temporary != null && _temporary != path)
             File.Delete(_temporary);
         _temporary = temporary ? path : null;
         _image = path;
-        Changed(nameof(Preview), nameof(CanRecognize));
 
         string[] Current(IReadOnlyList<OpeningChoice> options) => options.Where(p => p.Checked).Select(p => p.Name).ToArray();
         var mainBefore = Current(MainChoices);
@@ -300,7 +248,6 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
         var result = known ?? await (_settings ?? throw new InvalidOperationException("识别服务尚未就绪"))
             .RecognizeAsync(path);
         if (version != revision || active != null && !active()) return;
-        OcrLines = string.Join('\n', result.Lines);
         if (SelectedBoss == bossBefore && Bosses.FirstOrDefault(b => b.Id == result.BossId) is { } boss)
             SelectedBoss = boss;
         if (result.Training.Length > 0 && Current(Training).SequenceEqual(trainingBefore))
@@ -427,7 +374,6 @@ public sealed partial class OpeningView : UserControl, INotifyPropertyChanged, I
 
     public void Dispose()
     {
-        _preview?.Dispose();
         if (_temporary != null && File.Exists(_temporary))
             File.Delete(_temporary);
     }

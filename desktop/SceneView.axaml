@@ -5,18 +5,12 @@
     <StackPanel Spacing="3">
       <WrapPanel ItemSpacing="6" LineSpacing="4" Name="Actions" IsEnabled="False">
         <WrapPanel Name="CaptureActions" ItemSpacing="6" LineSpacing="4">
-        <Button Content="快捷截图" Click="CaptureScene"/>
-        <Button Content="导入截图" Click="ImportScene"/>
-        <Button Content="重新识别" Name="Retry" Click="RetryScene" IsEnabled="False"/>
+        <Button Content="截取棋盘" Click="CaptureScene"/>
         <Button Content="打开归档" Click="OpenArchive"/>
         </WrapPanel>
-        <ToggleButton Name="AdvisorButton" Content="战术顾问" IsCheckedChanged="OpenAdvisor"/>
         <ToggleButton Name="StackStatsButton" Content="叠层统计" IsVisible="False"/>
 
       </WrapPanel>
-      <ScrollViewer IsVisible="{Binding #AdvisorButton.IsChecked}" MaxHeight="96">
-        <SelectableTextBlock Name="AdvisorAnswer" Text="等待实况阵容同步" TextWrapping="Wrap"/>
-      </ScrollViewer>
       <ScrollViewer IsVisible="{Binding #StackStatsButton.IsChecked}" MaxHeight="108">
         <ContentControl Name="StackDetails" />
       </ScrollViewer>
@@ -32,10 +26,8 @@
             Background="{DynamicResource AssistantTile}">
       <ContentControl Name="Results" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="460">
-          <TextBlock Text="场面分析" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
-          <TextBlock Text="准备阶段使用快捷截图，自动记录并收起商店，再核对场上干员。已收起时直接截图。"
+          <TextBlock Text="准备阶段使用「截取棋盘」，自动记录并收起商店，再核对场上干员。已收起时直接截图。"
                      TextWrapping="Wrap" TextAlignment="Center"/>
-          <TextBlock Text="手动导入的图片不会自动归档" Opacity="0.7" HorizontalAlignment="Center"/>
         </StackPanel>
       </ContentControl>
     </Border>

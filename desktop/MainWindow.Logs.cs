@@ -12,6 +12,7 @@ public sealed partial class MainWindow
 {
     private const int LogCapacity = 200;
     private readonly ObservableCollection<RuntimeLogEntry> _runtimeLog = [];
+    private readonly ObservableCollection<RuntimeLogEntry> _detailLog = [];
     private bool _connectionShown;
     private static readonly object FileLogLock = new();
     private bool _logClosed;
@@ -67,10 +68,12 @@ public sealed partial class MainWindow
         if (!ShowInPanel(source, message))
             return;
 
-        _runtimeLog.Add(new($"{now:HH:mm:ss}  {source}", message));
-        if (_runtimeLog.Count > LogCapacity)
-            _runtimeLog.RemoveAt(0);
-        if (LogPanel.IsVisible)
+        bool detail = source is "开局解析" or "禁用同步";
+        var entries = detail ? _detailLog : _runtimeLog;
+        entries.Add(new($"{now:HH:mm:ss}  {source}", message));
+        if (entries.Count > LogCapacity)
+            entries.RemoveAt(0);
+        if (LogPanel.IsVisible && ReferenceEquals(LogEntries.ItemsSource, entries))
             Dispatcher.UIThread.Post(LogScroll.ScrollToEnd, DispatcherPriority.Background);
     }
 
@@ -133,5 +136,16 @@ public sealed partial class MainWindow
             Dispatcher.UIThread.Post(LogScroll.ScrollToEnd, DispatcherPriority.Background);
     }
 
-    private void ClearRuntimeLog(object? sender, RoutedEventArgs e) => _runtimeLog.Clear();
+    private void SwitchLogDetail(object? sender, RoutedEventArgs e)
+    {
+        if (LogEntries == null || sender is not ToggleButton toggle) return;
+        LogEntries.ItemsSource = toggle.IsChecked == true ? _detailLog : _runtimeLog;
+        Dispatcher.UIThread.Post(LogScroll.ScrollToEnd, DispatcherPriority.Background);
+    }
+
+    private void ClearRuntimeLog(object? sender, RoutedEventArgs e)
+    {
+        _runtimeLog.Clear();
+        _detailLog.Clear();
+    }
 }

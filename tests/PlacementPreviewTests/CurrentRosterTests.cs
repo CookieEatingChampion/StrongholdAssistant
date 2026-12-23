@@ -290,12 +290,15 @@ internal static class CurrentRosterTests
         window.Show();
         window.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 1;
         void Step(string name) => window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Step("NextPhase");
-        Step("NextPhase");
-        if (!window.FindControl<TextBlock>("PhaseLabel")!.Text!.Contains("休整期")) throw new Exception("Prep phase");
-        Step("PreviousPhase");
-        if (!window.FindControl<TextBlock>("PhaseLabel")!.Text!.Contains("禁用分析")) throw new Exception("Opening phase");
+        if (window.FindControl<Button>("PreviousPhase") != null || window.FindControl<Button>("NextPhase") != null)
+            throw new Exception("Test phase controls must be hidden in the session dashboard");
         var opening = window.FindControl<OpeningView>("OpeningPage")!;
+        var ready = opening.InitializeCatalogAsync(sim.Catalog!, sim, window.FindControl<SettingsView>("SettingsPage")!);
+        until(() => ready.IsCompleted);
+        ready.GetAwaiter().GetResult();
+        if (opening.Training.Count == 0) throw new Exception("Training options are missing");
+        opening.Training[0].Checked = true;
+        if (opening.TrainingSummary != "已选 1 项") throw new Exception("Training count did not update");
         var library = window.FindControl<RecommendationTemplate>("RecommendationPage")!;
         library.AttachCatalog(sim.Catalog!, sim);
         var cards = library.PrepareCards([new("sample", "空弦与佩佩", "", "local", "", "", "", "", "", 0, 0,
@@ -303,10 +306,9 @@ internal static class CurrentRosterTests
         typeof(OpeningView).GetProperty(nameof(OpeningView.Recommendations))!.SetValue(opening, cards);
         Dispatcher.UIThread.RunJobs();
         using (var shot = window.CaptureRenderedFrame()) shot!.Save("debug/opening-cards.png");
-        Step("NextPhase");
         Dispatcher.UIThread.RunJobs();
         var scene = window.FindControl<SceneView>("ScenePage")!;
-        var recommendations = window.FindControl<ContentControl>("SessionRecommendations")!;
+        var recommendations = window.FindControl<Expander>("SessionRecommendations")!;
         var dashboard = window.FindControl<Grid>("SessionDashboard")!;
         var scenePosition = scene.TranslatePoint(default, dashboard);
         var openingPosition = opening.TranslatePoint(default, dashboard);
@@ -319,6 +321,11 @@ internal static class CurrentRosterTests
         var cardView = recommendations.GetVisualDescendants().OfType<RecommendationCardView>().Single();
         if (!cardView.GetVisualDescendants().OfType<Image>().Any(i => i.Source != null))
             throw new Exception("Opening recommendation portraits missing");
+        recommendations.IsExpanded = false;
+        Dispatcher.UIThread.RunJobs();
+        if (window.FindControl<GridSplitter>("RecommendationSplitter")!.IsVisible)
+            throw new Exception("Collapsed recommendation still reserves resizing space");
+        recommendations.IsExpanded = true;
         scene.Attach(sim, window.FindControl<SettingsView>("SettingsPage")!);
         Dispatcher.UIThread.RunJobs();
         void Click(string name)
@@ -361,14 +368,21 @@ internal static class CurrentRosterTests
         Feed(4);
         scene.RefreshRoster();
         Dispatcher.UIThread.RunJobs();
+        var logs = window.FindControl<ItemsControl>("LogEntries")!;
+        var details = window.FindControl<Avalonia.Controls.Primitives.ToggleButton>("LogDetails")!;
+        bool HasPacketLog() => logs.Items.OfType<RuntimeLogEntry>().Any(row => row.Heading.Contains("开局解析"));
+        if (HasPacketLog()) throw new Exception("Packet log appeared in the primary panel");
+        details.IsChecked = true;
+        if (!HasPacketLog()) throw new Exception("Packet log was not preserved in details");
+        details.IsChecked = false;
         Click("叠层统计");
         var labels = scene.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
         if (!labels.Any(t => t?.Contains("42 层 · 3 人 · 已激活") == true)) throw new Exception("Bond display");
         if (!labels.Any(t => t?.StartsWith("未穿戴 1 件") == true) ||
             !labels.Any(t => t?.StartsWith("已穿戴 1 件") == true)) throw new Exception("Equipment panel");
         Click("叠层统计");
-        Click("战术顾问");
-        var advisor = scene.FindControl<SelectableTextBlock>("AdvisorAnswer")!;
+        Step("RefreshAdvisorButton");
+        var advisor = window.FindControl<SelectableTextBlock>("AdvisorAnswer")!;
         until(() => advisor.Text?.Contains("金币 1 · 商店 3 级 · 免费刷新 待确认") == true);
         sim.SyncMap(map.Id);
         scene.MapChanged();
@@ -378,7 +392,6 @@ internal static class CurrentRosterTests
         Click("叠层统计");
         sim.ApplyOpening(new HashSet<string>(),null);
         scene.MapChanged();
-        Click("战术顾问");
         Dispatcher.UIThread.RunJobs();
         using var frame = window.CaptureRenderedFrame();
         frame!.Save("debug/current-roster.png");
@@ -410,7 +423,7 @@ internal static class CurrentRosterTests
             tracker.Observe(MatchPhase.Prep, 1) != SessionAction.NewMatch ||
             tracker.Observe(MatchPhase.Prep, 1) != SessionAction.Follow)
             throw new Exception("Session incorrectly restarted opening capture");
-        Click("战术顾问");
+        Step("RefreshAdvisorButton");
         until(() => advisor.Text?.Contains("金币 1 · 商店 3 级 · 免费刷新 待确认") == true);
         var advice = advisor.Text;
         var battle = Packet([1,4,5,0,0,0,0,0,0,0,0], 302, seq);

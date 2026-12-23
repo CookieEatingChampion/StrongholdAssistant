@@ -45,7 +45,7 @@ public sealed partial class MainWindow
     private static readonly string[] PhaseNames = ["等待开局", "禁用分析", "休整期", "战斗中", "结算"];
     private readonly DispatcherTimer companionTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private MatchPhase phase;
-    private bool testingPhase, probing;
+    private bool probing;
     private long nextProbe;
     private int generation, lastTurn;
     private string? syncedMap;
@@ -91,7 +91,7 @@ public sealed partial class MainWindow
 
     private void VisualRound(int turn)
     {
-        if (!companionTimer.IsEnabled || testingPhase || ScenePage.Monitor.Connected) return;
+        if (!companionTimer.IsEnabled || ScenePage.Monitor.Connected) return;
         if (turn == 1 && lastTurn > 1)
         {
             session = new();
@@ -142,7 +142,7 @@ public sealed partial class MainWindow
             ScenePage.MapChanged();
             if (WorkspaceTabs.SelectedItem == LibraryTab)
                 _ = RecommendationPage.LoadAsync(OpeningPage.RecommendationContext);
-            if (!testingPhase && companionTimer.IsEnabled && phase == MatchPhase.Waiting && !probing)
+            if (companionTimer.IsEnabled && phase == MatchPhase.Waiting && !probing)
             {
                 openingDone = true;
                 SetPhase(MatchPhase.Prep);
@@ -161,14 +161,13 @@ public sealed partial class MainWindow
 
     private void ToggleCompanion(object? sender, RoutedEventArgs e)
     {
-        testingPhase = false;
         if (companionTimer.IsEnabled)
         {
             companionTimer.Stop();
             ScenePage.Listening = false;
             ResetSession();
             CompanionButton.Content = "启动进程";
-            SessionHint.Text = "进程已停止";
+            SessionHint.Text = "";
             return;
         }
         ResetSession();
@@ -178,27 +177,27 @@ public sealed partial class MainWindow
         PollSession();
     }
 
-    private void StepPhase(object? sender, RoutedEventArgs e)
-    {
-        CancelProbe();
-        testingPhase = true;
-        SetPhase((MatchPhase)Math.Clamp((int)phase + (sender == PreviousPhase ? -1 : 1), 0, PhaseNames.Length - 1));
-    }
+    private async void RefreshAdvisor(object? sender, RoutedEventArgs e) =>
+        await ScenePage.RequestAdviceAsync();
 
-    private void FollowPhase(object? sender, RoutedEventArgs e)
+    private GridLength recommendationHeight = new(1, GridUnitType.Star);
+
+    private void ResizeRecommendations(object? sender, RoutedEventArgs e)
     {
-        testingPhase = false;
-        SetPhase(openingDone ? ScenePage.Monitor.Progress.Phase ?? MatchPhase.Prep : MatchPhase.Waiting);
-        if (companionTimer.IsEnabled) PollSession();
+        if (sender is not Expander expander || e.Source != expander ||
+            expander.Parent is not Grid grid || RecommendationSplitter == null) return;
+        var row = grid.RowDefinitions[Grid.GetRow(expander)];
+        if (!expander.IsExpanded && !row.Height.IsAuto)
+            recommendationHeight = row.Height;
+        row.MinHeight = expander.IsExpanded ? 110 : 0;
+        row.Height = expander.IsExpanded ? recommendationHeight : GridLength.Auto;
+        RecommendationSplitter.IsVisible = expander.IsExpanded;
     }
 
     private void ShowPhase()
     {
-        PhaseLabel.Text = (testingPhase ? "测试 · " : "") + PhaseNames[(int)phase] +
+        PhaseLabel.Text = PhaseNames[(int)phase] +
             (_simulator.SessionMap is { } m ? " · " + m.Name : "");
-        PreviousPhase.IsEnabled = phase != MatchPhase.Waiting;
-        NextPhase.IsEnabled = phase != MatchPhase.Result;
-        AutoPhase.IsVisible = testingPhase;
     }
 
     private void SetPhase(MatchPhase next)
@@ -206,9 +205,9 @@ public sealed partial class MainWindow
         phase = next;
         ScenePage.SetPlanningPaused(phase is MatchPhase.Battle or MatchPhase.Result);
         ShowPhase();
-        SessionHint.Text = testingPhase ? "自动切换已暂停 · 不改变游戏进度" : next switch
+        SessionHint.Text = next switch
         {
-            MatchPhase.Waiting => "等待开局禁用同步",
+            MatchPhase.Waiting => "",
             MatchPhase.Opening => "核对地图和禁用后，可在阵容库选择目标",
             MatchPhase.Prep => "实况自动更新 · 可切换站位偏好",
             MatchPhase.Battle => "战斗中暂停站位计算",
@@ -216,10 +215,9 @@ public sealed partial class MainWindow
         };
     }
 
-    private void ShowBanStatus(string message)
+    private void ShowBanStatus(string message, bool visible = true)
     {
-        SessionHint.Text = message;
-        OpeningPage.ShowNetworkStatus(message);
+        SessionHint.Text = visible ? message : "";
         if (lastBanStatus == message) return;
         lastBanStatus = message;
         AppendLog("禁用同步", message);
@@ -227,7 +225,7 @@ public sealed partial class MainWindow
 
     private async void PollSession()
     {
-        if (_closed || testingPhase || !companionTimer.IsEnabled) return;
+        if (_closed || !companionTimer.IsEnabled) return;
         if (ScenePage.Monitor.TryTakeMatchEnd())
         {
             ResetSession();
@@ -276,8 +274,7 @@ public sealed partial class MainWindow
                 holding = true;
                 if (probing) CancelProbe();
                 ScenePage.SetPlanningPaused(true);
-                SessionHint.Text = openingDone ? "等待对局同步 · 保留当前界面" :
-                    "等待禁用同步 · 可在开局分析手动补录";
+                SessionHint.Text = "";
                 AppendLog("本局", "阶段暂不可用，保留本局数据，暂停开局截图");
             }
             return;
@@ -360,14 +357,14 @@ public sealed partial class MainWindow
         {
             var detail = ScenePage.Monitor.Failure;
             var hint = detail ?? (progress.Round > 0
-                ? "本局禁用尚未同步 · 可在开局分析手动补录"
+                ? "本局禁用尚未同步 · 可用截图识别"
                 : "等待开局禁用同步");
-            ShowBanStatus(hint);
+            ShowBanStatus(hint, detail != null || progress.Round > 0);
             return;
         }
         if (OpeningPage.OpeningBlocked)
         {
-            SessionHint.Text = "自动操作已暂停 · 可导入截图或重新启动进程";
+            SessionHint.Text = "自动操作已暂停 · 可用截图识别";
             return;
         }
         if (probing || Environment.TickCount64 < nextProbe) return;
@@ -375,7 +372,7 @@ public sealed partial class MainWindow
         var id = generation;
         try
         {
-            bool Active() => !_closed && generation == id && companionTimer.IsEnabled && !testingPhase;
+            bool Active() => !_closed && generation == id && companionTimer.IsEnabled;
             var captured = await OpeningPage.ProbeAsync(Active);
             if (!Active()) return;
             if (captured)
