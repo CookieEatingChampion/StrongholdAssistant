@@ -139,6 +139,10 @@ internal sealed class RosterMonitor : IDisposable
                         state.Candidates = [];
                     }
                     if (connection != null && CurrentTime - lastSeen > 12000) Reset("等待当前对局");
+                    bool resumed = downstream.RecoverExpired(true, state);
+                    resumed |= upstream.RecoverExpired(false, state);
+                    room.RecoverExpired(true, state, isRoom: true);
+                    if (resumed) ShopChanged?.Invoke();
                 }
                 if (token.WaitHandle.WaitOne(12)) break;
             }
@@ -206,6 +210,7 @@ internal sealed class RosterMonitor : IDisposable
             if (server && connection == null && (tcp[13] & 0x12) == 0x12)
             {
                 connection = key;
+                downstream.Begin(unchecked(U32(tcp[4..]) + 1));
                 lastSeen = CurrentTime;
             }
             return;
@@ -236,21 +241,95 @@ internal sealed class RosterMonitor : IDisposable
         private readonly byte[] buffer = new byte[65544];
         private int used;
         private uint? next;
-        internal void Clear() { next = null; used = 0; Array.Clear(buffer); }
+        private readonly Dictionary<uint, byte[]> pending = [];
+        private int pendingBytes;
+        private long gapSince;
+        private const int ReorderTimeoutMs = 1500;
+        private const int MaxPendingBytes = 512 * 1024;
+        private const int MaxPendingSegments = 96;
+
+        internal void Clear()
+        {
+            next = null;
+            used = 0;
+            pending.Clear();
+            pendingBytes = 0;
+            gapSince = 0;
+            Array.Clear(buffer);
+        }
+
+        internal void Begin(uint sequence) => next = sequence;
 
         internal void Append(ReadOnlySpan<byte> data, uint sequence, bool server, RosterState state, bool isRoom = false)
         {
-            int delta = unchecked((int)(sequence - (next ?? sequence)));
-            if (delta > 0)
+            if (unchecked((int)(sequence - (next ?? sequence))) > 0)
             {
-                int usedBeforeGap = used;
-                Clear();
-                if (!isRoom)
-                {
-                    if (server && usedBeforeGap > 0) state.ReportOpening("对局下行数据不连续 · 丢弃尚未收全的帧");
-                    state.Reset("对局数据不连续，等待重新同步");
-                }
+                if (pending.TryGetValue(sequence, out var existing) && existing.Length >= data.Length) return;
+                pending[sequence] = data.ToArray();
+                pendingBytes += data.Length - (existing?.Length ?? 0);
+                if (gapSince == 0) gapSince = CurrentTime;
+                if (pending.Count > MaxPendingSegments || pendingBytes > MaxPendingBytes)
+                    RecoverGap(server, state, isRoom);
+                return;
             }
+
+            bool waiting = pending.Count > 0;
+            Parse(data, sequence, server, state, isRoom);
+            Drain(server, state, isRoom);
+            if (waiting && pending.Count == 0 && next.HasValue && server && !isRoom)
+                state.ReportOpening("对局下行分段已补齐 · 已继续解析");
+        }
+
+        internal bool RecoverExpired(bool server, RosterState state, bool isRoom = false)
+        {
+            if (gapSince == 0 || CurrentTime - gapSince < ReorderTimeoutMs) return false;
+            RecoverGap(server, state, isRoom);
+            return true;
+        }
+
+        private void RecoverGap(bool server, RosterState state, bool isRoom)
+        {
+            if (next is not uint expected || pending.Count == 0) return;
+            uint first = pending.Keys.MinBy(sequence => unchecked((int)(sequence - expected)));
+            if (server && !isRoom)
+            {
+                state.ReportOpening($"对局下行分段未补齐 · 缺 {unchecked(first - expected)} 字节 · 重新同步");
+                state.Reset("对局数据不连续，等待重新同步");
+            }
+            if (isRoom) state.Candidates = [];
+            used = 0;
+            next = first;
+            gapSince = CurrentTime;
+            Drain(server, state, isRoom);
+            // Bound memory even when queued segments contain several distinct gaps.
+            if (pending.Count > MaxPendingSegments || pendingBytes > MaxPendingBytes) Clear();
+        }
+
+        private void Drain(bool server, RosterState state, bool isRoom)
+        {
+            while (next is uint expected)
+            {
+                uint? ready = null;
+                foreach (uint sequence in pending.Keys)
+                {
+                    if (unchecked((int)(sequence - expected)) <= 0)
+                    {
+                        ready = sequence;
+                        break;
+                    }
+                }
+                if (ready is not uint start) break;
+                byte[] segment = pending[start];
+                pending.Remove(start);
+                pendingBytes -= segment.Length;
+                Parse(segment, start, server, state, isRoom);
+            }
+            if (pending.Count == 0) gapSince = 0;
+        }
+
+        private void Parse(ReadOnlySpan<byte> data, uint sequence, bool server, RosterState state, bool isRoom)
+        {
+            int delta = unchecked((int)(sequence - (next ?? sequence)));
             if (delta <= -data.Length) return;
             next = unchecked(sequence + (uint)data.Length);
             if (delta < 0) data = data[-delta..];

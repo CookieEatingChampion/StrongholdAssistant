@@ -119,10 +119,19 @@ internal static class CurrentRosterTests
         BinaryPrimitives.WriteUInt16BigEndian(firstPart.AsSpan(16), (ushort)(firstPart.Length - 14));
         listener.Feed(firstPart);
         if (listener.Progress.Bans != null) throw new Exception("Incomplete match frame applied");
-        var secondPart = matchFrame[..54].Concat(matchFrame[split..]).ToArray();
-        BinaryPrimitives.WriteUInt16BigEndian(secondPart.AsSpan(16), (ushort)(secondPart.Length - 14));
-        BinaryPrimitives.WriteUInt32BigEndian(secondPart.AsSpan(38), 11 + split - 54);
-        listener.Feed(secondPart);
+        byte[] SliceFrame(int start, int end)
+        {
+            var segment = matchFrame[..54].Concat(matchFrame[start..end]).ToArray();
+            BinaryPrimitives.WriteUInt16BigEndian(segment.AsSpan(16), (ushort)(segment.Length - 14));
+            BinaryPrimitives.WriteUInt32BigEndian(segment.AsSpan(38), (uint)(11 + start - 54));
+            return segment;
+        }
+        const int thirdStart = split + 13;
+        var tail = SliceFrame(thirdStart, matchFrame.Length);
+        listener.Feed(tail);
+        listener.Feed(tail);
+        if (listener.Progress.Bans != null) throw new Exception("Out-of-order tail applied before missing segment");
+        listener.Feed(SliceFrame(split, thirdStart));
         if (listener.Progress.Candidates.Length != 0 || listener.Progress.Bans?.Exclusions?["炎"] is not ["折光"])
             throw new Exception("Final bans with duplicate variants");
         var tracker = new SessionTracker();
