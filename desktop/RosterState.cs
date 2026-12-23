@@ -24,6 +24,19 @@ internal sealed partial class RosterState
     internal int Round => round;
     internal bool Connected => activity != 0 && Now - activity <= 12000;
     private string? syncIssue;
+    private bool receivedOpening;
+    private bool loggedFirstRound;
+    internal event Action<string>? OpeningDiagnostic;
+
+    internal void ReportOpening(string message) => OpeningDiagnostic?.Invoke(message);
+
+    private void ReportFirstRound()
+    {
+        if (loggedFirstRound) return;
+        loggedFirstRound = true;
+        if (!receivedOpening)
+            ReportOpening($"已收到第 {round} 回合，但当前连接尚未收到完整开局帧 300");
+    }
     private long activity, session;
     private CurrentRoster? current;
     private LiveShop? shop;
@@ -42,7 +55,7 @@ internal sealed partial class RosterState
         Phase = null;
         session++;
         seat = round = viewing = 0;
-        outsidePrep = false;
+        outsidePrep = receivedOpening = loggedFirstRound = false;
         activity = 0;
         syncIssue = null;
         Clear(message);
@@ -97,6 +110,8 @@ internal sealed partial class RosterState
             Reset("已连接对局，等待本人阵容");
             activity = Now;
             Candidates = [];
+            receivedOpening = true;
+            ReportOpening($"收到开局帧 300 · {body.Length} 字节");
             var tail = SyncTail(body);
             if (tail.Length >= 11) Accept(true, 302, tail);
             return;
@@ -108,6 +123,7 @@ internal sealed partial class RosterState
             Clear("等待本人阵容同步");
             outsidePrep = body[1] is not (2 or 3 or 101 or 102 or 103);
             round = body[2];
+            ReportFirstRound();
             Phase = body[1] switch
             {
                 7 or 8 => MatchPhase.Result,
@@ -141,6 +157,7 @@ internal sealed partial class RosterState
         outsidePrep = false;
         seat = player[0];
         round = player[3];
+        ReportFirstRound();
         syncIssue = "阵容同步格式不匹配";
         Clear("收到阵容同步，数据格式不匹配，可使用快捷截图");
         ReadContents(player);
@@ -159,25 +176,52 @@ internal sealed partial class RosterState
     // Reconnect messages can carry the current phase directly after the last bond map.
     private ReadOnlySpan<byte> SyncTail(ReadOnlySpan<byte> data)
     {
-        if (!Token(ref data, 64).StartsWith("mode_"u8)) return default;
+        if (!Token(ref data, 64).StartsWith("mode_"u8))
+        {
+            ReportOpening("开局解析失败 · 无法识别模式字段");
+            return default;
+        }
         var map = Token(ref data, 64);
-        if (map.Length != 17 || !map.StartsWith("act3autochess_m"u8)) return default;
+        if (map.Length != 17 || !map.StartsWith("act3autochess_m"u8))
+        {
+            ReportOpening("开局解析失败 · 地图字段不符合预期");
+            return default;
+        }
         MapId = System.Text.Encoding.ASCII.GetString(map);
         Token(ref data, 64);
         Token(ref data, 64);
-        if (data.Length < 7) return default;
+        if (data.Length < 7)
+        {
+            ReportOpening("开局解析失败 · 地图之后缺少种子或禁用列表头");
+            return default;
+        }
         matchKey = $"{MapId}/{BinaryPrimitives.ReadUInt32BigEndian(data)}";
         int count = BinaryPrimitives.ReadUInt16BigEndian(data[5..]);
-        if (count is < 1 or > 24) return default;
+        if (count is < 1 or > 24)
+        {
+            ReportOpening($"开局解析失败 · 禁用盟约数量 {count} 超出支持范围");
+            return default;
+        }
         data = data[7..];
         var bonds = new HashSet<string>();
         for (int i = 0; i < count; i++)
         {
             var bond = Token(ref data, 32);
-            if (!bond.EndsWith("Ship"u8) || !bonds.Add(System.Text.Encoding.ASCII.GetString(bond))) return default;
+            if (!bond.EndsWith("Ship"u8) || !bonds.Add(System.Text.Encoding.ASCII.GetString(bond)))
+            {
+                ReportOpening($"开局解析失败 · 第 {i + 1}/{count} 个禁用盟约标识无效、重复或截断");
+                return default;
+            }
         }
         var names = bonds.Select(BondName).OfType<string>().ToArray();
-        if (names.Length == count) bans = new(names,null);
+        if (names.Length == count)
+        {
+            bans = new(names, null);
+            ReportOpening($"已解析禁用盟约 · {count} 项 · {MapId}");
+        }
+        else
+            ReportOpening($"开局解析失败 · {count - names.Length}/{count} 个禁用盟约标识不在当前版本字典");
+        string? detailError = null;
         var original = data;
         int remaining = 0;
         while (data.Length >= 11)
@@ -198,12 +242,19 @@ internal sealed partial class RosterState
             }
             if (match && missing.Count == 0)
             {
-                if (bans != null && bans.Exclusions == null && Exclusions(ref mapReader) is { } groups)
-                    bans = new(names,groups);
+                if (bans != null && bans.Exclusions == null)
+                {
+                    if (Exclusions(ref mapReader, out detailError) is { } groups)
+                        bans = new(names, groups);
+                }
                 data = candidate;
                 remaining = candidate.Length;
             }
         }
+        if (bans?.Exclusions is { } exclusions)
+            ReportOpening($"已解析禁用干员明细 · {exclusions.Count} 组 · {exclusions.Values.SelectMany(group => group).Distinct().Count()} 名干员");
+        else if (bans != null)
+            ReportOpening("禁用干员明细缺失 · " + (detailError ?? "未找到与禁用盟约对应的明细表"));
         return remaining >= 11 ? original[^remaining..] : default;
     }
 

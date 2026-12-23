@@ -18,6 +18,11 @@ internal sealed class RosterMonitor : IDisposable
     private CancellationTokenSource? lifetime;
     private string? error;
     internal event Action? ShopChanged;
+    internal event Action<string> OpeningDiagnostic
+    {
+        add => state.OpeningDiagnostic += value;
+        remove => state.OpeningDiagnostic -= value;
+    }
 
     // null: use visual fallback, empty: synchronized without a visible shelf.
     internal ShopOffer[]? HighlightOffers
@@ -108,6 +113,7 @@ internal sealed class RosterMonitor : IDisposable
             {
                 if (token.IsCancellationRequested) return;
                 Reset("已开启，等待对局连接 · 请在进入对局前开启");
+                state.ReportOpening($"监听已启动 · {handles.Count} 个 IPv4 接口 · 等待开局数据");
             }
             var bytes = new byte[65536];
             while (!token.IsCancellationRequested)
@@ -145,6 +151,7 @@ internal sealed class RosterMonitor : IDisposable
                 {
                     Reset("监听已中断", clearRoom: true);
                     error = ex is IOException ? ex.Message : "无法使用 Npcap，请检查驱动或改用快捷截图";
+                    state.ReportOpening(error);
                 }
             }
         }
@@ -236,8 +243,13 @@ internal sealed class RosterMonitor : IDisposable
             int delta = unchecked((int)(sequence - (next ?? sequence)));
             if (delta > 0)
             {
+                int usedBeforeGap = used;
                 Clear();
-                if (!isRoom) state.Reset("对局数据不连续，等待重新同步");
+                if (!isRoom)
+                {
+                    if (server && usedBeforeGap > 0) state.ReportOpening("对局下行数据不连续 · 丢弃尚未收全的帧");
+                    state.Reset("对局数据不连续，等待重新同步");
+                }
             }
             if (delta <= -data.Length) return;
             next = unchecked(sequence + (uint)data.Length);

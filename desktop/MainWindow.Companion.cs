@@ -53,6 +53,7 @@ public sealed partial class MainWindow
     private bool openingDone, holding;
     private string? appliedKey;
     private bool appliedExact;
+    private string? lastBanStatus;
     private LiveBans[] candidates = [];
 
     private void ResetMatch()
@@ -60,6 +61,7 @@ public sealed partial class MainWindow
         CancelProbe();
         appliedKey = syncedMap = null;
         appliedExact = false;
+        lastBanStatus = null;
         openingDone = holding = false;
         candidates = [];
         nextProbe = lastTurn = 0;
@@ -113,6 +115,10 @@ public sealed partial class MainWindow
 
     private void BindCompanion()
     {
+        ScenePage.Monitor.OpeningDiagnostic += message => Dispatcher.UIThread.Post(() =>
+        {
+            if (!_closed) AppendLog("开局解析", message);
+        });
         RecommendationPage.LibraryTemplates.Click += ManageTemplate;
         OpeningPage.PropertyChanged += (_, e) =>
         {
@@ -203,13 +209,22 @@ public sealed partial class MainWindow
         ShowPhase();
         SessionHint.Text = testingPhase ? "自动切换已暂停 · 不改变游戏进度" : next switch
         {
-            MatchPhase.Waiting => "等待房间与开局禁用同步",
+            MatchPhase.Waiting => "等待开局禁用同步",
             MatchPhase.Opening => "核对地图和禁用后，可在阵容库选择目标",
             MatchPhase.Prep => "实况自动更新 · 可切换站位偏好",
             MatchPhase.Battle => "战斗中暂停站位计算",
             _ => "结算中 · 等待后续回合或新局"
         };
         if (!keepTab) MatchTabs.SelectedIndex = next is MatchPhase.Waiting or MatchPhase.Opening ? 0 : 1;
+    }
+
+    private void ShowBanStatus(string message)
+    {
+        SessionHint.Text = message;
+        OpeningPage.ShowNetworkStatus(message);
+        if (lastBanStatus == message) return;
+        lastBanStatus = message;
+        AppendLog("禁用同步", message);
     }
 
     private async void PollSession()
@@ -282,10 +297,17 @@ public sealed partial class MainWindow
             _simulator.SetRound(lastTurn);
             _simulator.SetConditions(_simulator.Conditions with { Turn = lastTurn });
         }
-        if (pendingBans && progress.Bans is { } bans && progress.Key is { } key &&
-            OpeningPage.MainChoices.Count > 0 &&
-            bans.Names.All(name => OpeningPage.MainChoices.Concat(OpeningPage.SubChoices).Any(c => c.Name == name)))
+        if (pendingBans && progress.Bans is { } bans && progress.Key is { } key)
         {
+            var choices = OpeningPage.MainChoices.Concat(OpeningPage.SubChoices).Select(c => c.Name).ToHashSet();
+            if (choices.Count == 0) return;
+            var missing = bans.Names.Where(name => !choices.Contains(name)).ToArray();
+            if (missing.Length > 0)
+            {
+                var message = "禁用名单无法应用 · 开局选项缺少 " + string.Join("、", missing);
+                ShowBanStatus(message);
+                return;
+            }
             if (probing) { CancelProbe(); return; }
             if (OpeningPage.Busy || Environment.TickCount64 < nextProbe) return;
             appliedKey = key;
@@ -297,10 +319,12 @@ public sealed partial class MainWindow
                 if (!openingDone || progress.Phase is { } detected && phase != detected)
                     SetPhase(progress.Phase ?? MatchPhase.Opening);
                 openingDone = true;
+                AppendLog("禁用同步", $"开始应用禁用 · {bans.Names.Length} 项盟约");
                 await OpeningPage.ApplyLive(bans, Current);
                 if (Current())
                 {
                     AppendLog("禁用同步", OpeningPage.Status);
+                    AppendLog("禁用同步", OpeningPage.RecommendationsStatus);
                     if (phase == MatchPhase.Opening) SessionHint.Text = OpeningPage.Status;
                 }
                 else if (epoch == generation) appliedKey = null;
@@ -334,9 +358,8 @@ public sealed partial class MainWindow
             var detail = ScenePage.Monitor.Failure;
             var hint = detail ?? (progress.Round > 0
                 ? "本局禁用尚未同步 · 可在开局分析手动补录"
-                : "等待房间与开局禁用同步");
-            SessionHint.Text = hint;
-            OpeningPage.ShowNetworkStatus(hint);
+                : "等待开局禁用同步");
+            ShowBanStatus(hint);
             return;
         }
         if (OpeningPage.OpeningBlocked)

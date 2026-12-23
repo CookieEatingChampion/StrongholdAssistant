@@ -98,8 +98,9 @@ internal sealed partial class RosterState
         if (mine != null && r.Rest.IsEmpty) bonds = mine;
     }
 
-    private static Dictionary<string,string[]>? Exclusions(ref Reader r)
+    private static Dictionary<string,string[]>? Exclusions(ref Reader r, out string? issue)
     {
+        issue = "明细表结构不符合预期";
         if (r.Rest.Length < 2) return null;
         int count = r.Count();
         if (count is < 1 or > 24) return null;
@@ -114,11 +115,16 @@ internal sealed partial class RosterState
             for (int k = 0; k < n; k++)
             {
                 int id = r.Count();
-                if (id >= Cards.Length || Cards[id].Item) return null;
+                if (id >= Cards.Length || Cards[id].Item)
+                {
+                    issue = $"盟约 {name} 的干员编号 {id} 无法映射到当前赛季干员";
+                    return null;
+                }
                 names.Add(Cards[id].Name);
             }
             if (!groups.TryAdd(name,names.Order().ToArray())) return null;
         }
+        issue = null;
         return groups;
     }
 
@@ -127,6 +133,7 @@ internal sealed partial class RosterState
         if (body.Length < 18) return;
         var data = body[11..];
         if (!Token(ref data,64).StartsWith("mode_"u8)) return;
+        bool hadCandidates = Candidates.Length > 0;
         Candidates = [];
         if (body[8] < 5) return;
         for (; data.Length >= 9; data = data[1..])
@@ -139,10 +146,15 @@ internal sealed partial class RosterState
             {
                 if (r.Rest.IsEmpty || r.Rest[0] != i) break;
                 r.Rest = r.Rest[1..];
-                if (Exclusions(ref r) is not { } map) break;
+                if (Exclusions(ref r, out _) is not { } map) break;
                 sets.Add(new(map.Keys.ToArray(), map));
             }
-            if (sets.Count == n) { Candidates = sets.ToArray(); return; }
+            if (sets.Count == n)
+            {
+                Candidates = sets.ToArray();
+                if (!hadCandidates) ReportOpening($"收到候选禁用帧 802 · 已解析 {n} 组候选");
+                return;
+            }
         }
     }
 }

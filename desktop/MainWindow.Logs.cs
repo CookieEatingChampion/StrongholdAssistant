@@ -79,7 +79,7 @@ public sealed partial class MainWindow
         if (source == "应用更新")
             return message.StartsWith("发现") || message.Contains("已校验") ||
                    message.Contains("失败") || message.Contains("安装完成");
-        if (source is "回合识别" or "阵容模拟") return true;
+        if (source is "回合识别" or "阵容模拟" or "开局解析" or "禁用同步") return true;
         if (source == "商店高亮")
             return message.StartsWith("商店已识别", StringComparison.Ordinal) ||
                    message.StartsWith("高亮截图失败", StringComparison.Ordinal) ||

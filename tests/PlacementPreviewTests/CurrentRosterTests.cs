@@ -158,8 +158,23 @@ internal static class CurrentRosterTests
         if (state.Progress.Bonds[0].Stacks != 257) throw new Exception("Battle seat");
         state.Accept(true,300,header);
         if (state.Progress.Bonds.Length != 0 || state.Latest != null) throw new Exception("Old session retained");
+        var diagnostics = new List<string>();
+        state.OpeningDiagnostic += diagnostics.Add;
         state.Accept(true,300,header[..^1]);
         if (state.Progress.Bans?.Exclusions != null) throw new Exception("Truncated ban data");
+        if (!diagnostics.Any(s => s.Contains("收到开局帧 300")) ||
+            !diagnostics.Any(s => s.Contains("已解析禁用盟约")) ||
+            !diagnostics.Any(s => s.Contains("禁用干员明细缺失")))
+            throw new Exception("Missing opening parser diagnostics");
+        diagnostics.Clear();
+        state.Accept(true,300,[]);
+        if (!diagnostics.Any(s => s.Contains("无法识别模式字段")))
+            throw new Exception("Missing invalid opening header diagnostic");
+        diagnostics.Clear();
+        state.Reset("test");
+        state.Accept(true,306,sync);
+        if (!diagnostics.Any(s => s.Contains("尚未收到完整开局帧 300")))
+            throw new Exception("Missing first round without opening diagnostic");
     }
 
     internal static void Run(SimulatorViewModel sim, Action<Func<bool>> until)
