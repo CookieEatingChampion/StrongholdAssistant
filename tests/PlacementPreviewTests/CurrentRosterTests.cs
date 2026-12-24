@@ -99,6 +99,34 @@ internal static class CurrentRosterTests
         catch (InvalidDataException) { }
     }
 
+    private static void TestReverseSteps()
+    {
+        if (ReverseInput.InputSize != (IntPtr.Size == 8 ? 40 : 28))
+            throw new Exception("Win32 INPUT structure size");
+        var offer = new ShopOffer(5, "诗怀雅", false, 3, false);
+        var before = new CurrentRoster(1, 8, [], 22, new(5, 6, null, [offer]));
+        var refreshed = before with { Shop = new(5, 6, null, []) };
+        var swire = new CurrentPiece(-1, 3, "诗怀雅", false, "", []);
+        var bought = before with { Shop = new(2, 6, null, []), Units = [swire], Loose = ["盟约之币"] };
+        var equipped = bought with { Shop = new(4, 6, null, []), Loose = [] };
+        if (ReverseSteps.Slot("refresh", before) != 0 || ReverseSteps.Slot("buy", before) != 5 ||
+            ReverseSteps.Slot("equip", bought) != 3 || ReverseSteps.Slot("sell", equipped) != 3 ||
+            !ReverseSteps.Confirmed("refresh", before, refreshed) ||
+            !ReverseSteps.Confirmed("buy", before, bought) ||
+            !ReverseSteps.Confirmed("equip", bought, equipped) ||
+            !ReverseSteps.Confirmed("sell", equipped, refreshed) ||
+            ReverseSteps.Confirmed("sell", equipped, refreshed with { Round = 9 }) ||
+            ReverseSteps.Confirmed("refresh", before, before))
+            throw new Exception("Single step planning and verification");
+        foreach (var unsafeRoster in new[] { before, bought with { Units = [swire, swire] },
+            bought with { Units = [swire with { Row = 0 }] },
+            bought with { Units = [swire with { Equipment = ["装备"] }] } })
+        {
+            try { ReverseSteps.Slot("sell", unsafeRoster); throw new Exception("Unsafe sale"); }
+            catch (InvalidOperationException) { }
+        }
+    }
+
     private static void TestSessionData()
     {
         byte[] group = [0,1,0,7,.."yanShip"u8,0,2,0,0,0,1];
@@ -222,6 +250,7 @@ internal static class CurrentRosterTests
         segments.Feed(second);
         if (segments.Read().Units.Length != 4) throw new Exception("Segmented sync");
         TestSessionData();
+        TestReverseSteps();
         var state = new RosterState();
         var sync = Sync(4);
         state.Accept(true, 306, sync);
@@ -241,12 +270,20 @@ internal static class CurrentRosterTests
             offset += (uint)payload.Length + 8;
         }
         if (changes != 2) throw new Exception("Duplicate shelf event");
+        var prep = store.PreparationSnapshot() ?? throw new Exception("Missing preparation snapshot");
+        if (prep.Shop.Gold != 1 || prep.Shop.Level != 3 || prep.Shop.FreeRefreshes != null ||
+            prep.Roster.Round != prep.Progress.Round || prep.Progress.Phase != MatchPhase.Prep)
+            throw new Exception("Inconsistent preparation snapshot");
         var sparse = sync[..12].Concat(Convert.FromHexString("020403008A000004013801")).Concat(sync[13..]).ToArray();
         store.Feed(Packet(sparse,306,offset));
         if (store.HighlightOffers is not [{ Slot:1 }, { Slot:5, Name:"空弦" }]) throw new Exception("Sparse slots");
+        if (store.PreparationSnapshot()?.Shop.Offers is not [{ Slot:1 }, { Slot:5 }] ||
+            prep.Shop.Offers[1].Slot != 2) throw new Exception("Preparation slot identity");
         store.Feed(Packet([1,4,4,0,0,0,0,0,0,0,0],302,offset + (uint)sparse.Length + 8));
         if (store.HighlightOffers is not [] || changes != 4) throw new Exception("Battle did not hide highlights");
+        if (store.PreparationSnapshot() != null) throw new Exception("Battle exposed a stale shop");
         store.Stop();
+        if (store.PreparationSnapshot() != null) throw new Exception("Stopped monitor exposed a shop");
         if (store.HighlightOffers != null || changes != 5) throw new Exception("CV fallback not restored");
         if (expected.Units.Length != 4) throw new Exception("Device or loose item included");
         var phase = new byte[16 + sync.Length];
@@ -288,6 +325,12 @@ internal static class CurrentRosterTests
         sim.ApplyOpening(new HashSet<string>(),null);
         var window = new MainWindow(sim, false);
         window.Show();
+        window.FindControl<TabControl>("WorkspaceTabs")!.SelectedItem = window.FindControl<TabItem>("ToolsTab");
+        Dispatcher.UIThread.RunJobs();
+        foreach (var name in new[] { "ReverseRefresh", "ReverseBuy", "ReverseEquip", "ReverseSell" })
+            if (window.FindControl<Button>(name) is not { IsEffectivelyVisible:true, Tag: string, Bounds.Width: > 200 })
+                throw new Exception("Missing step " + name);
+        using (var preview = window.CaptureRenderedFrame()) preview!.Save("debug/reverse-preview.png");
         window.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 1;
         void Step(string name) => window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if (window.FindControl<Button>("PreviousPhase") != null || window.FindControl<Button>("NextPhase") != null)

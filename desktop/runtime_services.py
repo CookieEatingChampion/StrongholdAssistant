@@ -116,6 +116,14 @@ def handle_runtime(game, request: dict):
             return CAPTURE_SESSION.capture_scene(CaptureDevice(request["device"]),
                                                  request["output"], opening=True, active=request["active"],
                                                  panel_only=request.get("panelOnly", False))
+        case "reverseLocate":
+            from weishu_app.infrastructure.reverse_points import locate
+            hwnd = request["hwnd"]
+            image, handle = CAPTURE_SESSION.capture_with_window(
+                CaptureDevice.PC, pc_hwnd=hwnd, wait_for_foreground=False)
+            if handle != hwnd:
+                raise RuntimeError("游戏窗口已切换，请重新执行")
+            return locate(image, request["op"], request["slot"])
         case "sceneCapture":
             return CAPTURE_SESSION.capture_scene(CaptureDevice(request["device"]),
                                                  request["output"], request["shopOutput"])

@@ -25,6 +25,9 @@ internal sealed class CaptureWorker : IDisposable
             await SendAsync(worker, new { action = "resetRound" });
     }
 
+    internal Task<ReverseGesture> LocateReverseAsync(long hwnd, string op, int slot) =>
+        RequestAsync<ReverseGesture>(id => new { action = "reverseLocate", id, hwnd, op, slot, pcMethod = PcMethod }, 15);
+
     public Task<CaptureSize> CaptureAsync(string device, string output) =>
         RequestAsync<CaptureSize>(id => new { action = "capture", id, device, pcMethod = PcMethod, output }, 45);
 

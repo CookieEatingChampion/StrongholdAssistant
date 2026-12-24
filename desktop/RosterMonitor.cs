@@ -47,6 +47,18 @@ internal sealed class RosterMonitor : IDisposable
         lock (gate) return (error == null ? state.Latest : null, error ?? state.Status);
     }
 
+    // Keep the shelf, bench and bonds from the same observation, even across round changes.
+    internal (CurrentRoster Roster, LiveShop Shop, MatchProgress Progress)? PreparationSnapshot()
+    {
+        lock (gate)
+        {
+            if (error != null || !state.Connected || state.Phase != MatchPhase.Prep ||
+                state.Latest is not { Shop: { } shop } roster) return null;
+            var progress = state.Progress;
+            return roster.Round == progress.Round ? (roster, shop, progress) : null;
+        }
+    }
+
     internal MatchProgress Progress
     {
         get { lock (gate) return state.Progress; }

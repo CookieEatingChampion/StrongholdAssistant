@@ -28,6 +28,7 @@ public sealed partial class MainWindow : SukiWindow
         SettingsPage.ManageTemplateButton.Click += ManageTemplate;
         OpeningPage.PrepareRecommendations = RecommendationPage.PrepareCards;
         BindCompanion();
+        BindReverse();
         ScenePage.Monitor.ShopChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
         {
             if (_closed || SettingsPage.PreviewShop || HighlightButton.IsChecked != true) return;

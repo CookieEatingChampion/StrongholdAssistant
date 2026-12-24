@@ -1,0 +1,900 @@
+{
+    "ReversePreparing": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [1090, 78, 188, 77],
+                "expected": ["准备就绪"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseShopOpen": {
+        "recognition": {
+            "type": "Or",
+            "param": {
+                "any_of": [
+                    "ReverseUnfrozen",
+                    "ReverseFrozen"
+                ]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseUnfrozen": {
+        "recognition": {
+            "type": "Or",
+            "param": {
+                "any_of": [
+                    "SceneOriginalNormal",
+                    "SceneUrsusNormal",
+                    "SceneClosureNormal"
+                ]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseFrozen": {
+        "recognition": {
+            "type": "Or",
+            "param": {
+                "any_of": [
+                    "SceneOriginalFrozen",
+                    "SceneUrsusFrozen",
+                    "SceneClosureFrozen"
+                ]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseShopClosed": {
+        "recognition": {
+            "type": "Or",
+            "param": {
+                "any_of": [
+                    "ReverseOriginalCollapsed",
+                    "ReverseUrsusCollapsed",
+                    "ReverseClosureCollapsed"
+                ]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseOpenShop": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": [
+                    "ReversePreparing",
+                    "ReverseShopClosed"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [1188, 669]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 220
+    },
+    "ReverseCloseShop": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": [
+                    "ReversePreparing",
+                    "ReverseShopOpen"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [1188, 669]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 220
+    },
+    "ReverseLevel6": {
+        "recognition": {
+            "type": "Or",
+            "param": {
+                "any_of": [
+                    "ReverseLevel6Icon",
+                    "ReverseMaxLevelLabel"
+                ]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseGold": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [1187, 517, 32, 22],
+                "expected": ["^[0-9]+$"],
+                "only_rec": true
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseRefresh": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": [
+                    "ReversePreparing",
+                    "ReverseShopOpen",
+                    "ReverseLevel6"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [1216, 459]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 260
+    },
+    "ReverseInvestor": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [300, 110, 680, 27],
+                "expected": ["^投资人$"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0,
+        "anchor": "ReverseBondName"
+    },
+    "ReverseMiracle": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [300, 110, 680, 27],
+                "expected": ["^奇迹$"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0,
+        "anchor": "ReverseBondName"
+    },
+    "ReverseBondStacks": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": "[Anchor]ReverseBondName",
+                "expected": ["^[0-9]{1,3}$"],
+                "only_rec": true,
+                "roi_offset": [
+                    -6,
+                    -17,
+                    12,
+                    0
+                ]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseReadSlot1": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [153, 658, 124, 42],
+                "expected": ["[一-龥]"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseBuySlot1": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": [
+                    "ReversePreparing",
+                    "ReverseShopOpen",
+                    "ReverseLevel6",
+                    "ReverseTargetSlot1"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [204, 596]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 200
+    },
+    "ReverseReadSlot2": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [315, 658, 124, 42],
+                "expected": ["[一-龥]"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseBuySlot2": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": [
+                    "ReversePreparing",
+                    "ReverseShopOpen",
+                    "ReverseLevel6",
+                    "ReverseTargetSlot2"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [366, 596]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 200
+    },
+    "ReverseReadSlot3": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [477, 658, 124, 42],
+                "expected": ["[一-龥]"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseBuySlot3": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": [
+                    "ReversePreparing",
+                    "ReverseShopOpen",
+                    "ReverseLevel6",
+                    "ReverseTargetSlot3"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [528, 596]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 200
+    },
+    "ReverseReadSlot4": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [639, 658, 124, 42],
+                "expected": ["[一-龥]"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseBuySlot4": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": [
+                    "ReversePreparing",
+                    "ReverseShopOpen",
+                    "ReverseLevel6",
+                    "ReverseTargetSlot4"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [690, 596]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 200
+    },
+    "ReverseReadSlot5": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [801, 658, 124, 42],
+                "expected": ["[一-龥]"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseBuySlot5": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": [
+                    "ReversePreparing",
+                    "ReverseShopOpen",
+                    "ReverseLevel6",
+                    "ReverseTargetSlot5"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [852, 596]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 200
+    },
+    "ReverseReadSlot6": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [963, 658, 124, 42],
+                "expected": ["[一-龥]"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseBuySlot6": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": [
+                    "ReversePreparing",
+                    "ReverseShopOpen",
+                    "ReverseLevel6",
+                    "ReverseTargetSlot6"
+                ]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [1014, 596]
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 200
+    },
+    "ReverseCoinDetail": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [0, 135, 1280, 405],
+                "expected": ["盟约之币"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseSellLabel": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [0, 0, 1280, 720],
+                "expected": ["^(出售|售出)$"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0,
+        "anchor": "ReverseSellZone"
+    },
+    "ReverseSelectBench": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReversePreparing"]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": "[Anchor]ReverseBench"
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 180
+    },
+    "ReverseSelectCoin": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReversePreparing"]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": "[Anchor]ReverseCoin"
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 180
+    },
+    "ReverseOpenInventory": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReversePreparing"]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": "[Anchor]ReverseInventory"
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 180
+    },
+    "ReverseCloseInventory": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReversePreparing"]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": "[Anchor]ReverseInventoryClose"
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 180
+    },
+    "ReverseSellOperator": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReversePreparing"]
+            }
+        },
+        "action": {
+            "type": "Swipe",
+            "param": {
+                "begin": "[Anchor]ReverseBench",
+                "end": "[Anchor]ReverseSellZone",
+                "duration": 320
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 240
+    },
+    "ReverseSellCoin": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReversePreparing"]
+            }
+        },
+        "action": {
+            "type": "Swipe",
+            "param": {
+                "begin": "[Anchor]ReverseCoin",
+                "end": "[Anchor]ReverseSellZone",
+                "duration": 320
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 240
+    },
+    "ReverseUseCoin": {
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReversePreparing"]
+            }
+        },
+        "action": {
+            "type": "Swipe",
+            "param": {
+                "begin": "[Anchor]ReverseCoin",
+                "end": "[Anchor]ReverseRecipient",
+                "duration": 320
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 240
+    },
+    "ReverseLevel6Icon": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [34, 580, 59, 48],
+                "template": ["scene/OriginalLevel6.png"],
+                "threshold": 0.9
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseMaxLevelLabel": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [5, 628, 118, 65],
+                "expected": ["已满级"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseTargetSlot1": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [153, 658, 124, 42],
+                "expected": ["^诗怀雅$"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseTargetSlot2": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [315, 658, 124, 42],
+                "expected": ["^诗怀雅$"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseTargetSlot3": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [477, 658, 124, 42],
+                "expected": ["^诗怀雅$"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseTargetSlot4": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [639, 658, 124, 42],
+                "expected": ["^诗怀雅$"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseTargetSlot5": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [801, 658, 124, 42],
+                "expected": ["^诗怀雅$"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseTargetSlot6": {
+        "recognition": {
+            "type": "OCR",
+            "param": {
+                "roi": [963, 658, 124, 42],
+                "expected": ["^诗怀雅$"],
+                "only_rec": false
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseOriginalCollapsed": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [1142, 646, 112, 37],
+                "template": ["scene/OriginalCollapsed.png"],
+                "threshold": 0.9
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseUrsusCollapsed": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [1142, 646, 112, 37],
+                "template": ["scene/UrsusCollapsed.png"],
+                "threshold": 0.9
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseClosureCollapsed": {
+        "recognition": {
+            "type": "TemplateMatch",
+            "param": {
+                "roi": [1142, 646, 112, 37],
+                "template": ["scene/ClosureCollapsed.png"],
+                "threshold": 0.9
+            }
+        },
+        "timeout": 500,
+        "pre_delay": 0,
+        "post_delay": 0
+    },
+    "ReverseLocateBench": {
+        "enabled": false,
+        "recognition": {
+            "type": "DirectHit",
+            "param": {
+                "roi": [0, 0, 1, 1]
+            }
+        },
+        "anchor": "ReverseBench",
+        "post_delay": 0,
+        "pre_delay": 0
+    },
+    "ReverseLocateCoin": {
+        "enabled": false,
+        "recognition": {
+            "type": "DirectHit",
+            "param": {
+                "roi": [0, 0, 1, 1]
+            }
+        },
+        "anchor": "ReverseCoin",
+        "post_delay": 0,
+        "pre_delay": 0
+    },
+    "ReverseLocateInventory": {
+        "enabled": false,
+        "recognition": {
+            "type": "DirectHit",
+            "param": {
+                "roi": [0, 0, 1, 1]
+            }
+        },
+        "anchor": "ReverseInventory",
+        "post_delay": 0,
+        "pre_delay": 0
+    },
+    "ReverseLocateInventoryClose": {
+        "enabled": false,
+        "recognition": {
+            "type": "DirectHit",
+            "param": {
+                "roi": [0, 0, 1, 1]
+            }
+        },
+        "anchor": "ReverseInventoryClose",
+        "post_delay": 0,
+        "pre_delay": 0
+    },
+    "ReverseLocateRecipient": {
+        "enabled": false,
+        "recognition": {
+            "type": "DirectHit",
+            "param": {
+                "roi": [0, 0, 1, 1]
+            }
+        },
+        "anchor": "ReverseRecipient",
+        "post_delay": 0,
+        "pre_delay": 0
+    },
+    "ReverseClickSlot1": {
+        "enabled": false,
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReverseShopOpen"]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [204, 596]
+            }
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 0,
+        "attach": {
+            "note": "仅在本局准备阶段由调用方核对六本、商品槽位和资金后单次启用。标准 1280×720 布局。"
+        }
+    },
+    "ReverseClickSlot2": {
+        "enabled": false,
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReverseShopOpen"]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [366, 596]
+            }
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 0,
+        "attach": {
+            "note": "仅在本局准备阶段由调用方核对六本、商品槽位和资金后单次启用。标准 1280×720 布局。"
+        }
+    },
+    "ReverseClickSlot3": {
+        "enabled": false,
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReverseShopOpen"]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [528, 596]
+            }
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 0,
+        "attach": {
+            "note": "仅在本局准备阶段由调用方核对六本、商品槽位和资金后单次启用。标准 1280×720 布局。"
+        }
+    },
+    "ReverseClickSlot4": {
+        "enabled": false,
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReverseShopOpen"]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [690, 596]
+            }
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 0,
+        "attach": {
+            "note": "仅在本局准备阶段由调用方核对六本、商品槽位和资金后单次启用。标准 1280×720 布局。"
+        }
+    },
+    "ReverseClickSlot5": {
+        "enabled": false,
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReverseShopOpen"]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [852, 596]
+            }
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 0,
+        "attach": {
+            "note": "仅在本局准备阶段由调用方核对六本、商品槽位和资金后单次启用。标准 1280×720 布局。"
+        }
+    },
+    "ReverseClickSlot6": {
+        "enabled": false,
+        "recognition": {
+            "type": "And",
+            "param": {
+                "all_of": ["ReverseShopOpen"]
+            }
+        },
+        "action": {
+            "type": "Click",
+            "param": {
+                "target": [1014, 596]
+            }
+        },
+        "pre_delay": 0,
+        "post_delay": 0,
+        "timeout": 0,
+        "attach": {
+            "note": "仅在本局准备阶段由调用方核对六本、商品槽位和资金后单次启用。标准 1280×720 布局。"
+        }
+    }
+}
