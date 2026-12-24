@@ -9,6 +9,30 @@ internal static class ReverseSteps
     internal const string Name = "诗怀雅";
     internal const string Coin = "盟约之币";
     internal static int Coins(CurrentRoster roster) => roster.Loose?.Count(s => s == Coin) ?? 0;
+    internal const int Goal = 50;
+    internal static bool Eligible(string op, CurrentPiece unit) => op switch
+    {
+        "equip" => unit.Elite != null && unit.Equipment.Length < 2,
+        "sell" => unit.Name == Name,
+        _ => false
+    };
+
+    internal static string? Next(CurrentRoster roster, LiveBond[] bonds)
+    {
+        if (roster.Shop is not { Level: 6 } shop) throw new InvalidOperationException("需要六本商店");
+        if (!bonds.Any(b => b is { Name: "投资人", Active: true, Stacks: >= 100 }) ||
+            !bonds.Any(b => b is { Name: "奇迹", Active: true, Stacks: >= 325 }))
+            throw new InvalidOperationException("需要已激活的投资人 ≥ 100 层、奇迹 ≥ 325 层");
+        if (Coins(roster) > 0) return "equip";
+        if (roster.Units.Any(u => u.Name == Name)) return "sell";
+        if (shop.Gold >= Goal) return null;
+        if (shop.Gold < 3) throw new InvalidOperationException("金币不足 3，无法购买诗怀雅");
+        if (roster.Units.Count(u => u.Row < 0) >= 10) throw new InvalidOperationException("备战区已满");
+        if (shop.Offers.Any(o => !o.Item && o.Name == Name)) return "buy";
+        if (shop.Offers.Any(o => o.Name == "待确认")) throw new InvalidOperationException("商店仍有未识别商品");
+        return "refresh";
+    }
+
     internal static int Slot(string op, CurrentRoster roster)
     {
         if (roster.Shop is not { Level: 6 } shop) throw new InvalidOperationException("请先达到六本");
@@ -22,11 +46,10 @@ internal static class ReverseSteps
             return offer.Slot;
         }
         if (op is not ("equip" or "sell")) throw new InvalidOperationException("未知操作");
-        var units = roster.Units.Where(u => u.Name == Name).ToArray();
-        if (units is not [{ Row: -1, Col: >= 0 and < 10, Elite: false } unit])
-            throw new InvalidOperationException("备战区需要有唯一一名未精锐的诗怀雅");
-        if (op == "sell" && unit.Equipment.Length > 0) throw new InvalidOperationException("诗怀雅仍携带装备，已取消出售");
         if (op == "equip" && Coins(roster) == 0) throw new InvalidOperationException("未同步到未穿戴的盟约之币");
+        var unit = roster.Units.Where(u => Eligible(op, u)).OrderBy(u => u.Row >= 0)
+            .ThenBy(u => u.Equipment.Length).FirstOrDefault()
+            ?? throw new InvalidOperationException(op == "sell" ? "未持有诗怀雅" : "没有可用装备栏");
         return unit.Col;
     }
 
@@ -40,7 +63,7 @@ internal static class ReverseSteps
             "buy" => old.Offers.FirstOrDefault(o => !o.Item && o.Name == Name) is { } purchased &&
                 shop.Gold < old.Gold && !shop.Offers.Any(o => o.Slot == purchased.Slot && o.Name == Name),
             "equip" => Coins(after) < Coins(before) && shop.Gold > old.Gold,
-            "sell" => !after.Units.Any(u => u.Name == Name) && shop.Gold > old.Gold,
+            "sell" => after.Units.Count(u => u.Name == Name) < before.Units.Count(u => u.Name == Name) && shop.Gold > old.Gold,
             _ => false
         };
     }
@@ -100,65 +123,109 @@ public sealed partial class MainWindow
         ReverseLive.DetachedFromVisualTree += (_, _) => timer.Stop();
     }
 
+    private CancellationTokenSource? reverseRun;
+
+    private void RecordReverse(string text)
+    {
+        var line = $"{DateTime.Now:HH:mm:ss}　{text}";
+        reverseHistory.Enqueue(line);
+        if (reverseHistory.Count > 10) reverseHistory.Dequeue();
+        ReverseHistory.Text = string.Join("\n", reverseHistory.Reverse());
+        AppendLog("电表倒转", line);
+    }
+
     private async void ReverseStep(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string op } button || !ReverseActions.IsEnabled) return;
-        ReverseActions.IsEnabled = ReverseElevate.IsEnabled = false;
-        var monitor = ScenePage.Monitor;
-        void Record(string text)
+        if (sender is not Button { Tag: string mode }) return;
+        if (reverseRun != null)
         {
-            var line = $"{DateTime.Now:HH:mm:ss}　{button.Content}　{text}";
-            reverseHistory.Enqueue(line);
-            if (reverseHistory.Count > 10) reverseHistory.Dequeue();
-            ReverseHistory.Text = string.Join("\n", reverseHistory.Reverse());
-            AppendLog("电表倒转", line);
+            if (mode == "auto") reverseRun.Cancel();
+            return;
         }
+        bool auto = mode == "auto";
+        using var run = new CancellationTokenSource();
+        reverseRun = run;
+        ReverseActions.IsEnabled = ReverseElevate.IsEnabled = ReverseMethod.IsEnabled = false;
+        ReverseAuto.IsEnabled = auto;
+        if (auto) ReverseAuto.Content = "停止赚钱  ·  Esc";
+        var monitor = ScenePage.Monitor;
+        var cancel = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        cancel.Tick += (_, _) =>
+        {
+            if (_closed || ReverseInput.EscapeHeld || WorkspaceTabs.SelectedItem != ToolsTab) run.Cancel();
+        };
+        cancel.Start();
         try
         {
-            var before = monitor.PreparationSnapshot()?.Roster ??
+            var initial = monitor.PreparationSnapshot() ??
                 throw new InvalidOperationException("等待六本休整期商店同步 · " + monitor.Status);
-            int slot = ReverseSteps.Slot(op, before);
             string method = ReverseMethod.SelectedIndex == 1 ? "PostMessageWithCursorPos" : "Seize";
-            Record($"Maa · {method} · 正在切换游戏窗口并定位");
-            var game = await ReverseInput.FocusAsync();
-            var locating = _capture.LocateReverseAsync(game, op, slot, method, before.Units);
-            while (!locating.IsCompleted)
+            nint game = 0;
+            int steps = 0;
+            do
             {
-                if (_closed || ReverseInput.EscapeHeld || WorkspaceTabs.SelectedItem != ToolsTab)
+                run.Token.ThrowIfCancellationRequested();
+                var data = monitor.PreparationSnapshot() ?? throw new InvalidOperationException("已离开休整期或同步中断");
+                var before = data.Roster;
+                if (before.Session != initial.Roster.Session || before.Round != initial.Roster.Round)
+                    throw new InvalidOperationException("对局或回合已切换");
+                var op = auto ? ReverseSteps.Next(before, data.Progress.Bonds) : mode;
+                if (op == null)
                 {
-                    _ = locating.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
-                    throw new InvalidOperationException("已取消定位");
+                    RecordReverse($"已完成 · {data.Shop.Gold} 金 · 共 {steps} 步");
+                    break;
                 }
-                await Task.WhenAny(locating, Task.Delay(40));
-            }
-            var gesture = await locating;
-            var access = ReversePermissions.Read(_capture.WorkerId, game);
-            Record(access.Status);
-            if (access.Mismatch)
-                throw new InvalidOperationException("游戏以管理员运行，Maa 为普通权限。请让两者使用相同权限后重试。");
-            bool Unchanged()
-            {
-                var current = monitor.PreparationSnapshot()?.Roster;
-                return !_closed && current != null && before.SameAdvice(current);
-            }
-            var target = string.Join(",", gesture.Start);
-            if (gesture.End != null) target += " → " + string.Join(",", gesture.End);
-            if (gesture.BenchColumn is int col) target += $" · 画面左起第 {col+1} 格";
-            Record($"客户区 {gesture.Width}×{gesture.Height} · 商店 {gesture.Scale:P0} · {target}");
-            if (!Unchanged() || ReverseInput.EscapeHeld || WorkspaceTabs.SelectedItem != ToolsTab)
-                throw new InvalidOperationException("已取消，窗口或局内状态已变化");
-            await _capture.ExecuteReverseAsync(gesture.Ticket);
-            for (int i=0; i<25 && !_closed; i++)
-            {
-                await Task.Delay(100);
-                if (monitor.PreparationSnapshot()?.Roster is not { } after ||
-                    !ReverseSteps.Confirmed(op, before, after)) continue;
-                Record($"已确认 · 金币 {before.Shop!.Gold} → {after.Shop!.Gold} · 盟约之币 {ReverseSteps.Coins(before)} → {ReverseSteps.Coins(after)}");
-                return;
-            }
-            if (!_closed) Record("Maa 已执行，2.5 秒内未确认结果，请检查游戏画面。没有重试。");
+                int slot = ReverseSteps.Slot(op, before);
+                string label = op switch { "buy" => "购买诗怀雅", "equip" => "消耗盟约之币", "sell" => "售出诗怀雅", _ => "刷新" };
+                if (game == 0)
+                {
+                    RecordReverse($"Maa · {method} · 正在定位游戏");
+                    game = await ReverseInput.FocusAsync();
+                }
+                if (!ReverseInput.Foreground(game)) throw new InvalidOperationException("游戏失去焦点");
+                run.Token.ThrowIfCancellationRequested();
+                var gesture = await _capture.LocateReverseAsync(game, op, slot, method, before).WaitAsync(run.Token);
+                var access = ReversePermissions.Read(_capture.WorkerId, game);
+                if (steps == 0) RecordReverse(access.Status);
+                if (access.Mismatch) throw new InvalidOperationException("游戏权限更高，请使用相同权限后重试");
+                var target = string.Join(",", gesture.Start);
+                if (gesture.End != null) target += " → " + string.Join(",", gesture.End);
+                if (gesture.BenchColumn is int col) target += $" · 左起第 {col+1} 格";
+                RecordReverse($"{label} · {gesture.Width}×{gesture.Height} · {gesture.Scale:P0} · {target}");
+                run.Token.ThrowIfCancellationRequested();
+                var live = monitor.PreparationSnapshot();
+                if (_closed || ReverseInput.EscapeHeld || !ReverseInput.Foreground(game) ||
+                    live == null || !before.SameAdvice(live.Value.Roster) ||
+                    auto && ReverseSteps.Next(live.Value.Roster, live.Value.Progress.Bonds) != op)
+                    throw new InvalidOperationException("已取消，窗口或局内状态已变化");
+                await _capture.ExecuteReverseAsync(gesture.Ticket);
+                CurrentRoster? confirmed = null;
+                for (int i=0; i<25; i++)
+                {
+                    await Task.Delay(100, run.Token);
+                    if (monitor.PreparationSnapshot()?.Roster is not { } after) continue;
+                    if (after.Round != before.Round || after.Session != before.Session)
+                        throw new InvalidOperationException("回合或对局已变化");
+                    if (auto && op == "refresh" && after.Shop!.Gold < data.Shop.Gold)
+                        throw new InvalidOperationException("刷新发生扣金，已停止");
+                    if (!ReverseSteps.Confirmed(op, before, after)) continue;
+                    confirmed = after;
+                    break;
+                }
+                if (confirmed == null) throw new InvalidOperationException($"{label}未确认，已停止，未重试");
+                steps++;
+                RecordReverse($"{label}已确认 · 金币 {data.Shop.Gold} → {confirmed.Shop!.Gold} · 盟约之币 {ReverseSteps.Coins(before)} → {ReverseSteps.Coins(confirmed)}");
+                if (auto) await Task.Delay(op is "equip" or "sell" or "buy" ? 420 : 100, run.Token);
+            } while (auto);
         }
-        catch (Exception ex) { if (!_closed) Record(ex.Message); }
-        finally { ReverseActions.IsEnabled = ReverseElevate.IsEnabled = true; }
+        catch (OperationCanceledException) { if (!_closed) RecordReverse("已停止"); }
+        catch (Exception ex) { if (!_closed) RecordReverse(ex.Message); }
+        finally
+        {
+            cancel.Stop();
+            reverseRun = null;
+            ReverseAuto.Content = "一键赚钱到 50 金";
+            ReverseActions.IsEnabled = ReverseElevate.IsEnabled = ReverseMethod.IsEnabled = ReverseAuto.IsEnabled = true;
+        }
     }
 }

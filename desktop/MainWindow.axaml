@@ -529,9 +529,9 @@
       <TabControl Margin="12,9,12,11">
         <TabItem Header="卫戍奇迹电表倒转" Name="MeterReversalTab">
           <ScrollViewer>
-            <StackPanel Margin="24,18" Spacing="16" MaxWidth="900" HorizontalAlignment="Stretch">
-              <TextBlock Text="PC 单步测试" FontSize="22" FontWeight="SemiBold"/>
-              <TextBlock Text="先在「局内辅助」启动进程，再进入休整期并展开商店。每次只执行一个动作，游戏会切到前台。操作期间请勿移动鼠标，定位期间按 Esc 可取消。" TextWrapping="Wrap"/>
+            <StackPanel Margin="24,18" Spacing="10" MaxWidth="900" HorizontalAlignment="Stretch">
+              <TextBlock Text="卫戍奇迹电表倒转 · PC" FontSize="22" FontWeight="SemiBold"/>
+              <TextBlock Text="先在「局内辅助」启动进程，再进入休整期并展开商店。游戏会切到前台，操作期间请勿移动鼠标。按 Esc 或再次点击停止，当前已发送的动作会完成。" TextWrapping="Wrap"/>
               <Border Background="{DynamicResource AssistantTile}" CornerRadius="10" Padding="16">
                 <StackPanel Spacing="8">
                   <TextBlock Text="本局同步" FontWeight="SemiBold"/>
@@ -550,13 +550,15 @@
                 <Button Name="ReverseElevate" Content="以管理员方式重新启动" Click="RestartReverseElevated"
                         IsVisible="False" ToolTip.Tip="将重启整个助手，请先保存工作。取消 Windows 授权会保留当前窗口。"/>
               </WrapPanel>
+              <Button Name="ReverseAuto" Tag="auto" Click="ReverseStep" Content="一键赚钱到 50 金" Height="46" HorizontalAlignment="Stretch" Background="#195FC5" Foreground="White"/>
+              <TextBlock Text="六本 · 投资人 ≥ 100 · 奇迹 ≥ 325。先清空盟约之币，再出售全部诗怀雅（含场上、精锐和带装备的），随后循环刷新和购买。刷新不预查费用，发生扣金即停止。" TextWrapping="Wrap"/>
               <Grid Name="ReverseActions" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
                 <Button Name="ReverseRefresh" Tag="refresh" Click="ReverseStep" Content="01　执行刷新" Height="56" HorizontalAlignment="Stretch"/>
                 <Button Grid.Column="1" Name="ReverseBuy" Tag="buy" Click="ReverseStep" Content="02　双击购买诗怀雅" Height="56" HorizontalAlignment="Stretch"/>
-                <Button Grid.Row="1" Name="ReverseEquip" Tag="equip" Click="ReverseStep" Content="03　将盟约之币拖给诗怀雅装备" Height="56" HorizontalAlignment="Stretch"/>
+                <Button Grid.Row="1" Name="ReverseEquip" Tag="equip" Click="ReverseStep" Content="03　消耗一枚盟约之币" Height="56" HorizontalAlignment="Stretch"/>
                 <Button Grid.Row="1" Grid.Column="1" Name="ReverseSell" Tag="sell" Click="ReverseStep" Content="04　售出诗怀雅" Height="56" HorizontalAlignment="Stretch"/>
               </Grid>
-              <TextBlock Text="刷新不检查费用。装备每次拖动一枚。出售仅限备战区唯一一名未精锐、未携带装备的诗怀雅。" TextWrapping="Wrap"/>
+              <TextBlock Text="单步操作每次处理一个目标。优先使用备战区空装备栏，也可使用场上干员。" TextWrapping="Wrap"/>
               <TextBlock Text="操作记录" FontWeight="SemiBold"/>
               <SelectableTextBlock Name="ReverseHistory" TextWrapping="Wrap" Text="尚未执行操作"/>
             </StackPanel>

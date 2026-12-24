@@ -366,13 +366,19 @@ internal sealed partial class RosterState
         var occupied = new HashSet<(int, int)>();
         var seen = new HashSet<uint>();
         var units = new List<CurrentPiece>();
+        var looseCells = new List<(uint Id, int Col)>();
         for (int i = 0; i < count; i++)
         {
             var cell = data.Slice(i*10, 10);
-            if (cell[9] != 0) continue; // includes devices, summons and loose equipment
             var id = BinaryPrimitives.ReadUInt32BigEndian(cell);
             int x = BinaryPrimitives.ReadInt16BigEndian(cell[4..]);
             int y = BinaryPrimitives.ReadInt16BigEndian(cell[6..]);
+            if (cell[9] != 0)
+            {
+                if (cell[9] == 1 && x <= 0 && -y is >= 0 and < 10 && equipment.ContainsKey(id))
+                    looseCells.Add((id, -y));
+                continue;
+            }
             int row = x <= 0 ? -1 : 5 - x;
             int col = x <= 0 ? -y : y - 2;
             if (id == 0 || !seen.Add(id) || !occupied.Add((row, col)) ||
@@ -386,7 +392,9 @@ internal sealed partial class RosterState
         Phase = MatchPhase.Prep;
         var worn = pieces.Values.SelectMany(p => p.Gear).ToHashSet();
         var loose = equipment.Where(e => !worn.Contains(e.Key)).OrderBy(e => e.Key).Select(e => e.Value).ToArray();
-        current = new(Now, round, units.OrderBy(u => u.Row).ThenBy(u => u.Col).ToArray(), session, shop, loose);
+        current = new(Now, round, units.OrderBy(u => u.Row).ThenBy(u => u.Col).ToArray(), session, shop, loose,
+            looseCells.Where(p => !worn.Contains(p.Id)).OrderBy(p => p.Col)
+                .Select(p => new LoosePosition(p.Col, equipment[p.Id])).ToArray());
         status = units.Any(u => u.Elite == null) ? (syncIssue ?? (round == 0 ? "仅收到站位，未收到本人阵容同步" : "站位已更新，部分身份待同步")) :
             $"{current.Turn} · 场上 {units.Count(u => u.Row >= 0)} 人 · 备战 {units.Count(u => u.Row < 0)} 人";
     }

@@ -129,13 +129,46 @@ internal static class CurrentRosterTests
             ReverseSteps.Confirmed("sell", equipped, refreshed with { Round = 9 }) ||
             ReverseSteps.Confirmed("refresh", before, before))
             throw new Exception("Single step planning and verification");
-        foreach (var unsafeRoster in new[] { before, bought with { Units = [swire, swire] },
-            bought with { Units = [swire with { Row = 0 }] },
-            bought with { Units = [swire with { Equipment = ["装备"] }] } })
+        LiveBond[] active = [new("投资人", 100, 2, true), new("奇迹", 325, 2, true)];
+        var spare = swire with { Name = "宴", Equipment = ["装备"], Col = 2 };
+        var full = swire with { Equipment = ["装备", "装备"] };
+        var multiple = bought with { Units = [full, swire with { Row = 0, Elite = true }, spare] };
+        if (ReverseSteps.Slot("equip", multiple) != 2 ||
+            ReverseSteps.Slot("equip", bought with { Units = [spare with { Row = 1 }] }) != 2 ||
+            ReverseSteps.Next(multiple, active) != "equip" ||
+            ReverseSteps.Next(multiple with { Loose = [] }, active) != "sell" ||
+            !ReverseSteps.Confirmed("sell", multiple, equipped) ||
+            ReverseSteps.Next(equipped, active) != "sell" ||
+            ReverseSteps.Next(refreshed, active) != "refresh" ||
+            ReverseSteps.Next(before, active) != "buy" ||
+            ReverseSteps.Next(refreshed with { Shop = new(50,6,null,[]) }, active) != null)
+            throw new Exception("Coin recipient or economy order");
+        var cycle = refreshed with { Shop = new(3, 6, null, []) };
+        int moves = 0;
+        while (ReverseSteps.Next(cycle, active) is string op)
         {
-            try { ReverseSteps.Slot("sell", unsafeRoster); throw new Exception("Unsafe sale"); }
-            catch (InvalidOperationException) { }
+            if (++moves > 300) throw new Exception("Cycle failed to stop");
+            ReverseSteps.Slot(op, cycle);
+            int gold = cycle.Shop!.Gold;
+            var next = op switch
+            {
+                "refresh" => cycle with { Shop = new(gold, 6, null, [offer]) },
+                "buy" => cycle with { Shop = new(gold-3, 6, null, []), Units = [swire],
+                    Loose = [ReverseSteps.Coin, ReverseSteps.Coin] },
+                "equip" => cycle with { Shop = new(gold+cycle.Loose!.Length, 6, null, []), Loose = cycle.Loose[1..] },
+                "sell" => cycle with { Shop = new(gold+1, 6, null, []), Units = [] },
+                _ => throw new Exception(op)
+            };
+            if (!ReverseSteps.Confirmed(op, cycle, next)) throw new Exception("Unconfirmed " + op);
+            cycle = next;
         }
+        if (cycle.Shop!.Gold != 50 || moves != 235) throw new Exception("50 gold target");
+        try { ReverseSteps.Next(before, []); throw new Exception("Missing bonds"); }
+        catch (InvalidOperationException) { }
+        try { ReverseSteps.Slot("equip", bought with { Units = [full] }); throw new Exception("Full gear"); }
+        catch (InvalidOperationException) { }
+        try { ReverseSteps.Slot("sell", before); throw new Exception("No Swire"); }
+        catch (InvalidOperationException) { }
     }
 
     private static void TestSessionData()
@@ -201,7 +234,7 @@ internal static class CurrentRosterTests
         for (byte id = 1; id <= 26; id++) table.AddRange([1,1,7,0,0,id,4]);
         state.Accept(true,306,[..sync,..table]);
         if (state.Progress.Bonds.Length != 26 || state.Progress.Bonds[0] != new LiveBond("炎",263,4,true) ||
-            state.Read().Loose?.Length != 1 || state.Read().Units.Sum(u => u.Equipment.Length) != 1)
+            state.Read().LoosePositions is not [{ Col: 1 }] || state.Read().Loose?.Length != 1 || state.Read().Units.Sum(u => u.Equipment.Length) != 1)
             throw new Exception("Full bond table or equipment partition");
         byte[] receipt = [2,0,6,..sync[^60..],0,1,0,0,9,0,0,1,2];
         state.Accept(true,328,receipt);
@@ -338,7 +371,7 @@ internal static class CurrentRosterTests
         window.Show();
         window.FindControl<TabControl>("WorkspaceTabs")!.SelectedItem = window.FindControl<TabItem>("ToolsTab");
         Dispatcher.UIThread.RunJobs();
-        foreach (var name in new[] { "ReverseRefresh", "ReverseBuy", "ReverseEquip", "ReverseSell" })
+        foreach (var name in new[] { "ReverseAuto", "ReverseRefresh", "ReverseBuy", "ReverseEquip", "ReverseSell" })
             if (window.FindControl<Button>(name) is not { IsEffectivelyVisible:true, Tag: string, Bounds.Width: > 200 })
                 throw new Exception("Missing step " + name);
         using (var preview = window.CaptureRenderedFrame()) preview!.Save("debug/reverse-preview.png");

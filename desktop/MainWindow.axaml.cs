@@ -90,6 +90,7 @@ public sealed partial class MainWindow : SukiWindow
         Closed += (_, _) =>
         {
             _closed = true;
+            reverseRun?.Cancel();
             companionTimer.Stop();
             _tray?.Dispose();
             _capture.Dispose();

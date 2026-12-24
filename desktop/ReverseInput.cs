@@ -13,6 +13,7 @@ internal static class ReverseInput
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    internal static bool Foreground(nint game) => GetForegroundWindow() == game;
     internal static bool EscapeHeld => GetAsyncKeyState(27) < 0;
 
     internal static HashSet<nint> GameWindows()

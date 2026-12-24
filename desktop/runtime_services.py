@@ -120,7 +120,12 @@ def handle_runtime(game, request: dict):
             from weishu_app.infrastructure.reverse_control import reverse_request
             if request["action"] == "reverseLocate" and request["op"] in ("equip", "sell"):
                 tiers = {op.name: op.tier for op in game.operators.values()}
-                request["benchTiers"] = {u["col"]: tiers.get(u["name"]) for u in request["bench"]}
+                units = request["units"]
+                request["benchTiers"] = {u["col"]: tiers.get(u["name"]) for u in units if u["row"] < 0}
+                request["fieldTiers"] = {(u["row"], u["col"]): tiers.get(u["name"])
+                                         for u in units if u["row"] >= 0}
+                request["targets"] = [(u["row"], u["col"], tiers[u["name"]])
+                                      for u in units if u["eligible"] and u["name"] in tiers]
             return reverse_request(request)
         case "sceneCapture":
             return CAPTURE_SESSION.capture_scene(CaptureDevice(request["device"]),

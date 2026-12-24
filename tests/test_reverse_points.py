@@ -43,9 +43,30 @@ class ReversePointTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             points._bench(rgb, 0, {0:3, 9:3})
 
+    def test_obscured_coin(self):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        import numpy as np
+        rgb = np.zeros((720, 1280, 3), dtype="uint8")
+        badges = [Badge(690,333,1,.91,11), Badge(767,333,2,.86,11)]
+        self.assertEqual(points._coin_cell(rgb, badges, [
+            dict(col=3, name="盟约之币"), dict(col=2, name="装备")]), (718, 376))
+        dy, dx, ref = points._coin_template(42)
+        mask = dy <= 0
+        rgb[407+dy[mask],718+dx[mask]] = ref[mask]
+        self.assertEqual(points._coin_cell(rgb, badges, []), (718, 376))
+
+    def test_field_and_non_swire(self):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        badges = [Badge(612,164,2,.90,11), Badge(680,164,6,.83,11)]
+        with patch.object(points, "scan", return_value=badges), patch.object(points, "_coin_cell", return_value=(718,376)):
+            gesture = points.locate(self.frame(), "equip", 3, {}, [(1,3,2)], [], {(1,3):2, (1,4):6})
+            self.assertEqual(gesture["end"], (640,280))
+            with self.assertRaises(ValueError):
+                points.locate(self.frame(), "equip", 3, {}, [], [])
+
     def test_coin_and_sale(self):
         frame = self.frame()
-        with patch.object(points, "_bench", side_effect=lambda rgb, slot, tiers: (slot, (460, 466))):
+        with patch.object(points, "_bench", side_effect=lambda rgb, slot, tiers, badges, eligible: (slot, (460, 466))):
             with self.assertRaises(ValueError):
                 points.locate(frame, "equip", 3)
             painter = QPainter(frame)

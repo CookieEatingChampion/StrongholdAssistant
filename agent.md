@@ -25,7 +25,7 @@
 | C# ↔ Python 桥接 | `desktop/GameBridge.cs`、`game_bridge.py`、`runtime_services.py` | 通过 UTF-8 JSON 请求/响应；新增字段或动作时同时修改两侧，并覆盖缺省值、错误和超时处理。后台诊断走 stderr，结构化结果走 stdout。 |
 | MaaFramework 入口 | `assets/interface.json`、`assets/resource/pipeline/opening.json`、`agent/main.py`、`agent/opening_report.py`、`tools/launch.py` | 与独立桌面窗口并存。保持 Maa 模板目录结构及资源引用有效；修改后跑 Maa 校验。 |
 | 数据与素材生产 | `tools/build_*.py`、`tools/fetch_*.py`、`tools/sync_app_data.py`、`assets/data/`、`assets/avatar/`、`assets/equip/`、`assets/ref/` | 构建脚本生成赛季数据与素材，运行时从 `assets/` 读取。变更字段或地图含义时核对生产脚本、消费者和样例。 |
-| 电表倒转单步测试 | `desktop/MainWindow.Reverse.cs`、`ReverseInput.cs`、`agent/weishu_app/infrastructure/reverse_points.py` | 仅用户点击按钮时从 RosterMonitor 读取休整期快照。商品从右起编号，备战区从左起编号。截图服务用 Maa Win32Controller 计算原始客户区坐标，桌面端重新核对局内状态后凭一次性编号请求同一控制器点击或拖动，每次一个动作，等待监听确认，禁止自动重试。刷新不检查费用。Maa 独立节点在 assets/resource/pipeline/reverse.json。修改后运行 tests.test_reverse_points 和 PlacementPreviewTests --current-roster。 |
+| 电表倒转单步与自动赚钱 | `desktop/MainWindow.Reverse.cs`、`ReverseInput.cs`、`agent/weishu_app/infrastructure/reverse_points.py` | 用户启动后逐步读取 RosterMonitor 休整期快照。商品从右起编号，备战区按整排阶数核对左右。自动模式优先消耗盟约之币、出售全部诗怀雅，再购买或刷新，清理完成且达到 50 金时停止。截图服务用 Maa Win32Controller 计算原始客户区坐标，桌面端重新核对局内状态后凭一次性编号请求同一控制器点击或拖动，每次一个动作，等待监听确认，禁止自动重试。刷新不检查费用。Maa 独立节点在 assets/resource/pipeline/reverse.json。修改后运行 tests.test_reverse_points 和 PlacementPreviewTests --current-roster。 |
 
 ## 关键数据流与约定
 

@@ -76,11 +76,54 @@ def _coin(rgb):
     return x, y
 
 
-def _bench(rgb, slot, tiers):
-    # Fit the whole row before mapping network indices to screen columns.
-    # A single III elsewhere in the row is not evidence of Swire's identity.
-    badges = [b for b in scan(rgb.mean(2, dtype='f'), _SYMBOLS)
-              if 374 <= b.y <= 427 and b.score >= .65]
+def _coin_cell(rgb, badges, loose):
+    # Equipment is one row above the bench. The bottom of its icon may be
+    # completely covered by a character, but its tier badge stays visible.
+    center = rgb.shape[1]/2
+    coins = {item["col"] for item in loose or [] if item["name"] == "盟约之币"}
+    occupied = {item["col"] for item in loose or []}
+    cells = {}
+    for badge in badges:
+        if not (311 <= badge.y <= 353 and badge.score >= .65):
+            continue
+        x = badge.x + 28
+        column = round((x-center)/77.5 + 5)
+        if 0 <= column <= 9 and abs(x-center-(column-5)*77.5) <= 17:
+            cells[column] = (badge, x, badge.y+43)
+    # Determine equipment ordering independently of operator ordering.
+    orders = [{9-i for i in occupied}, occupied]
+    matches = [len(set(cells) & order) for order in orders]
+    if coins and max(matches) >= 2 and matches[0] != matches[1]:
+        mapped = {9-i for i in coins} if matches[0] > matches[1] else coins
+        for col in sorted(mapped):
+            if col in cells and cells[col][0].tier == 1:
+                return cells[col][1:]
+    # Compare only the visible upper face, locally around each tier-I cell.
+    best = None
+    for badge, x, y in cells.values():
+        if badge.tier != 1 or x < 42 or x+42 >= rgb.shape[1]:
+            continue
+        for size in (38, 42, 46, 50):
+            dy, dx, ref = _coin_template(size)
+            mask = dy <= 0
+            ys, xs = np.mgrid[y+22:y+40, x-8:x+9].reshape(2, -1, 1)
+            pixels = rgb[ys+dy[mask], xs+dx[mask]]
+            error = float(np.abs(pixels-ref[mask]).mean((1, 2)).min())
+            if best is None or error < best[0]:
+                best = (error, x, y)
+    if best and best[0] <= 18:
+        return best[1:]
+    x, y = _coin(rgb)
+    for badge, cx, cy in cells.values():
+        if badge.tier == 1 and abs(cx-x) < 20 and abs(cy+30-y) < 20:
+            return cx, cy
+    return x, y
+
+
+def _bench(rgb, slot, tiers, badges=None, eligible=()):
+    if badges is None:
+        badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)
+    badges = [b for b in badges if 374 <= b.y <= 427 and b.score >= .65]
     candidates = {}
     center = rgb.shape[1]/2
     for offset in (5, 5.5):
@@ -94,7 +137,7 @@ def _bench(rgb, slot, tiers):
         for reverse in (True, False):
             col = 9-slot if reverse else slot
             hit = row.get(col)
-            if not hit or hit.tier != 3:
+            if not hit or hit.tier != tiers.get(slot):
                 continue
             score = 0
             for index, badge in row.items():
@@ -106,15 +149,42 @@ def _bench(rgb, slot, tiers):
             if score > candidates.get(col, (0,))[0]:
                 candidates[col] = score, hit
     ranked = sorted(candidates, key=lambda c: candidates[c][0], reverse=True)
-    if not ranked or len(ranked) > 1 and candidates[ranked[0]][0] == candidates[ranked[1]][0]:
+    tied = len(ranked) > 1 and candidates[ranked[0]][0] == candidates[ranked[1]][0]
+    if not ranked or (tied and 9-slot not in eligible):
         seen = "、".join(f"{b.x}:{b.tier}阶" for b in badges) or "无"
-        raise ValueError(f"备战区槽位 {slot+1} 无法唯一匹配诗怀雅 · 画面阶数牌 {seen}")
+        raise ValueError(f"备战区槽位 {slot+1} 无法唯一匹配干员 · 画面阶数牌 {seen}")
     col = ranked[0]
     hit = candidates[col][1]
     return col, (hit.x+31, hit.y+57)
 
 
-def locate(image, op, slot, tiers=None):
+def _field(width, row, col, tier, badges, field):
+    # Fit the camera against all deployed tiers, not just the requested unit.
+    from .scene_geometry import ROWS
+    center = width/2
+    layouts = []
+    for offset in (3, 3.5, 5, 5.5):
+        matched = {}
+        for (r, c), level in field.items():
+            top, pitch = ROWS[False][r]
+            x = center+(c-offset)*pitch
+            hits = [b for b in badges if b.tier == level and b.score >= .67
+                    and abs(b.y-top) <= 20 and abs(b.x+28-x) < 17]
+            if len(hits) == 1:
+                matched[r, c] = hits[0]
+        layouts.append(matched)
+    support = max(map(len, layouts))
+    hits = {m.get((row, col)) for m in layouts if len(m) == support}
+    if not support or None in hits or len(hits) != 1:
+        raise ValueError(f"场上第 {row+1} 排第 {col} 格无法唯一定位")
+    b = hits.pop()
+    top, pitch = ROWS[False][row]
+    zoom_top, zoom_pitch = ROWS[True][row]
+    x = b.x+28
+    return (x, b.y+53), (center+(x-center)*zoom_pitch/pitch, zoom_top+(b.y-top)+62)
+
+
+def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
     w, h = image.width(), image.height()
     if h < 450 or w/h < 1.5:
         raise ValueError("请使用横屏 PC 游戏窗口")
@@ -133,15 +203,28 @@ def locate(image, op, slot, tiers=None):
         start = shop(266 + (slot-1)*162, 116)
     elif op in ("equip", "sell") and 0 <= slot < 10:
         rgb = _load_rgb(image.scaledToHeight(720, Qt.SmoothTransformation))
-        column, point = _bench(rgb, slot, tiers if tiers is not None else {slot: 3})
-        unit = board(point)
-        if op == "equip":
-            # Picking up equipment collapses the shop. The camera zooms in
-            # before release, so the open-shop badge only verifies the source slot.
-            start = board(_coin(rgb))
-            end = board((rgb.shape[1]/2 + (column-5)*99, 608))
+        badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)
+        if targets is None:
+            targets = [(-1, slot, 3)]
+        eligible = {c for r, c, _ in targets if r < 0}
+        errors = []
+        for row, col, tier in sorted(targets, key=lambda u: (u[0] >= 0, u[1] != slot)):
+            try:
+                if row < 0:
+                    column, point = _bench(rgb, col, tiers or {col: tier}, badges, eligible)
+                    expanded = (rgb.shape[1]/2 + (column-5)*99, 608)
+                else:
+                    point, expanded = _field(rgb.shape[1], row, col, tier, badges, field or {(row, col): tier})
+                break
+            except ValueError as exc:
+                errors.append(str(exc))
         else:
-            start, end = unit, shop(92, 111)
+            raise ValueError(errors[0] if errors else "没有可定位的干员")
+        if op == "equip":
+            start = board(_coin_cell(rgb, badges, loose))
+            end = board(expanded)
+        else:
+            start, end = board(point), shop(92, 111)
     else:
         raise ValueError("操作或槽位无效")
     return dict(width=w, height=h, scale=scale, start=start, end=end, benchColumn=column)

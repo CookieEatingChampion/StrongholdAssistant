@@ -52,7 +52,8 @@ def reverse_request(request):
                                               method_name=request["pcMethod"], mouse_method=method)
             if hwnd != request["hwnd"]:
                 raise RuntimeError("游戏窗口已切换，请重新执行")
-            gesture = locate(frame, request["op"], request["slot"], request.get("benchTiers"))
+            gesture = locate(frame, request["op"], request["slot"], request.get("benchTiers"),
+                             request.get("targets"), request.get("loose"), request.get("fieldTiers"))
             _check_window(hwnd, gesture)
             _pending = (request["id"], monotonic(), hwnd, reader.input_controller, gesture, request["op"])
             return dict(gesture, ticket=request["id"])
