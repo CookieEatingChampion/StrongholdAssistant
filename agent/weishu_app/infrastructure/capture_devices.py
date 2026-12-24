@@ -117,7 +117,8 @@ def _connect_pc(*, wait_for_foreground: bool = False,
                 if method != MaaWin32ScreencapMethodEnum.FramePool or attempt == 2 or not is_window(hwnd):
                     raise
                 sleep(.12)
-        _LOG.info("PC 游戏窗口已连接 · %s · %d × %d", method.name, frame.width(), frame.height())
+        if mouse_method == "Null":
+            _LOG.info("PC 游戏窗口已连接 · %s · %d × %d", method.name, frame.width(), frame.height())
         if mouse_method != "Null":
             read.input_controller = controller
         return frame, read, hwnd

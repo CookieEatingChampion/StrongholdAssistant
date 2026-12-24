@@ -199,7 +199,7 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
     end = column = None
     if op == "refresh":
         start = shop(82, 260)
-    elif op == "buy" and 1 <= slot <= 6:
+    elif (op == "buy" and 1 <= slot <= 6) or (op == "reward" and 1 <= slot <= 3):
         start = shop(266 + (slot-1)*162, 116)
     elif op in ("equip", "sell") and 0 <= slot < 10:
         rgb = _load_rgb(image.scaledToHeight(720, Qt.SmoothTransformation))

@@ -6,7 +6,7 @@ namespace StrongholdAssistant.Desktop;
 
 internal sealed record OperatorData(string Id, string Name, int Tier, string[] Bonds, string Avatar,
     string[] Main, string[] Sub, bool Melee, string Profession, string Trait, int[][] Range,
-    string? TraitElite = null);
+    string? TraitElite = null, string[]? GainBonds = null);
 internal sealed record BondDefinition(string Name, string Kind, int Need, bool Bannable);
 internal sealed record EquipmentData(string Name, int Tier, string Effect, string Icon, string? Grant);
 internal sealed record TileData(int Row, int Col, string Name, string Color, bool High, bool Deployable, string Marker);

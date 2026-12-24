@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 from pathlib import Path
 
@@ -13,6 +14,16 @@ from weishu_app.domain.models import Placement
 from weishu_app.domain.stacking import RoundContext, turn_stack_upper_bound
 from weishu_app.infrastructure.game_catalog import Game
 from weishu_app.infrastructure.preferences import load_preferred_ids, preferences_path, save_preferred_ids
+
+
+def gain_bonds(op) -> list[str] | None:
+    """None 为非候选，空列表表示只提供刷新的获得时效果。"""
+    effect = op.trait_base.partition("「获得时」")[2].split("「", 1)[0]
+    if "自身所属盟约层数" in effect:
+        return list(op.bonds)
+    if "层数" in effect:
+        return re.findall(r"【([^】]+)】", effect) or None
+    return [] if "刷新" in effect else None
 
 
 def catalog(game: Game) -> dict:
@@ -37,7 +48,7 @@ def catalog(game: Game) -> dict:
         "operators": [
             {"id": op.charId, "name": op.name, "tier": op.tier, "bonds": op.bonds,
              "main": op.main, "sub": op.sub, "melee": op.is_melee, "profession": op.profession,
-             "trait": op.trait_base, "traitElite": op.trait_elite,
+             "gainBonds": gain_bonds(op), "trait": op.trait_base, "traitElite": op.trait_elite,
              "avatar": op.avatar, "range": op.range_cells}
             for op in game.ops_by_tier(None)
         ],

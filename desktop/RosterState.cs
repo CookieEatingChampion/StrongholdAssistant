@@ -300,8 +300,13 @@ internal sealed partial class RosterState
             offers.Add(new(slot, card?.Name ?? "待确认", card?.Item ?? false, entry[1], entry[4] != 0));
         }
         // Three free choices are a selection prompt, not ordinary store offers.
-        if (count == 3 && offers.All(o => o.Price == 0)) offers.Clear();
-        return new(player[5], level, level < 6 ? player[6] : null, offers.OrderBy(o => o.Slot).ToArray());
+        ShopOffer[]? rewards = null;
+        if (count == 3 && offers.All(o => o.Price == 0))
+        {
+            rewards = offers.OrderBy(o => o.Slot).Select((o, i) => o with { Slot = i + 1 }).ToArray();
+            offers.Clear();
+        }
+        return new(player[5], level, level < 6 ? player[6] : null, offers.OrderBy(o => o.Slot).ToArray(), Rewards: rewards);
     }
 
     private static bool ReadOwned(ref Reader r, out Dictionary<uint,Owned> owned, out Dictionary<uint,string> items)
@@ -386,7 +391,7 @@ internal sealed partial class RosterState
             var direction = x <= 0 ? "" : cell[8] switch { 0 => "up", 1 => "right", 2 => "down", 3 => "left", _ => "" };
             var unit = pieces.GetValueOrDefault(id);
             var gear = unit?.Gear.Select(e => equipment.GetValueOrDefault(e, "未识别装备")).ToArray() ?? [];
-            units.Add(new(row, col, unit?.Card.Name ?? "未识别干员", unit?.Card.Elite, direction, gear));
+            units.Add(new(row, col, unit?.Card.Name ?? "未识别干员", unit?.Card.Elite, direction, gear, id));
         }
         if (pieces.Keys.Any(id => !seen.Contains(id))) return;
         Phase = MatchPhase.Prep;

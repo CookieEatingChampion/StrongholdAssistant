@@ -1,10 +1,11 @@
 namespace StrongholdAssistant.Desktop;
 
 internal sealed record ShopOffer(int Slot, string Name, bool Item, int Price, bool Locked);
-internal sealed record LiveShop(int Gold, int Level, int? Upgrade, ShopOffer[] Offers, int? FreeRefreshes = null)
+internal sealed record LiveShop(int Gold, int Level, int? Upgrade, ShopOffer[] Offers, int? FreeRefreshes = null, ShopOffer[]? Rewards = null)
 {
     internal bool Matches(LiveShop? other) => other != null && Gold == other.Gold && Level == other.Level &&
-        Upgrade == other.Upgrade && FreeRefreshes == other.FreeRefreshes && Offers.SequenceEqual(other.Offers);
+        Upgrade == other.Upgrade && FreeRefreshes == other.FreeRefreshes && Offers.SequenceEqual(other.Offers) &&
+        (Rewards ?? []).SequenceEqual(other.Rewards ?? []);
 }
 
 internal sealed record LoosePosition(int Col, string Name);
@@ -35,4 +36,4 @@ internal sealed record CurrentRoster(long Time, int Round, CurrentPiece[] Units,
     }
 }
 
-internal sealed record CurrentPiece(int Row, int Col, string Name, bool? Elite, string Direction, string[] Equipment);
+internal sealed record CurrentPiece(int Row, int Col, string Name, bool? Elite, string Direction, string[] Equipment, uint Instance = 0);

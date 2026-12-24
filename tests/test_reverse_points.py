@@ -22,6 +22,9 @@ class ReversePointTests(unittest.TestCase):
         frame = self.frame()
         self.assertEqual(points.locate(frame, "refresh", 0)["start"], (1198, 460))
         self.assertEqual(points.locate(frame, "buy", 1)["start"], (1014, 604))
+        self.assertEqual(points.locate(frame, "reward", 3)["start"], (690, 604))
+        with self.assertRaises(ValueError):
+            points.locate(frame, "reward", 4)
         self.assertEqual(points.locate(frame, "buy", 6)["start"], (204, 604))
         with self.assertRaises(ValueError):
             points.locate(frame, "buy", 7)

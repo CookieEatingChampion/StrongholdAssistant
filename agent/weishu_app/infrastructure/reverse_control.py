@@ -71,7 +71,7 @@ def reverse_request(request):
         if op == "equip":
             _drag_coin(controller, hwnd, gesture)
             return True
-        if op == "buy":
+        if op in ("buy", "reward"):
             if not controller.post_click(*start).wait().succeeded:
                 raise RuntimeError("Maa 购买第一次点击失败，已取消第二次点击")
             sleep(.08)

@@ -99,6 +99,43 @@ internal static class CurrentRosterTests
         catch (InvalidDataException) { }
     }
 
+    private static void TestReverseCycle()
+    {
+        LiveBond[] active = [new("投资人", 100, 2, true), new("奇迹", 325, 2, true)];
+        OperatorData gain = new("id","黍",6,["炎","远见"],"",["炎"],["远见"],true,"","",[],GainBonds:["炎","远见"]);
+        LiveBond[] partial = [new("炎",999,1,true), new("远见",998,1,true)];
+        if (ReverseCycle.Candidates([gain],partial,null).Length != 1 ||
+            ReverseCycle.Candidates([gain],[partial[0],partial[1] with { Stacks = 999 }],null).Length != 0 ||
+            ReverseCycle.Candidates([gain],partial,new(["炎"],null)).Length != 0 ||
+            ReverseCycle.Candidates([gain],partial,new(["炎"],new())).Length != 1 ||
+            ReverseCycle.Candidates([gain],partial,new(["炎"],new() { ["炎"] = ["黍"] })).Length != 0)
+            throw new Exception("Gain pool filtering");
+        var cycle = new ReverseCycle();
+        ReverseMove Plan(CurrentRoster r) => cycle.Next(r, active, [gain]);
+        var old = new CurrentPiece(-1,0,"黍",false,"",[],1);
+        var shop = new LiveShop(10,6,null,[new(1,"黍",false,4,false)]);
+        var start = new CurrentRoster(1,8,[old],1,shop);
+        var bought = start with { Units = [old,old with { Instance=2, Col=1 }], Shop = new(6,6,null,[]) };
+        if (Plan(start with { Shop = shop with { Gold=9 } }).Op != "refresh" ||
+            Plan(start).Op != "buy" || !cycle.Accept(Plan(start),start,bought) || Plan(bought).Sale != 2 ||
+            !cycle.Accept(Plan(bought),bought,start)) throw new Exception("10 gold and instance sale");
+        var swire = old with { Name="诗怀雅", Instance=3, Col=2 };
+        var pair = start with { Units=[old,swire,swire with { Instance=4, Col=3 }],
+            Shop=new(9,6,null,[new(2,"诗怀雅",false,3,false)]) };
+        var elite = swire with { Elite=true };
+        var merged = pair with { Units=[old,elite], Loose=["盟约之币","盟约之币"],
+            Shop=new(6,6,null,[],Rewards:[new(1,"缪尔赛思",false,0,false),new(2,"夕",false,0,false),new(3,"黍",false,0,false)]) };
+        var bonus = old with { Instance=5, Col=1, Name="夕" };
+        var claimed = merged with { Units=[old,elite,bonus], Shop=new(6,6,null,[]) };
+        var ready = claimed with { Loose=[], Shop=new(12,6,null,[]) };
+        var sold = ready with { Units=[old,bonus], Shop=new(13,6,null,[]) };
+        if (Plan(pair).Name != "诗怀雅" || !cycle.Accept(Plan(pair), pair, merged) ||
+            Plan(merged) is not { Op:"reward", Slot:2 } || !cycle.Accept(Plan(merged), merged, claimed) ||
+            Plan(claimed).Op != "equip" || Plan(ready).Sale != 3 ||
+            !cycle.Accept(Plan(ready),ready,sold) || Plan(sold).Sale != 5)
+            throw new Exception("Merge, reward, coin and sales");
+    }
+
     private static void TestReverseSteps()
     {
         var permissions = new ReversePermissions(false, false, true, true, true);
@@ -294,6 +331,7 @@ internal static class CurrentRosterTests
         if (segments.Read().Units.Length != 4) throw new Exception("Segmented sync");
         TestSessionData();
         TestReverseSteps();
+        TestReverseCycle();
         var state = new RosterState();
         var sync = Sync(4);
         state.Accept(true, 306, sync);
@@ -303,6 +341,10 @@ internal static class CurrentRosterTests
         state.Accept(true,306,shelf);
         if (state.Read().Shop?.Offers is not [{ Slot:1, Item:true, Price:4, Locked:true }, { Slot:2, Name:"空弦" }] ||
             !expected.Matches(state.Read()) || expected.SameAdvice(state.Read())) throw new Exception("Shop snapshot");
+        var reward = sync[..12].Concat(Convert.FromHexString("030200008A000000008A000100008A00")).Concat(sync[13..]).ToArray();
+        state.Accept(true,306,reward);
+        if (state.Read().Shop is not { Offers: [], Rewards: [{ Slot:1 }, { Slot:2 }, { Slot:3 }] })
+            throw new Exception("Free selection snapshot");
         using var store = new RosterMonitor();
         int changes = 0;
         store.ShopChanged += () => changes++;
@@ -370,7 +412,7 @@ internal static class CurrentRosterTests
         window.Show();
         window.FindControl<TabControl>("WorkspaceTabs")!.SelectedItem = window.FindControl<TabItem>("ToolsTab");
         Dispatcher.UIThread.RunJobs();
-        foreach (var name in new[] { "ReverseAuto", "ReverseRefresh", "ReverseBuy", "ReverseEquip", "ReverseSell" })
+        foreach (var name in new[] { "ReverseLoop", "ReverseAuto", "ReverseRefresh", "ReverseBuy", "ReverseEquip", "ReverseSell" })
             if (window.FindControl<Button>(name) is not { IsEffectivelyVisible:true, Tag: string, Bounds.Width: > 200 })
                 throw new Exception("Missing step " + name);
         using (var preview = window.CaptureRenderedFrame()) preview!.Save("debug/reverse-preview.png");
