@@ -323,8 +323,6 @@ internal static class CurrentRosterTests
             throw new Exception("Opening recommendation portraits missing");
         recommendations.IsExpanded = false;
         Dispatcher.UIThread.RunJobs();
-        if (window.FindControl<GridSplitter>("RecommendationSplitter")!.IsVisible)
-            throw new Exception("Collapsed recommendation still reserves resizing space");
         recommendations.IsExpanded = true;
         scene.Attach(sim, window.FindControl<SettingsView>("SettingsPage")!);
         Dispatcher.UIThread.RunJobs();
@@ -374,6 +372,15 @@ internal static class CurrentRosterTests
             !labels.Any(t => t?.StartsWith("已穿戴 1 件") == true)) throw new Exception("Equipment panel");
         var stats = scene.FindControl<Expander>("StackStatistics")!;
         var size = stats.Bounds.Size;
+        double RenderedWidth(string name)
+        {
+            var control = scene.GetVisualDescendants().OfType<Control>().Single(v => v.Name == name);
+            return control.TranslatePoint(new Point(control.Bounds.Width,0),scene)!.Value.X -
+                   control.TranslatePoint(default,scene)!.Value.X;
+        }
+        var expandedBoard = RenderedWidth("RosterBoard");
+        var expandedBench = RenderedWidth("RosterBench");
+        var expandedScene = scene.Bounds.Size;
         var rows = scene.FindControl<StackPanel>("BondRows")!;
         var sample = new BoardEvaluation([], new() { ["维多利亚"] = 287, ["奥术"] = 12 }, []);
         LiveBond[] bonds = [new("维多利亚", 1234, 3, true)];
@@ -390,6 +397,10 @@ internal static class CurrentRosterTests
         recommendations.IsExpanded = false;
         Dispatcher.UIThread.RunJobs();
         using (var snapshot = window.CaptureRenderedFrame()) snapshot!.Save("debug/stack-panel.png");
+        if (expandedScene != scene.Bounds.Size || expandedBoard < 440 ||
+            Math.Abs(RenderedWidth("RosterBoard") - expandedBoard) > 1 ||
+            Math.Abs(RenderedWidth("RosterBench") - expandedBench) > 1)
+            throw new Exception($"Recommendation toggle resized board or bench: {expandedBoard} -> {RenderedWidth("RosterBoard")}");
         if (size != stats.Bounds.Size || size.Width == 0) throw new Exception("Stack panel resized");
         recommendations.IsExpanded = true;
         stats.IsExpanded = false;

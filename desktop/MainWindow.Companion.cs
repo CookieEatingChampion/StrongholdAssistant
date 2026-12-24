@@ -180,20 +180,6 @@ public sealed partial class MainWindow
     private async void RefreshAdvisor(object? sender, RoutedEventArgs e) =>
         await ScenePage.RequestAdviceAsync();
 
-    private GridLength recommendationHeight = new(1, GridUnitType.Star);
-
-    private void ResizeRecommendations(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Expander expander || e.Source != expander ||
-            expander.Parent is not Grid grid || RecommendationSplitter == null) return;
-        var row = grid.RowDefinitions[Grid.GetRow(expander)];
-        if (!expander.IsExpanded && !row.Height.IsAuto)
-            recommendationHeight = row.Height;
-        row.MinHeight = expander.IsExpanded ? 110 : 0;
-        row.Height = expander.IsExpanded ? recommendationHeight : GridLength.Auto;
-        RecommendationSplitter.IsVisible = expander.IsExpanded;
-    }
-
     private void ShowPhase()
     {
         PhaseLabel.Text = PhaseNames[(int)phase] +

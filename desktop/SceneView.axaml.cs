@@ -520,12 +520,12 @@ public sealed partial class SceneView : UserControl, IDisposable
         DockPanel.SetDock(footer,Dock.Bottom);
         layout.Children.Add(footer);
         if (live == null)
-            layout.Children.Add(new ScrollViewer { Content = panel });
+            layout.Children.Add(new ScrollViewer { Content = panel, MaxHeight = 320 });
         else
         {
             DockPanel.SetDock(panel, Dock.Top);
             layout.Children.Add(panel);
-            board.Margin = new Thickness(6,0,6,3);
+            board.Margin = new Thickness(1,0,1,3);
             layout.Children.Add(board);
         }
         Results.Content = layout;

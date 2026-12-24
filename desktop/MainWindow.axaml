@@ -484,49 +484,54 @@
         <Grid Grid.Row="1" x:Name="SessionDashboard" ColumnDefinitions="1*,1.85*"
               Margin="12,4,12,12" ColumnSpacing="10">
           <local:OpeningView x:Name="OpeningPage" />
-          <Grid Grid.Column="1">
-            <Grid.RowDefinitions>
-              <RowDefinition Height="1.6*" MinHeight="225"/>
-              <RowDefinition Height="8"/>
-              <RowDefinition Height="1*" MinHeight="110"/>
-              <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-            <local:SceneView x:Name="ScenePage" />
-            <GridSplitter x:Name="RecommendationSplitter" Grid.Row="1" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"
-                          Height="6" VerticalAlignment="Center" HorizontalAlignment="Stretch"
-                          Background="{DynamicResource AssistantBorder}" ToolTip.Tip="拖动调整场面分析和阵容推荐高度"/>
-            <Expander Grid.Row="2" Name="SessionRecommendations" Header="本局推荐" IsExpanded="True"
-                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                      Expanded="ResizeRecommendations" Collapsed="ResizeRecommendations"
-                      DataContext="{Binding #OpeningPage}">
-              <Grid RowDefinitions="Auto,*" RowSpacing="5">
-                <TextBlock Text="{ReflectionBinding RecommendationsStatus}"
-                           TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"/>
-                <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-                  <ItemsControl ItemsSource="{ReflectionBinding Recommendations}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="local:RecommendationCard">
-                        <local:RecommendationCardView />
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </ScrollViewer>
-              </Grid>
-            </Expander>
-            <suki:GlassCard Grid.Row="3" Padding="8" Margin="0,6,0,0">
-              <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="4">
-                <TextBlock Text="战术顾问" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <Button Grid.Column="1" Name="RefreshAdvisorButton" Content="生成建议" Click="RefreshAdvisor"/>
-                <ScrollViewer Grid.Row="1" Grid.ColumnSpan="2" MaxHeight="90">
-                  <SelectableTextBlock Name="AdvisorAnswer" Text="{Binding #ScenePage.AdvisorText}" TextWrapping="Wrap"/>
-                </ScrollViewer>
-              </Grid>
-            </suki:GlassCard>
-          </Grid>
+          <ScrollViewer Grid.Column="1" Name="SessionScroll" HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Visible">
+            <ScrollViewer.Styles>
+              <Style Selector="ScrollViewer#SessionScroll /template/ ScrollBar:vertical">
+                <Setter Property="Width" Value="10"/>
+              </Style>
+            </ScrollViewer.Styles>
+            <StackPanel Spacing="6">
+              <local:SceneView x:Name="ScenePage" MinHeight="225" />
+              <Expander Name="SessionRecommendations" Header="本局推荐" IsExpanded="True"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        DataContext="{Binding #OpeningPage}">
+                <Grid RowDefinitions="Auto,*" RowSpacing="5">
+                  <TextBlock Text="{ReflectionBinding RecommendationsStatus}"
+                             TextWrapping="Wrap" FontSize="{DynamicResource AssistantFont11}"/>
+                  <ScrollViewer Grid.Row="1" MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{ReflectionBinding Recommendations}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="local:RecommendationCard">
+                          <local:RecommendationCardView />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </Grid>
+              </Expander>
+              <suki:GlassCard Padding="8">
+                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="4">
+                  <TextBlock Text="战术顾问" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <Button Grid.Column="1" Name="RefreshAdvisorButton" Content="生成建议" Click="RefreshAdvisor"/>
+                  <ScrollViewer Grid.Row="1" Grid.ColumnSpan="2" MaxHeight="90">
+                    <SelectableTextBlock Name="AdvisorAnswer" Text="{Binding #ScenePage.AdvisorText}" TextWrapping="Wrap"/>
+                  </ScrollViewer>
+                </Grid>
+              </suki:GlassCard>
+            </StackPanel>
+          </ScrollViewer>
         </Grid>
       </Grid>
     </TabItem>
     <TabItem Header="阵容库" Name="LibraryTab"><local:RecommendationTemplate x:Name="RecommendationPage" /></TabItem>
+    <TabItem Header="工具" Name="ToolsTab">
+      <TabControl Margin="12,9,12,11">
+        <TabItem Header="卫戍奇迹电表倒转" Name="MeterReversalTab">
+          <Grid />
+        </TabItem>
+      </TabControl>
+    </TabItem>
     <TabItem x:Name="SettingsTab">
       <TabItem.Header>
         <StackPanel Orientation="Horizontal" Spacing="5">
