@@ -13,10 +13,8 @@ internal static class ReverseSteps
     {
         if (roster.Shop is not { Level: 6 } shop) throw new InvalidOperationException("请先达到六本");
         if (op == "refresh") return 0;
-        var units = roster.Units.Where(u => u.Name == Name).ToArray();
         if (op == "buy")
         {
-            if (units.Length != 0) throw new InvalidOperationException("已有诗怀雅，请先处理，避免合成或误售");
             if (roster.Units.Count(u => u.Row < 0) >= 10) throw new InvalidOperationException("备战区已满");
             var offer = shop.Offers.FirstOrDefault(o => !o.Item && o.Name == Name && o.Slot is >= 1 and <= 6)
                 ?? throw new InvalidOperationException("商店中没有诗怀雅");
@@ -24,6 +22,7 @@ internal static class ReverseSteps
             return offer.Slot;
         }
         if (op is not ("equip" or "sell")) throw new InvalidOperationException("未知操作");
+        var units = roster.Units.Where(u => u.Name == Name).ToArray();
         if (units is not [{ Row: -1, Col: >= 0 and < 10, Elite: false } unit])
             throw new InvalidOperationException("备战区需要有唯一一名未精锐的诗怀雅");
         if (op == "sell" && unit.Equipment.Length > 0) throw new InvalidOperationException("诗怀雅仍携带装备，已取消出售");
@@ -38,7 +37,8 @@ internal static class ReverseSteps
         return op switch
         {
             "refresh" => !old.Offers.SequenceEqual(shop.Offers),
-            "buy" => after.Units.Any(u => u.Row < 0 && u.Name == Name) && shop.Gold < old.Gold,
+            "buy" => old.Offers.FirstOrDefault(o => !o.Item && o.Name == Name) is { } purchased &&
+                shop.Gold < old.Gold && !shop.Offers.Any(o => o.Slot == purchased.Slot && o.Name == Name),
             "equip" => Coins(after) < Coins(before) && shop.Gold > old.Gold,
             "sell" => !after.Units.Any(u => u.Name == Name) && shop.Gold > old.Gold,
             _ => false
@@ -91,9 +91,10 @@ public sealed partial class MainWindow
             var before = monitor.PreparationSnapshot()?.Roster ??
                 throw new InvalidOperationException("等待六本休整期商店同步 · " + monitor.Status);
             int slot = ReverseSteps.Slot(op, before);
-            Record("正在切换游戏窗口并定位");
+            string method = ReverseMethod.SelectedIndex == 1 ? "PostMessageWithCursorPos" : "Seize";
+            Record($"Maa · {method} · 正在切换游戏窗口并定位");
             var game = await ReverseInput.FocusAsync();
-            var locating = _capture.LocateReverseAsync(game, op, slot);
+            var locating = _capture.LocateReverseAsync(game, op, slot, method);
             while (!locating.IsCompleted)
             {
                 if (_closed || ReverseInput.EscapeHeld || WorkspaceTabs.SelectedItem != ToolsTab)
@@ -112,7 +113,9 @@ public sealed partial class MainWindow
             var target = string.Join(",", gesture.Start);
             if (gesture.End != null) target += " → " + string.Join(",", gesture.End);
             Record($"客户区 {gesture.Width}×{gesture.Height} · 商店 {gesture.Scale:P0} · {target}");
-            await Task.Run(() => ReverseInput.Execute(game, gesture, Unchanged));
+            if (!Unchanged() || ReverseInput.EscapeHeld || WorkspaceTabs.SelectedItem != ToolsTab)
+                throw new InvalidOperationException("已取消，窗口或局内状态已变化");
+            await _capture.ExecuteReverseAsync(gesture.Ticket);
             for (int i=0; i<25 && !_closed; i++)
             {
                 await Task.Delay(100);
@@ -121,7 +124,7 @@ public sealed partial class MainWindow
                 Record($"已确认 · 金币 {before.Shop!.Gold} → {after.Shop!.Gold} · 盟约之币 {ReverseSteps.Coins(before)} → {ReverseSteps.Coins(after)}");
                 return;
             }
-            if (!_closed) Record("已发送鼠标操作，2.5 秒内未确认结果，请检查游戏画面。没有重试。");
+            if (!_closed) Record("Maa 已执行，2.5 秒内未确认结果，请检查游戏画面。没有重试。");
         }
         catch (Exception ex) { if (!_closed) Record(ex.Message); }
         finally { ReverseActions.IsEnabled = true; }

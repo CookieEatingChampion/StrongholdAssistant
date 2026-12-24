@@ -59,7 +59,8 @@ def capture_pc(*, wait_for_foreground: bool = False) -> QImage:
 
 
 def _connect_pc(*, wait_for_foreground: bool = False,
-                pc_hwnd: int | None = None, method_name: str = "FramePool") -> tuple[QImage, CaptureReader, int]:
+                pc_hwnd: int | None = None, method_name: str = "FramePool",
+                mouse_method: str = "Null") -> tuple[QImage, CaptureReader, int]:
     if sys.platform != "win32":
         raise RuntimeError("明日方舟 PC 端截图需要 Windows")
     prepare_maa()
@@ -81,7 +82,7 @@ def _connect_pc(*, wait_for_foreground: bool = False,
              foreground_only: bool = False) -> tuple[QImage, CaptureReader, int]:
         controller = Win32Controller(
             hwnd, screencap_method=method,
-            mouse_method=MaaWin32InputMethodEnum.Null,
+            mouse_method=MaaWin32InputMethodEnum[mouse_method],
             keyboard_method=MaaWin32InputMethodEnum.Null,
         )
         if not controller.set_screenshot_use_raw_size(True):
@@ -117,6 +118,8 @@ def _connect_pc(*, wait_for_foreground: bool = False,
                     raise
                 sleep(.12)
         _LOG.info("PC 游戏窗口已连接 · %s · %d × %d", method.name, frame.width(), frame.height())
+        if mouse_method != "Null":
+            read.input_controller = controller
         return frame, read, hwnd
 
     if method_name not in PC_METHODS:
@@ -137,7 +140,7 @@ def _connect_pc(*, wait_for_foreground: bool = False,
             raise
         except (OSError, RuntimeError) as exc:
             errors.append(str(exc))
-            if method_name == "PrintWindow":
+            if method_name == "PrintWindow" and mouse_method == "Null":
                 try:
                     def native_read(_check_game: bool, _wait: bool, target=hwnd) -> QImage:
                         return print_client(target)

@@ -531,13 +531,20 @@
           <ScrollViewer>
             <StackPanel Margin="24,18" Spacing="16" MaxWidth="900" HorizontalAlignment="Stretch">
               <TextBlock Text="PC 单步测试" FontSize="22" FontWeight="SemiBold"/>
-              <TextBlock Text="先在「局内辅助」启动进程，再进入休整期并展开商店。每次只执行一个动作，游戏会切到前台。操作期间请勿移动鼠标，按 Esc 中止。" TextWrapping="Wrap"/>
+              <TextBlock Text="先在「局内辅助」启动进程，再进入休整期并展开商店。每次只执行一个动作，游戏会切到前台。操作期间请勿移动鼠标，定位期间按 Esc 可取消。" TextWrapping="Wrap"/>
               <Border Background="{DynamicResource AssistantTile}" CornerRadius="10" Padding="16">
                 <StackPanel Spacing="8">
                   <TextBlock Text="本局同步" FontWeight="SemiBold"/>
                   <TextBlock Name="ReverseLive" TextWrapping="Wrap" Text="等待局内数据"/>
                 </StackPanel>
               </Border>
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock Text="Maa 鼠标控制" VerticalAlignment="Center"/>
+                <ComboBox Name="ReverseMethod" SelectedIndex="0" MinWidth="320">
+                  <ComboBoxItem Content="Seize · 前台鼠标"/>
+                  <ComboBoxItem Content="PostMessageWithCursorPos · 界园方式"/>
+                </ComboBox>
+              </StackPanel>
               <Grid Name="ReverseActions" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
                 <Button Name="ReverseRefresh" Tag="refresh" Click="ReverseStep" Content="01　执行刷新" Height="56" HorizontalAlignment="Stretch"/>
                 <Button Grid.Column="1" Name="ReverseBuy" Tag="buy" Click="ReverseStep" Content="02　购买诗怀雅" Height="56" HorizontalAlignment="Stretch"/>

@@ -101,13 +101,17 @@ internal static class CurrentRosterTests
 
     private static void TestReverseSteps()
     {
-        if (ReverseInput.InputSize != (IntPtr.Size == 8 ? 40 : 28))
-            throw new Exception("Win32 INPUT structure size");
         var offer = new ShopOffer(5, "诗怀雅", false, 3, false);
         var before = new CurrentRoster(1, 8, [], 22, new(5, 6, null, [offer]));
         var refreshed = before with { Shop = new(5, 6, null, []) };
         var swire = new CurrentPiece(-1, 3, "诗怀雅", false, "", []);
         var bought = before with { Shop = new(2, 6, null, []), Units = [swire], Loose = ["盟约之币"] };
+        var duplicate = before with { Units = [swire] };
+        var merged = bought with { Units = [swire with { Row = 1, Elite = true }] };
+        if (ReverseSteps.Slot("buy", duplicate) != 5 ||
+            !ReverseSteps.Confirmed("buy", duplicate, merged) ||
+            ReverseSteps.Confirmed("buy", duplicate, duplicate with { Shop = new(2, 6, null, [offer]) }))
+            throw new Exception("Repeat purchase or merge confirmation");
         var equipped = bought with { Shop = new(4, 6, null, []), Loose = [] };
         if (ReverseSteps.Slot("refresh", before) != 0 || ReverseSteps.Slot("buy", before) != 5 ||
             ReverseSteps.Slot("equip", bought) != 3 || ReverseSteps.Slot("sell", equipped) != 3 ||
