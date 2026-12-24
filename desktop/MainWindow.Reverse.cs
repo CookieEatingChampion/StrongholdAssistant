@@ -53,13 +53,13 @@ internal static class ReverseSteps
         return unit.Col;
     }
 
+    // 只确认购买、装备和出售；刷新不依赖商店内容变化，不在此校验。
     internal static bool Confirmed(string op, CurrentRoster before, CurrentRoster after)
     {
         if (before.Session != after.Session || before.Round != after.Round ||
             before.Shop is not { } old || after.Shop is not { } shop) return false;
         return op switch
         {
-            "refresh" => !old.Offers.SequenceEqual(shop.Offers),
             "buy" => old.Offers.FirstOrDefault(o => !o.Item && o.Name == Name) is { } purchased &&
                 shop.Gold < old.Gold && !shop.Offers.Any(o => o.Slot == purchased.Slot && o.Name == Name),
             "equip" => Coins(after) < Coins(before) && shop.Gold > old.Gold,
@@ -124,6 +124,8 @@ public sealed partial class MainWindow
     }
 
     private CancellationTokenSource? reverseRun;
+    // 刷新不校验商店变化：固定间隔后直接按最新快照重新决策，未收到新快照时会继续刷新。
+    private const int ReverseRefreshCadenceMs = 350;
 
     private void RecordReverse(string text)
     {
@@ -162,6 +164,7 @@ public sealed partial class MainWindow
             string method = ReverseMethod.SelectedIndex == 1 ? "PostMessageWithCursorPos" : "Seize";
             nint game = 0;
             int steps = 0;
+            int? refreshGold = null;
             do
             {
                 run.Token.ThrowIfCancellationRequested();
@@ -169,12 +172,15 @@ public sealed partial class MainWindow
                 var before = data.Roster;
                 if (before.Session != initial.Roster.Session || before.Round != initial.Roster.Round)
                     throw new InvalidOperationException("对局或回合已切换");
+                if (auto && refreshGold is int lastGold && before.Shop is { } checkedShop && checkedShop.Gold < lastGold)
+                    throw new InvalidOperationException("刷新发生扣金，已停止");
                 var op = auto ? ReverseSteps.Next(before, data.Progress.Bonds) : mode;
                 if (op == null)
                 {
                     RecordReverse($"已完成 · {data.Shop.Gold} 金 · 共 {steps} 步");
                     break;
                 }
+                if (auto && op != "refresh") refreshGold = null;
                 int slot = ReverseSteps.Slot(op, before);
                 string label = op switch { "buy" => "购买诗怀雅", "equip" => "消耗盟约之币", "sell" => "售出诗怀雅", _ => "刷新" };
                 if (game == 0)
@@ -194,11 +200,25 @@ public sealed partial class MainWindow
                 RecordReverse($"{label} · {gesture.Width}×{gesture.Height} · {gesture.Scale:P0} · {target}");
                 run.Token.ThrowIfCancellationRequested();
                 var live = monitor.PreparationSnapshot();
-                if (_closed || ReverseInput.EscapeHeld || !ReverseInput.Foreground(game) ||
-                    live == null || !before.SameAdvice(live.Value.Roster) ||
-                    auto && ReverseSteps.Next(live.Value.Roster, live.Value.Progress.Bonds) != op)
+                if (_closed || ReverseInput.EscapeHeld || !ReverseInput.Foreground(game) || live == null)
                     throw new InvalidOperationException("已取消，窗口或局内状态已变化");
+                if (!before.SameAdvice(live.Value.Roster) ||
+                    auto && ReverseSteps.Next(live.Value.Roster, live.Value.Progress.Bonds) != op)
+                {
+                    // 自动模式还没发送这次输入，按刚同步到的新快照重新决策即可。
+                    if (auto) continue;
+                    throw new InvalidOperationException("已取消，窗口或局内状态已变化");
+                }
                 await _capture.ExecuteReverseAsync(gesture.Ticket);
+                if (op == "refresh")
+                {
+                    steps++;
+                    RecordReverse($"刷新已执行 · 金币 {data.Shop.Gold} · 盟约之币 {ReverseSteps.Coins(before)}");
+                    if (!auto) break;
+                    refreshGold = data.Shop.Gold;
+                    await Task.Delay(ReverseRefreshCadenceMs, run.Token);
+                    continue;
+                }
                 CurrentRoster? confirmed = null;
                 for (int i=0; i<25; i++)
                 {
@@ -206,8 +226,6 @@ public sealed partial class MainWindow
                     if (monitor.PreparationSnapshot()?.Roster is not { } after) continue;
                     if (after.Round != before.Round || after.Session != before.Session)
                         throw new InvalidOperationException("回合或对局已变化");
-                    if (auto && op == "refresh" && after.Shop!.Gold < data.Shop.Gold)
-                        throw new InvalidOperationException("刷新发生扣金，已停止");
                     if (!ReverseSteps.Confirmed(op, before, after)) continue;
                     confirmed = after;
                     break;
@@ -215,7 +233,7 @@ public sealed partial class MainWindow
                 if (confirmed == null) throw new InvalidOperationException($"{label}未确认，已停止，未重试");
                 steps++;
                 RecordReverse($"{label}已确认 · 金币 {data.Shop.Gold} → {confirmed.Shop!.Gold} · 盟约之币 {ReverseSteps.Coins(before)} → {ReverseSteps.Coins(confirmed)}");
-                if (auto) await Task.Delay(op is "equip" or "sell" or "buy" ? 420 : 100, run.Token);
+                if (auto) await Task.Delay(420, run.Token);
             } while (auto);
         }
         catch (OperationCanceledException) { if (!_closed) RecordReverse("已停止"); }

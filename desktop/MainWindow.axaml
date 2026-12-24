@@ -551,7 +551,7 @@
                         IsVisible="False" ToolTip.Tip="将重启整个助手，请先保存工作。取消 Windows 授权会保留当前窗口。"/>
               </WrapPanel>
               <Button Name="ReverseAuto" Tag="auto" Click="ReverseStep" Content="一键赚钱到 50 金" Height="46" HorizontalAlignment="Stretch" Background="#195FC5" Foreground="White"/>
-              <TextBlock Text="六本 · 投资人 ≥ 100 · 奇迹 ≥ 325。先清空盟约之币，再出售全部诗怀雅（含场上、精锐和带装备的），随后循环刷新和购买。刷新不预查费用，发生扣金即停止。" TextWrapping="Wrap"/>
+              <TextBlock Text="六本 · 投资人 ≥ 100 · 奇迹 ≥ 325。先清空盟约之币，再出售全部诗怀雅（含场上、精锐和带装备的），随后循环刷新和购买。刷新不预查费用、不等待商店变化确认，随后按最新快照继续；发生扣金即停止。" TextWrapping="Wrap"/>
               <Grid Name="ReverseActions" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
                 <Button Name="ReverseRefresh" Tag="refresh" Click="ReverseStep" Content="01　执行刷新" Height="56" HorizontalAlignment="Stretch"/>
                 <Button Grid.Column="1" Name="ReverseBuy" Tag="buy" Click="ReverseStep" Content="02　双击购买诗怀雅" Height="56" HorizontalAlignment="Stretch"/>

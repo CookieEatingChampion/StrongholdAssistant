@@ -122,12 +122,10 @@ internal static class CurrentRosterTests
         var equipped = bought with { Shop = new(4, 6, null, []), Loose = [] };
         if (ReverseSteps.Slot("refresh", before) != 0 || ReverseSteps.Slot("buy", before) != 5 ||
             ReverseSteps.Slot("equip", bought) != 3 || ReverseSteps.Slot("sell", equipped) != 3 ||
-            !ReverseSteps.Confirmed("refresh", before, refreshed) ||
             !ReverseSteps.Confirmed("buy", before, bought) ||
             !ReverseSteps.Confirmed("equip", bought, equipped) ||
             !ReverseSteps.Confirmed("sell", equipped, refreshed) ||
-            ReverseSteps.Confirmed("sell", equipped, refreshed with { Round = 9 }) ||
-            ReverseSteps.Confirmed("refresh", before, before))
+            ReverseSteps.Confirmed("sell", equipped, refreshed with { Round = 9 }))
             throw new Exception("Single step planning and verification");
         LiveBond[] active = [new("投资人", 100, 2, true), new("奇迹", 325, 2, true)];
         var spare = swire with { Name = "宴", Equipment = ["装备"], Col = 2 };
@@ -159,7 +157,8 @@ internal static class CurrentRosterTests
                 "sell" => cycle with { Shop = new(gold+1, 6, null, []), Units = [] },
                 _ => throw new Exception(op)
             };
-            if (!ReverseSteps.Confirmed(op, cycle, next)) throw new Exception("Unconfirmed " + op);
+            // 刷新不再要求商店内容变化；其余动作仍需确认。
+            if (op != "refresh" && !ReverseSteps.Confirmed(op, cycle, next)) throw new Exception("Unconfirmed " + op);
             cycle = next;
         }
         if (cycle.Shop!.Gold != 50 || moves != 235) throw new Exception("50 gold target");
