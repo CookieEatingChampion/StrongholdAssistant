@@ -554,11 +554,21 @@
                 <Button Name="ReverseLoop" Tag="loop" Click="ReverseStep" Content="启动倒转" Height="46" HorizontalAlignment="Stretch" Background="#195FC5" Foreground="White"/>
                 <Button Grid.Column="1" Name="ReverseAuto" Tag="auto" Click="ReverseStep" Content="一键赚钱到 50 金" Height="46" HorizontalAlignment="Stretch"/>
               </Grid>
-              <TextBlock Text="六本 · 投资人 ≥ 100 · 奇迹 ≥ 325。启动即刷新，清币后攒三张诗怀雅合成，领取奖励并卖出两者。满 10 金也买下方干员，买后即卖。按 Esc 停止。刷新不检查费用或结果。" TextWrapping="Wrap"/>
+              <TextBlock Text="六本 · 投资人 ≥ 100 · 奇迹 ≥ 325。启动即刷新，清币后攒三张诗怀雅合成，领取奖励并卖出两者。满 10 金也买下方干员，买后即卖。自动销毁本次新增的特殊维式重锤和谢拉格不融冰。按 Esc 停止。刷新不检查费用或结果。" TextWrapping="Wrap"/>
               <Border Background="{DynamicResource AssistantTile}" CornerRadius="10" Padding="14">
                 <StackPanel Spacing="6">
                   <TextBlock Name="ReversePoolTitle" FontWeight="SemiBold"/>
-                  <TextBlock Name="ReversePool" TextWrapping="Wrap"/>
+                  <ItemsControl Name="ReversePool">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="local:OperatorCard">
+                        <Border CornerRadius="6" ClipToBounds="True" Margin="0,0,6,4" ToolTip.Tip="{Binding Details}">
+                          <Image Source="{Binding Portrait}" Width="44" Height="44" Stretch="UniformToFill"
+                                 AutomationProperties.Name="{Binding Name}" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
                 </StackPanel>
               </Border>
               <TextBlock Text="50 金模式仍会卖出全部诗怀雅，包括场上、精锐和带装备的干员。" TextWrapping="Wrap"/>

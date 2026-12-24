@@ -107,6 +107,7 @@ public sealed partial class MainWindow
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         long nextCheck = 0;
+        OperatorCard[] portraits = [];
         void Update()
         {
             if (Environment.TickCount64 >= nextCheck)
@@ -121,8 +122,8 @@ public sealed partial class MainWindow
             var progress = monitor.Progress;
             var pool = ReverseCandidates(progress);
             ReversePoolTitle.Text = $"获得时干员 · {pool.Length} 名　{(ReverseBans(progress) == null ? "未同步禁用，显示全部" : "已过滤禁用")} · 已排除满层和产装备干员";
-            ReversePool.Text = pool.Length == 0 ? "暂无候选" : string.Join("　", pool.Select(o =>
-                o.Name + (o.GainBonds!.Length == 0 ? "（刷新）" : $"（{string.Join("、", o.GainBonds)}）")));
+            var cards = pool.Select(o => _simulator.FindOperator(o.Id)).OfType<OperatorCard>().ToArray();
+            if (!cards.SequenceEqual(portraits)) ReversePool.ItemsSource = portraits = cards;
             if (monitor.PreparationSnapshot() is not { } data)
             {
                 ReverseLive.Text = ScenePage.Listening ? monitor.Status : "监听未开启 · 请先到「局内辅助」启动进程";
@@ -198,6 +199,7 @@ public sealed partial class MainWindow
             var initial = monitor.PreparationSnapshot() ??
                 throw new InvalidOperationException("等待六本休整期商店同步 · " + monitor.Status);
             bool recorded = false;
+            int missing = 0;
             do
             {
                 run.Token.ThrowIfCancellationRequested();
@@ -220,7 +222,7 @@ public sealed partial class MainWindow
                 int slot = move?.Slot ?? ReverseSteps.Slot(op, before);
                 var name = move?.Name ?? ReverseSteps.Name;
                 string label = op switch { "buy" => "购买" + name, "reward" => "领取奖励 · " + name,
-                    "equip" => "消耗盟约之币", "sell" => "售出" + name, _ => "刷新" };
+                    "discard" => "销毁" + name, "equip" => "消耗盟约之币", "sell" => "售出" + name, _ => "刷新" };
                 if (game == 0)
                 {
                     RecordReverse($"Maa · {method} · 正在定位游戏");
@@ -228,7 +230,29 @@ public sealed partial class MainWindow
                 }
                 if (!ReverseInput.Foreground(game)) throw new InvalidOperationException("游戏失去焦点");
                 run.Token.ThrowIfCancellationRequested();
-                var gesture = await _capture.LocateReverseAsync(game, op, slot, method, before, move?.Sale).WaitAsync(run.Token);
+                ReverseGesture gesture;
+                try
+                {
+                    gesture = await _capture.LocateReverseAsync(game, op, slot, method, before, move?.Sale, move?.Discard).WaitAsync(run.Token);
+                    missing = 0;
+                }
+                catch (InvalidOperationException ex) when (op is "equip" or "discard" &&
+                    (ex.Message.Contains("未找到可拖动的盟约之币") || ex.Message.Contains("未定位待销毁装备")))
+                {
+                    // Nothing has been sent yet. Re-read both sources after the equipment row settles.
+                    var placed = before.LoosePositions?.Count(p => p.Name == ReverseSteps.Coin) ?? 0;
+                    if (missing++ == 0) RecordReverse($"{label} · 等待装备区更新 · 盟约之币共 {ReverseSteps.Coins(before)} 枚，已定位槽位 {placed} 个");
+                    if (missing <= 4)
+                    {
+                        await Task.Delay(350, run.Token);
+                        continue;
+                    }
+                    if (cycle == null || op != "equip") throw;
+                    missing = 0;
+                    cycle.WaitForCoins(before);
+                    RecordReverse("未见可拖动的币 · 先完成待售操作，再刷新同步");
+                    continue;
+                }
                 var access = ReversePermissions.Read(_capture.WorkerId, game);
                 if (steps == 0) RecordReverse(access.Status);
                 if (access.Mismatch) throw new InvalidOperationException("游戏权限更高，请使用相同权限后重试");
@@ -252,6 +276,7 @@ public sealed partial class MainWindow
                 if (op == "refresh")
                 {
                     steps++;
+                    cycle?.Refreshed();
                     RecordReverse($"刷新已执行 · 金币 {data.Shop.Gold} · 盟约之币 {ReverseSteps.Coins(before)}");
                     if (!auto) break;
                     await Task.Delay(ReverseRefreshCadenceMs, run.Token);
@@ -272,7 +297,7 @@ public sealed partial class MainWindow
                 steps++;
                 RecordReverse($"{label}已确认 · 金币 {data.Shop.Gold} → {confirmed.Shop!.Gold} · 盟约之币 {ReverseSteps.Coins(before)} → {ReverseSteps.Coins(confirmed)}");
                 if (auto) await Task.Delay(420, run.Token);
-            } while (auto);
+            } while (auto || missing > 0);
         }
         catch (OperationCanceledException) { if (!_closed) RecordReverse("已停止"); }
         catch (Exception ex) { if (!_closed) RecordReverse(ex.Message); }

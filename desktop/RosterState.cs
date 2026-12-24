@@ -399,7 +399,7 @@ internal sealed partial class RosterState
         var loose = equipment.Where(e => !worn.Contains(e.Key)).OrderBy(e => e.Key).Select(e => e.Value).ToArray();
         current = new(Now, round, units.OrderBy(u => u.Row).ThenBy(u => u.Col).ToArray(), session, shop, loose,
             looseCells.Where(p => !worn.Contains(p.Id)).OrderBy(p => p.Col)
-                .Select(p => new LoosePosition(p.Col, equipment[p.Id])).ToArray());
+                .Select(p => new LoosePosition(p.Col, equipment[p.Id], p.Id)).ToArray(), equipment.Keys.Order().ToArray());
         status = units.Any(u => u.Elite == null) ? (syncIssue ?? (round == 0 ? "仅收到站位，未收到本人阵容同步" : "站位已更新，部分身份待同步")) :
             $"{current.Turn} · 场上 {units.Count(u => u.Row >= 0)} 人 · 备战 {units.Count(u => u.Row < 0)} 人";
     }

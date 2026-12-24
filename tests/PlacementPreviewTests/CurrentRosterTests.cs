@@ -111,6 +111,23 @@ internal static class CurrentRosterTests
             ReverseCycle.Candidates([gain],partial,new(["炎"],new() { ["炎"] = ["黍"] })).Length != 0)
             throw new Exception("Gain pool filtering");
         var cycle = new ReverseCycle();
+        var cleanup = new ReverseCycle();
+        var existing = new CurrentRoster(1,8,[],1,new(9,6,null,[]),["谢拉格不融冰"],[new(0,"谢拉格不融冰",20)],[20]);
+        var drop = existing with { Loose=["谢拉格不融冰","战栗维式重锤"],
+            LoosePositions=[new(0,"谢拉格不融冰",20),new(1,"战栗维式重锤",21)],EquipmentIds=[20,21] };
+        if (cleanup.Next(existing,active,[]).Op != "refresh" ||
+            cleanup.Next(drop,active,[]) is not { Op:"discard", Discard:21 } ||
+            cleanup.Accept(cleanup.Next(drop,active,[]),drop,drop with { LoosePositions=[] }) ||
+            !cleanup.Accept(cleanup.Next(drop,active,[]),drop,existing))
+            throw new Exception("Discard only newly obtained loot and confirm removal");
+        var hidden = existing with { Loose=["盟约之币"],LoosePositions=[],Units=[new(-1,0,"黍",false,"",[],10)] };
+        cleanup.WaitForCoins(hidden);
+        if (cleanup.Next(hidden,active,[]).Op != "refresh") throw new Exception("Resync hidden coin");
+        cleanup.Refreshed();
+        if (cleanup.Next(hidden,active,[]).Op != "equip") throw new Exception("Recheck after refresh");
+        cleanup.WaitForCoins(hidden);
+        if (cleanup.Next(hidden with { LoosePositions=[new(1,"盟约之币",22)] },active,[]).Op != "equip")
+            throw new Exception("Reappearing coin");
         ReverseMove Plan(CurrentRoster r) => cycle.Next(r, active, [gain]);
         var old = new CurrentPiece(-1,0,"黍",false,"",[],1);
         var shop = new LiveShop(10,6,null,[new(1,"黍",false,4,false)]);

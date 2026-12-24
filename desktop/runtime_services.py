@@ -118,6 +118,11 @@ def handle_runtime(game, request: dict):
                                                  panel_only=request.get("panelOnly", False))
         case "reverseLocate" | "reverseExecute":
             from weishu_app.infrastructure.reverse_control import reverse_request
+            if request["action"] == "reverseLocate" and request["op"] in ("equip", "discard"):
+                item_tiers = {item.name: item.tier for item in game.equips}
+                for item in request["loose"]:
+                    item["tier"] = item_tiers.get(item["name"])
+                    item["discard"] = bool(request.get("discard") and item["instance"] == request["discard"])
             if request["action"] == "reverseLocate" and request["op"] in ("equip", "sell"):
                 tiers = {op.name: op.tier for op in game.operators.values()}
                 units = request["units"]

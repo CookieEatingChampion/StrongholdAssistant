@@ -31,11 +31,15 @@ def _shop(image):
     return scale
 
 
-@lru_cache(maxsize=5)
 def _coin_template(size):
-    icon = QImage(str(Path(ASSETS) / "equip" / "盟约之币.png"))
+    return _item_template("盟约之币", size)
+
+
+@lru_cache(maxsize=48)
+def _item_template(name, size):
+    icon = QImage(str(Path(ASSETS) / "equip" / (name + ".png")))
     if icon.isNull():
-        raise ValueError("缺少盟约之币图标")
+        raise ValueError(f"缺少{name}图标")
     tile = icon.scaledToHeight(size, Qt.SmoothTransformation).convertToFormat(QImage.Format_RGBA8888)
     rgba = np.frombuffer(tile.bits(), np.uint8).reshape(size, size, 4)
     y, x = np.where(rgba[:, :, 3] > 230)
@@ -76,12 +80,8 @@ def _coin(rgb):
     return x, y
 
 
-def _coin_cell(rgb, badges, loose):
-    # Equipment is one row above the bench. The bottom of its icon may be
-    # completely covered by a character, but its tier badge stays visible.
+def _equipment_cells(rgb, badges):
     center = rgb.shape[1]/2
-    coins = {item["col"] for item in loose or [] if item["name"] == "盟约之币"}
-    occupied = {item["col"] for item in loose or []}
     cells = {}
     for badge in badges:
         if not (311 <= badge.y <= 353 and badge.score >= .65):
@@ -90,6 +90,53 @@ def _coin_cell(rgb, badges, loose):
         column = round((x-center)/77.5 + 5)
         if 0 <= column <= 9 and abs(x-center-(column-5)*77.5) <= 17:
             cells[column] = (badge, x, badge.y+43)
+    return cells
+
+
+def _discard_cell(rgb, badges, loose, slot):
+    target = next((i for i in loose if i.get("discard") and i["col"] == slot), None)
+    if not target or target["name"] not in {"谢拉格不融冰", "战栗维式重锤", "加速维式重锤",
+                                         "坚固维式重锤", "灼燃维式重锤", "电流维式重锤"}:
+        raise ValueError("无效的销毁目标")
+    # Require the actual icon and tier. A slot alone could point at a different
+    # item after overflow refills or a merge. Never guess between duplicates.
+    if sum(i["name"] == target["name"] for i in loose) != 1:
+        raise ValueError("同名装备无法区分，已取消销毁")
+    cells = _equipment_cells(rgb, badges)
+    # A character may cover the bottom half. Accept the cell centre only
+    # when the full visible tier layout agrees and the target tier is unique.
+    if len(cells) == len(loose) >= 2 and sum(i.get("tier") == target["tier"] for i in loose) == 1:
+        for origin, step in ((8, -1), (9, -1), (4, 1), (0, 1)):
+            layout = {origin + step*i["col"]: i.get("tier") for i in loose}
+            if layout == {col: cell[0].tier for col, cell in cells.items()}:
+                return cells[origin + step*slot][1:]
+    matches = []
+    for badge, x, y in cells.values():
+        if badge.tier != target["tier"] or not 45 <= x < rgb.shape[1]-45:
+            continue
+        ys, xs = np.mgrid[y+16:y+44, x-10:x+11].reshape(2, -1, 1)
+        best = float("inf")
+        for size in (46, 50, 54, 56, 58, 60, 62):
+            dy, dx, ref = _item_template(target["name"], size)
+            pixels = rgb[ys+dy, xs+dx]
+            best = min(best, float(np.abs(pixels-ref).mean((1, 2)).min()))
+        if best <= 29:
+            matches.append((x, y))
+    if len(matches) != 1:
+        raise ValueError("未定位待销毁装备 · " + target["name"])
+    return matches[0]
+
+
+def _coin_cell(rgb, badges, loose):
+    # Equipment is one row above the bench. The bottom of its icon may be
+    # completely covered by a character, but its tier badge stays visible.
+    cells = _equipment_cells(rgb, badges)
+    coins = {item["col"] for item in loose or [] if item["name"] == "盟约之币"}
+    occupied = {item["col"] for item in loose or []}
+    first = [pos for badge, *pos in cells.values() if badge.tier == 1]
+    if coins and len(first) == 1 and all(i["name"] == "盟约之币" or
+                                      i.get("tier", 1) not in (None, 1) for i in loose):
+        return tuple(first[0])
     # Determine equipment ordering independently of operator ordering.
     orders = [{9-i for i in occupied}, occupied]
     matches = [len(set(cells) & order) for order in orders]
@@ -201,6 +248,11 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
         start = shop(82, 260)
     elif (op == "buy" and 1 <= slot <= 6) or (op == "reward" and 1 <= slot <= 3):
         start = shop(266 + (slot-1)*162, 116)
+    elif op == "discard" and 0 <= slot < 10:
+        rgb = _load_rgb(image.scaledToHeight(720, Qt.SmoothTransformation))
+        badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)
+        start = board(_discard_cell(rgb, badges, loose or [], slot))
+        end = shop(92, 111)
     elif op in ("equip", "sell") and 0 <= slot < 10:
         rgb = _load_rgb(image.scaledToHeight(720, Qt.SmoothTransformation))
         badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)

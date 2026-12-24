@@ -58,6 +58,25 @@ class ReversePointTests(unittest.TestCase):
         rgb[407+dy[mask],718+dx[mask]] = ref[mask]
         self.assertEqual(points._coin_cell(rgb, badges, []), (718, 376))
 
+    def test_single_visible_coin_and_reward_discard(self):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        import numpy as np
+        rgb = np.zeros((720, 1280, 3), dtype="uint8")
+        coin = [Badge(690, 333, 1, .91, 11)]
+        self.assertEqual(points._coin_cell(rgb, coin, [dict(col=0, name="盟约之币", tier=1)]), (718, 376))
+        for name, tier in [("谢拉格不融冰", 4), ("战栗维式重锤", 2), ("坚固维式重锤", 3),
+                           ("加速维式重锤", 3), ("灼燃维式重锤", 4), ("电流维式重锤", 5)]:
+            rgb.fill(0)
+            dy, dx, ref = points._item_template(name, 54)
+            rgb[407+dy, 718+dx] = ref
+            loose = [dict(col=0, name=name, tier=tier, discard=True)]
+            badges = [Badge(690, 333, tier, .91, 11)]
+            self.assertEqual(points._discard_cell(rgb, badges, loose, 0), (718, 376))
+            with self.assertRaises(ValueError):
+                points._discard_cell(rgb, badges, loose*2, 0)
+            with self.assertRaises(ValueError):
+                points._discard_cell(rgb, badges, [dict(loose[0], discard=False)], 0)
+
     def test_field_and_non_swire(self):
         from weishu_app.infrastructure.scene_geometry import Badge
         badges = [Badge(612,164,2,.90,11), Badge(680,164,6,.83,11)]

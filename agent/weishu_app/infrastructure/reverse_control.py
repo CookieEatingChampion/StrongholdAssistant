@@ -25,7 +25,7 @@ def _drag_coin(controller, hwnd, gesture):
 
     def wait(job, phase):
         if not job.wait().succeeded:
-            raise RuntimeError(f"Maa 拖动盟约之币失败 · {phase}")
+            raise RuntimeError(f"Maa 拖动装备失败 · {phase}")
 
     wait(controller.post_touch_down(x, y), "按下")
     try:
@@ -68,7 +68,7 @@ def reverse_request(request):
         for x, y in (start, end) if end else (start,):
             if not (0 <= x < gesture["width"] and 0 <= y < gesture["height"]):
                 raise ValueError("目标超出游戏客户区")
-        if op == "equip":
+        if op in ("equip", "discard"):
             _drag_coin(controller, hwnd, gesture)
             return True
         if op in ("buy", "reward"):
