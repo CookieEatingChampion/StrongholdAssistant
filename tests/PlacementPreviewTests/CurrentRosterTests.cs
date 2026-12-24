@@ -328,13 +328,6 @@ internal static class CurrentRosterTests
         recommendations.IsExpanded = true;
         scene.Attach(sim, window.FindControl<SettingsView>("SettingsPage")!);
         Dispatcher.UIThread.RunJobs();
-        void Click(string name)
-        {
-            var b = scene.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Content, name));
-            if (b is Avalonia.Controls.Primitives.ToggleButton toggle) toggle.IsChecked = toggle.IsChecked != true;
-            else b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Dispatcher.UIThread.RunJobs();
-        }
         if (Environment.GetEnvironmentVariable("SA_TEST_LIVE_RECORDS") is { } records)
         {
             foreach (var file in records.Split(';')) Replay(file, scene, window);
@@ -363,7 +356,7 @@ internal static class CurrentRosterTests
         if (grid.Children.Count != 36 || !grid.Children[6].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "↓") ||
             !grid.Children[14].GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "→")) throw new Exception("Unknown cells");
         if (scene.GetVisualDescendants().OfType<ComboBox>().Any(c => c.Name != "LivePriority") ||
-            !scene.GetVisualDescendants().OfType<Button>().Any(t => Equals(t.Content,"叠层统计")))
+            !scene.FindControl<Expander>("StackStatistics")!.IsExpanded)
             throw new Exception("Live roster must show stack statistics instead of identity editors");
         Feed(4);
         scene.RefreshRoster();
@@ -375,21 +368,41 @@ internal static class CurrentRosterTests
         details.IsChecked = true;
         if (!HasPacketLog()) throw new Exception("Packet log was not preserved in details");
         details.IsChecked = false;
-        Click("叠层统计");
         var labels = scene.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
-        if (!labels.Any(t => t?.Contains("42 层 · 3 人 · 已激活") == true)) throw new Exception("Bond display");
+        if (!labels.Any(t => t?.Contains("3人 已激活") == true)) throw new Exception("Bond display");
         if (!labels.Any(t => t?.StartsWith("未穿戴 1 件") == true) ||
             !labels.Any(t => t?.StartsWith("已穿戴 1 件") == true)) throw new Exception("Equipment panel");
-        Click("叠层统计");
+        var stats = scene.FindControl<Expander>("StackStatistics")!;
+        var size = stats.Bounds.Size;
+        var rows = scene.FindControl<StackPanel>("BondRows")!;
+        var sample = new BoardEvaluation([], new() { ["维多利亚"] = 287, ["奥术"] = 12 }, []);
+        LiveBond[] bonds = [new("维多利亚", 1234, 3, true)];
+        SceneView.RenderBondRows(rows, bonds, sample, true);
+        Dispatcher.UIThread.RunJobs();
+        using (var preview = window.CaptureRenderedFrame()) preview!.Save("debug/stack-gains.png");
+        string?[] Values() => rows.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
+        if (!Values().Contains("1234（+287）") || !Values().Contains("—（+12）") ||
+            Values().Count(t => t == "维多利亚") != 1) throw new Exception("Recommendation gain");
+        SceneView.RenderBondRows(rows, scene.Monitor.Progress.Bonds, sample, false);
+        Dispatcher.UIThread.RunJobs();
+        if (!Values().Contains("42") || Values().Any(t => t?.Contains("（+") == true))
+            throw new Exception("Recommendation leaked into live values");
+        recommendations.IsExpanded = false;
+        Dispatcher.UIThread.RunJobs();
+        using (var snapshot = window.CaptureRenderedFrame()) snapshot!.Save("debug/stack-panel.png");
+        if (size != stats.Bounds.Size || size.Width == 0) throw new Exception("Stack panel resized");
+        recommendations.IsExpanded = true;
+        stats.IsExpanded = false;
+        Dispatcher.UIThread.RunJobs();
+        if (stats.Bounds.Height >= size.Height) throw new Exception("Stack panel did not collapse");
+        stats.IsExpanded = true;
         Step("RefreshAdvisorButton");
         var advisor = window.FindControl<SelectableTextBlock>("AdvisorAnswer")!;
         until(() => advisor.Text?.Contains("金币 1 · 商店 3 级 · 免费刷新 待确认") == true);
         sim.SyncMap(map.Id);
         scene.MapChanged();
-        Click("叠层统计");
         until(() => scene.GetVisualDescendants().OfType<TextBlock>()
-            .Any(t => t.Text == "当前站位 · 本回合叠层上限"));
-        Click("叠层统计");
+            .Any(t => t.Text == "当前站位 · 实况层数"));
         sim.ApplyOpening(new HashSet<string>(),null);
         scene.MapChanged();
         Dispatcher.UIThread.RunJobs();
@@ -403,11 +416,9 @@ internal static class CurrentRosterTests
         scene.RefreshRoster();
         if (!ReferenceEquals(view, scene.FindControl<ContentControl>("Results")!.Content))
             throw new Exception("Duplicate sync rebuilt editor");
-        Click("叠层统计");
         var priority = scene.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "LivePriority");
         if (priority.ItemCount != 4) throw new Exception("Missing preferences");
         priority.SelectedIndex = 2;
-        Click("叠层统计");
         if (scene.GetVisualDescendants().OfType<Button>().Any(b => b.Content is "复制纯文本" or "导入无限制站位"))
             throw new Exception("Obsolete live controls");
         var tracker = new SessionTracker();

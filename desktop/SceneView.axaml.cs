@@ -95,10 +95,10 @@ public sealed partial class SceneView : UserControl, IDisposable
         stackStatsRequest?.Cancel();
         viewGeneration++;
         advisorRunning = false;
-        StackStatsButton.IsChecked = false;
-        StackStatsButton.IsVisible = false;
+        StackStatistics.IsVisible = false;
         StackDetails.Content = null;
-        liveStats = null;
+        BondRows.Children.Clear();
+        stackEvaluation = null;
         lastBonds = [];
         advisedRoster = null;
         AdvisorText = "";
@@ -324,7 +324,6 @@ public sealed partial class SceneView : UserControl, IDisposable
         }
         var rows = new StackPanel { Spacing = 8 };
         var board = new ContentControl { HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
-        var stackStats = new StackPanel { Spacing = 5 };
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = result.Note };
         var controls = new WrapPanel();
         var priority = new ComboBox { Name = "LivePriority", ItemsSource = PlacementPreview.Priorities,
@@ -337,22 +336,13 @@ public sealed partial class SceneView : UserControl, IDisposable
         var names = catalog.Operators.OrderBy(op => op.Tier).ThenBy(op => op.Name).Select(op => op.Name).ToArray();
         var states = new[] { "待确认", "普通", "精锐" };
         CaptureActions.IsVisible = Feedback.IsVisible = RosterControls.IsVisible = live == null;
-        StackStatsButton.IsVisible = live != null;
-        if (live == null)
-        {
-            StackStatsButton.IsChecked = false;
-            StackDetails.Content = null;
-        }
+        stackStatsRequest?.Cancel();
+        StackStatistics.IsVisible = live != null;
+        StackDetails.Content = null;
         if (live != null)
         {
-            liveStats = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "实况盟约待同步" };
-            lastBonds = [];
-            RefreshBonds(Monitor.Progress.Bonds);
-            var stats = new StackPanel { Spacing = 8, Children = {
-                priority,
-                new ScrollViewer { MaxHeight = 152, Content = liveStats },
-                new ScrollViewer { MaxHeight = 90, Content = stackStats }
-            } };
+            lastBonds = Monitor.Progress.Bonds;
+            var stats = new StackPanel { Spacing = 5 };
             var loose = live.Loose ?? [];
             var worn = live.Units.SelectMany(u => u.Equipment.Select(e => $"{e}（{u.Name}）")).ToArray();
             stats.Children.Add(new TextBlock {
@@ -450,7 +440,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             compare.Content = "叠层推荐";
             if (ResumeRoster.IsVisible) { compare.IsVisible = false; info.Text = "手动核对中，已暂停推荐"; }
             board.Content = RosterBoard(Current());
-            _ = UpdateStackStatsAsync(stackStats, Current(), live.Round, "当前站位");
+            _ = UpdateStackStatsAsync(Current(), live.Round, false);
         }
         RefreshBoard();
         refreshPlanning = null;
@@ -488,7 +478,7 @@ public sealed partial class SceneView : UserControl, IDisposable
                     comparing = true;
                     compare.Content = "返回实况";
                     board.Content = RosterBoard(suggestion);
-                    _ = UpdateStackStatsAsync(stackStats, suggestion, live.Round, "推荐站位");
+                    _ = UpdateStackStatsAsync(suggestion, live.Round, true);
                 }
             };
         }
@@ -522,7 +512,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             catch (Exception error) { message.Text = error.Message; }
             finally { learn.IsEnabled = true; }
         };
-        foreach (var control in new Control[] { compare, add, learn }) controls.Children.Add(control);
+        foreach (var control in new Control[] { compare, priority, add, learn }) controls.Children.Add(control);
         controls.ItemSpacing = 8;
         var footer = new WrapPanel { Margin = new Thickness(6,3), ItemSpacing = 8, Children = { controls, message } };
         message.IsVisible = live == null;

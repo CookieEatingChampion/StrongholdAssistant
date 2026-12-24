@@ -8,12 +8,7 @@
         <Button Content="截取棋盘" Click="CaptureScene"/>
         <Button Content="打开归档" Click="OpenArchive"/>
         </WrapPanel>
-        <ToggleButton Name="StackStatsButton" Content="叠层统计" IsVisible="False"/>
-
       </WrapPanel>
-      <ScrollViewer IsVisible="{Binding #StackStatsButton.IsChecked}" MaxHeight="108">
-        <ContentControl Name="StackDetails" />
-      </ScrollViewer>
       <TextBlock Name="Feedback" VerticalAlignment="Center" TextWrapping="Wrap"/>
     </StackPanel>
     <WrapPanel Name="RosterControls" Grid.Row="1" ItemSpacing="10" LineSpacing="4">
@@ -24,12 +19,25 @@
     </WrapPanel>
     <Border Grid.Row="2" Padding="6" CornerRadius="12"
             Background="{DynamicResource AssistantTile}">
+      <Grid ColumnDefinitions="*,Auto">
+        <Expander Name="StackStatistics" Grid.Column="1" Header="叠层统计" IsExpanded="True"
+                  IsVisible="False" VerticalAlignment="Top" Width="212" Margin="4,0,0,0"
+                  HorizontalContentAlignment="Stretch">
+          <ScrollViewer Height="154" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="5">
+              <TextBlock Name="StackStatus" FontSize="12" TextWrapping="Wrap"/>
+              <StackPanel Name="BondRows" Spacing="3"/>
+              <ContentControl Name="StackDetails" />
+            </StackPanel>
+          </ScrollViewer>
+        </Expander>
       <ContentControl Name="Results" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="460">
           <TextBlock Text="准备阶段使用「截取棋盘」，自动记录并收起商店，再核对场上干员。已收起时直接截图。"
                      TextWrapping="Wrap" TextAlignment="Center"/>
         </StackPanel>
       </ContentControl>
+      </Grid>
     </Border>
   </Grid>
 </UserControl>

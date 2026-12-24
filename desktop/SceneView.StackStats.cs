@@ -5,29 +5,72 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class SceneView
 {
-    private TextBlock? liveStats;
     private LiveBond[] lastBonds = [];
+    private BoardEvaluation? stackEvaluation;
+    private bool showingRecommendation;
+    private CancellationTokenSource? stackStatsRequest;
 
     private void RefreshBonds(LiveBond[] rows)
     {
-        if (liveStats == null || ReferenceEquals(rows,lastBonds)) return;
-        if (rows.Length == 0 && lastBonds.Length != 0) return;
+        if (!StackStatistics.IsVisible || ReferenceEquals(rows, lastBonds) || rows.Length == 0) return;
         lastBonds = rows;
-        liveStats.Text = rows.Length == 0 ? "实况盟约待同步" :
-            (rows.Length == 26 ? "实况盟约" : "实况盟约 · 部分同步") + "\n" +
-            string.Join("\n", rows.OrderByDescending(b => b.Active).ThenByDescending(b => b.People)
-                .ThenByDescending(b => b.Stacks).Select(b =>
-                    $"{b.Name}   {b.Stacks} 层 · {b.People} 人 · {(b.Active ? "已激活" : "未激活")}"));
+        RenderBondRows();
     }
 
-    private CancellationTokenSource? stackStatsRequest;
+    private static string StackValue(int? stacks, int? gain)
+    {
+        var current = stacks?.ToString() ?? "—";
+        return gain.HasValue ? $"{current}（+{gain}）" : current;
+    }
 
-    private async Task UpdateStackStatsAsync(StackPanel panel, ReviewedUnit[] units, int round, string label)
+    private void RenderBondRows() => RenderBondRows(BondRows, lastBonds, stackEvaluation, showingRecommendation);
+
+    internal static void RenderBondRows(StackPanel panel, LiveBond[] bonds, BoardEvaluation? evaluation, bool recommended)
+    {
+        panel.Children.Clear();
+        var gains = recommended ? evaluation?.Totals : null;
+        var live = bonds.ToDictionary(b => b.Name);
+        var names = live.Keys.Union(gains?.Keys.AsEnumerable() ?? [])
+            .OrderByDescending(name => gains?.GetValueOrDefault(name) > 0)
+            .ThenByDescending(name => live.GetValueOrDefault(name)?.Active)
+            .ThenByDescending(name => live.GetValueOrDefault(name)?.People)
+            .ThenByDescending(name => live.GetValueOrDefault(name)?.Stacks);
+        if (live.Count < 26)
+            panel.Children.Add(new TextBlock { Text = live.Count == 0 ? "实况盟约待同步" : "实况盟约 · 部分同步" });
+        foreach (var name in names)
+        {
+            var bond = live.GetValueOrDefault(name);
+            var value = StackValue(bond?.Stacks, gains?.GetValueOrDefault(name));
+            var state = bond == null ? "待同步" : $"{bond.People}人 {(bond.Active ? "已激活" : "未激活")}";
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("59,*,Auto"), Width = 210,
+                Opacity = bond?.Active == true || gains?.GetValueOrDefault(name) > 0 ? 1 : .72 };
+            var number = new TextBlock { Text = value, FontSize = 13, FontWeight = FontWeight.SemiBold };
+            var activity = new TextBlock { Text = state, FontSize = 12 };
+            Grid.SetColumn(activity, 2);
+            row.Children.Add(new TextBlock { Text = name, FontSize = 13 });
+            var amount = new Viewbox { Child = number, StretchDirection = StretchDirection.DownOnly,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
+            Grid.SetColumn(amount, 1);
+            row.Children.Add(amount);
+            row.Children.Add(activity);
+            var view = new Viewbox { Child = row, Stretch = Stretch.Uniform };
+            var detail = evaluation?.ByBond?.GetValueOrDefault(name) ?? [];
+            ToolTip.SetTip(view, string.Join("\n", new[] { $"{name} · 实况 {bond?.Stacks.ToString() ?? "—"} 层 · {state}" }
+                .Concat(detail)));
+            panel.Children.Add(view);
+        }
+        foreach (var pending in evaluation?.Pending ?? [])
+            panel.Children.Add(new TextBlock { Text = pending, TextWrapping = TextWrapping.Wrap });
+    }
+
+    private async Task UpdateStackStatsAsync(ReviewedUnit[] units, int round, bool recommended)
     {
         stackStatsRequest?.Cancel();
-        panel.Children.Clear();
-        var status = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap };
-        panel.Children.Add(status);
+        showingRecommendation = recommended;
+        stackEvaluation = null;
+        RenderBondRows();
+        var status = StackStatus;
+        var label = recommended ? "推荐站位" : "当前站位";
         if (_simulator?.Catalog is not { } catalog || _simulator.SessionMap is not { } map || round < 1)
         {
             status.Text = "等待地图与回合同步";
@@ -63,13 +106,9 @@ public sealed partial class SceneView
                 context = _simulator.Conditions with { Turn = round, Level = displayedRoster?.Shop?.Level ?? _simulator.Conditions.Level }
             }, 30, source.Token);
             if (source.IsCancellationRequested) return;
-            status.Text = label + " · 本回合叠层上限";
-            foreach (var line in SimulatorViewModel.LinesFor(result))
-            {
-                var entry = new TextBlock { Text = line.Label, TextWrapping = TextWrapping.Wrap };
-                ToolTip.SetTip(entry, line.Hint);
-                panel.Children.Add(entry);
-            }
+            stackEvaluation = result;
+            status.Text = recommended ? "实况层数（+本回合上限）" : "当前站位 · 实况层数";
+            RenderBondRows();
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { }
         catch (Exception ex) { if (!source.IsCancellationRequested) status.Text = ex.Message; }
