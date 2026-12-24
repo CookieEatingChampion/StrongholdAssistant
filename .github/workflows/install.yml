@@ -48,7 +48,9 @@ jobs:
             project=desktop/StrongholdAssistant.Desktop.csproj
             version=$(sed -n 's/.*<Version>\([0-9.]*\)<\/Version>.*/v\1/p' "$project")
             previous=$(git show "$BEFORE:$project" | sed -n 's/.*<Version>\([0-9.]*\)<\/Version>.*/v\1/p')
-            latest=$(git tag --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+            # v2.0.1 was misnumbered and reissued as v1.2.0.
+            if [[ "$previous" == v2.0.1 ]]; then previous=v1.1.14; fi
+            latest=$(git tag --sort=-version:refname | grep -vxF v2.0.1 | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
             if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$version" != "$previous" && "$version" != "$latest" &&
                   "$(printf '%s\n' "$previous" "$latest" "$version" | sort -V | tail -1)" == "$version" ]]; then
               is_release=true
@@ -206,7 +208,7 @@ jobs:
         id: changelog
         shell: bash
         run: |
-          tags=$(git tag --merged "$GITHUB_SHA" --sort=-version:refname | grep -v -F -x "$GITHUB_REF_NAME" || true)
+          tags=$(git tag --merged "$GITHUB_SHA" --sort=-version:refname | grep -vxF v2.0.1 | grep -v -F -x "$GITHUB_REF_NAME" || true)
           if [[ "${{ needs.meta.outputs.is_prerelease }}" == 'false' ]]; then
             previous=$(printf '%s\n' "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
           else
@@ -279,6 +281,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           body: ${{ needs.changelog.outputs.release_body }}
           draft: false
+          make_latest: ${{ needs.meta.outputs.is_prerelease == 'true' && 'false' || 'true' }}
           prerelease: ${{ needs.meta.outputs.is_prerelease == 'true' }}
 
       - uses: actions/upload-pages-artifact@v4

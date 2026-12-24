@@ -78,7 +78,7 @@ internal static partial class DesktopUpdate
         var tag = release.GetProperty("tag_name").GetString();
         if (release.GetProperty("schema").GetInt32() != 1 || tag is not { Length: > 1 } ||
             !Version.TryParse(tag[1..], out var version) || version.Build < 0 || version.Revision >= 0 ||
-            tag != "v" + version)
+            tag != "v" + version || tag == "v2.0.1")
             throw new InvalidDataException("版本清单格式错误");
         return Select(release, version, tag, CurrentVersion);
     }
