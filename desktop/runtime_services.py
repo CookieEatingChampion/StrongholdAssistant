@@ -118,6 +118,9 @@ def handle_runtime(game, request: dict):
                                                  panel_only=request.get("panelOnly", False))
         case "reverseLocate" | "reverseExecute":
             from weishu_app.infrastructure.reverse_control import reverse_request
+            if request["action"] == "reverseLocate" and request["op"] in ("equip", "sell"):
+                tiers = {op.name: op.tier for op in game.operators.values()}
+                request["benchTiers"] = {u["col"]: tiers.get(u["name"]) for u in request["bench"]}
             return reverse_request(request)
         case "sceneCapture":
             return CAPTURE_SESSION.capture_scene(CaptureDevice(request["device"]),

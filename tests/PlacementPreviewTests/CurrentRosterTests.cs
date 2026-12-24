@@ -101,6 +101,13 @@ internal static class CurrentRosterTests
 
     private static void TestReverseSteps()
     {
+        var permissions = new ReversePermissions(false, false, true, true, true);
+        if (!permissions.Mismatch || !permissions.CanRestart ||
+            (permissions with { Game = false }).CanRestart ||
+            (permissions with { Worker = null }).Mismatch ||
+            (permissions with { Assistant = true }).CanRestart ||
+            ReversePermissions.RestartInfo() is not { UseShellExecute: true, Verb: "runas" })
+            throw new Exception("Reverse permission checks");
         var offer = new ShopOffer(5, "诗怀雅", false, 3, false);
         var before = new CurrentRoster(1, 8, [], 22, new(5, 6, null, [offer]));
         var refreshed = before with { Shop = new(5, 6, null, []) };

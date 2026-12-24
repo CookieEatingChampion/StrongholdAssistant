@@ -76,19 +76,45 @@ def _coin(rgb):
     return x, y
 
 
-def _bench(rgb, col):
-    # A basic Swire has a III badge. PC camera centering differs by half
-    # a cell between layouts. Require an actual badge in the requested cell.
+def _bench(rgb, slot, tiers):
+    # Fit the whole row before mapping network indices to screen columns.
+    # A single III elsewhere in the row is not evidence of Swire's identity.
+    badges = [b for b in scan(rgb.mean(2, dtype='f'), _SYMBOLS)
+              if 374 <= b.y <= 427 and b.score >= .65]
+    candidates = {}
     center = rgb.shape[1]/2
-    badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)
-    hits = [b for b in badges if 374 <= b.y <= 427 and b.tier == 3
-            and min(abs(b.x+31-center-(col-offset)*81) for offset in (5, 5.5)) < 22]
-    if len(hits) != 1:
-        raise ValueError(f"未能唯一确认备战区左起第 {col+1} 格的三阶干员")
-    return hits[0].x+31, hits[0].y+57
+    for offset in (5, 5.5):
+        row = {}
+        for b in badges:
+            position = (b.x+31-center)/81 + offset
+            col = round(position)
+            if 0 <= col < 10 and abs(position-col) < .25:
+                if col not in row or row[col].score < b.score:
+                    row[col] = b
+        for reverse in (True, False):
+            col = 9-slot if reverse else slot
+            hit = row.get(col)
+            if not hit or hit.tier != 3:
+                continue
+            score = 0
+            for index, badge in row.items():
+                key = 9-index if reverse else index
+                if key not in tiers:
+                    score -= 1
+                elif tiers[key]:
+                    score += 1 if tiers[key] == badge.tier else -1
+            if score > candidates.get(col, (0,))[0]:
+                candidates[col] = score, hit
+    ranked = sorted(candidates, key=lambda c: candidates[c][0], reverse=True)
+    if not ranked or len(ranked) > 1 and candidates[ranked[0]][0] == candidates[ranked[1]][0]:
+        seen = "、".join(f"{b.x}:{b.tier}阶" for b in badges) or "无"
+        raise ValueError(f"备战区槽位 {slot+1} 无法唯一匹配诗怀雅 · 画面阶数牌 {seen}")
+    col = ranked[0]
+    hit = candidates[col][1]
+    return col, (hit.x+31, hit.y+57)
 
 
-def locate(image, op, slot):
+def locate(image, op, slot, tiers=None):
     w, h = image.width(), image.height()
     if h < 450 or w/h < 1.5:
         raise ValueError("请使用横屏 PC 游戏窗口")
@@ -100,18 +126,22 @@ def locate(image, op, slot):
     def board(point):
         return tuple(round(v*h/720) for v in point)
 
-    end = None
+    end = column = None
     if op == "refresh":
         start = shop(82, 260)
     elif op == "buy" and 1 <= slot <= 6:
         start = shop(266 + (slot-1)*162, 116)
     elif op in ("equip", "sell") and 0 <= slot < 10:
         rgb = _load_rgb(image.scaledToHeight(720, Qt.SmoothTransformation))
-        unit = board(_bench(rgb, slot))
+        column, point = _bench(rgb, slot, tiers if tiers is not None else {slot: 3})
+        unit = board(point)
         if op == "equip":
-            start, end = board(_coin(rgb)), unit
+            # Picking up equipment collapses the shop. The camera zooms in
+            # before release, so the open-shop badge only verifies the source slot.
+            start = board(_coin(rgb))
+            end = board((rgb.shape[1]/2 + (column-5)*99, 608))
         else:
             start, end = unit, shop(92, 111)
     else:
         raise ValueError("操作或槽位无效")
-    return dict(width=w, height=h, scale=scale, start=start, end=end)
+    return dict(width=w, height=h, scale=scale, start=start, end=end, benchColumn=column)

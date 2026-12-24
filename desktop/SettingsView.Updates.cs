@@ -146,11 +146,11 @@ public sealed partial class SettingsView
         _timer.Start();
     }
 
-    internal void StopUpdates()
+    internal void StopUpdates(bool allowInstall = true)
     {
         _timer.Stop();
         _lifetime.Cancel();
-        if (!_installing && InstallOnExit && Ready) LaunchInstaller(false);
+        if (allowInstall && !_installing && InstallOnExit && Ready) LaunchInstaller(false);
     }
 
     private async void CheckUpdate(object? sender, RoutedEventArgs e) => await CheckAsync(false);

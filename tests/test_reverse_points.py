@@ -29,9 +29,23 @@ class ReversePointTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             points.locate(frame, "refresh", 0)
 
+    @patch.object(points, "scan")
+    def test_mirrored_bench(self, scan):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        import numpy as np
+        rgb = np.zeros((720, 1280, 3), dtype="uint8")
+        scan.return_value = [Badge(x, 405, tier, .92, 11) for x, tier in
+                             [(208,5),(289,2),(370,5),(451,3),(531,2),(935,3)]]
+        tiers = {0:3, 5:2, 6:3, 7:5, 8:2, 9:5}
+        self.assertEqual(points._bench(rgb, 0, tiers), (9, (966, 462)))
+        self.assertEqual(points._bench(rgb, 9, {9-k:v for k,v in tiers.items()})[0], 9)
+        scan.return_value = [Badge(208,405,3,.94,11), Badge(935,405,3,.92,11)]
+        with self.assertRaises(ValueError):
+            points._bench(rgb, 0, {0:3, 9:3})
+
     def test_coin_and_sale(self):
         frame = self.frame()
-        with patch.object(points, "_bench", return_value=(460, 466)):
+        with patch.object(points, "_bench", side_effect=lambda rgb, slot, tiers: (slot, (460, 466))):
             with self.assertRaises(ValueError):
                 points.locate(frame, "equip", 3)
             painter = QPainter(frame)
@@ -39,11 +53,13 @@ class ReversePointTests(unittest.TestCase):
             painter.drawImage(700, 390, coin.scaledToHeight(42, points.Qt.SmoothTransformation))
             painter.end()
             drag = points.locate(frame, "equip", 3)
-            self.assertEqual(drag["end"], (460, 466))
+            self.assertEqual(drag["end"], (442, 608))
             self.assertLessEqual(abs(drag["start"][0]-721), 2)
             self.assertLessEqual(abs(drag["start"][1]-415), 2)
+            wide = frame.scaled(1600, 900, points.Qt.IgnoreAspectRatio, points.Qt.SmoothTransformation)
+            self.assertEqual(points.locate(wide, "equip", 9)["end"], (1295, 760))
             sale = points.locate(frame, "sell", 3)
-            self.assertEqual(sale["start"], drag["end"])
+            self.assertEqual(sale["start"], (460, 466))
             self.assertEqual(sale["end"], (1188, 609))
         with self.assertRaises(ValueError):
             points.locate(frame, "sell", 3)

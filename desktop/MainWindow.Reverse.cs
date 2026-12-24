@@ -49,11 +49,38 @@ internal static class ReverseSteps
 public sealed partial class MainWindow
 {
     private readonly Queue<string> reverseHistory = new();
+    private bool restartingElevated;
+    private void RestartReverseElevated(object? sender, RoutedEventArgs e)
+    {
+        if (!ReverseActions.IsEnabled || restartingElevated) return;
+        try
+        {
+            using var next = System.Diagnostics.Process.Start(ReversePermissions.RestartInfo())
+                ?? throw new InvalidOperationException("未能启动管理员实例");
+            restartingElevated = true;
+            Close();
+        }
+        catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            ReverseHistory.Text = "已取消管理员授权，当前助手继续运行。";
+        }
+        catch (Exception error) { ReverseHistory.Text = $"重启失败 · {error.Message}"; }
+    }
+
     private void BindReverse()
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        long nextCheck = 0;
         void Update()
         {
+            if (Environment.TickCount64 >= nextCheck)
+            {
+                nextCheck = Environment.TickCount64 + 2000;
+                var games = ReverseInput.GameWindows();
+                var access = ReversePermissions.Read(_capture.WorkerId, games.Count == 1 ? games.Single() : 0);
+                ReverseAccess.Text = access.Status;
+                ReverseElevate.IsVisible = access.CanRestart;
+            }
             var monitor = ScenePage.Monitor;
             if (monitor.PreparationSnapshot() is not { } data)
             {
@@ -63,7 +90,7 @@ public sealed partial class MainWindow
             var layers = string.Join("　", data.Progress.Bonds.Where(b => b.Name is "投资人" or "奇迹")
                 .Select(b => $"{b.Name} {b.Stacks}{(b.Active ? "" : "（未激活）")}"));
             var swire = data.Roster.Units.FirstOrDefault(u => u.Name == ReverseSteps.Name);
-            var position = swire == null ? "未持有" : swire.Row < 0 ? $"备战区左起 {swire.Col+1}" : "场上";
+            var position = swire == null ? "未持有" : swire.Row < 0 ? $"备战区 · 同步槽位 {swire.Col+1}" : "场上";
             var slots = string.Join("、", data.Shop.Offers.Where(o => o.Name == ReverseSteps.Name).Select(o => o.Slot));
             ReverseLive.Text = $"{data.Roster.Turn}　{data.Shop.Level} 本　{data.Shop.Gold} 金　{layers}\n" +
                 $"诗怀雅 · {position}　商店 · {(slots.Length == 0 ? "未出现" : "右起 " + slots)}　盟约之币 · {ReverseSteps.Coins(data.Roster)} 枚";
@@ -76,7 +103,7 @@ public sealed partial class MainWindow
     private async void ReverseStep(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string op } button || !ReverseActions.IsEnabled) return;
-        ReverseActions.IsEnabled = false;
+        ReverseActions.IsEnabled = ReverseElevate.IsEnabled = false;
         var monitor = ScenePage.Monitor;
         void Record(string text)
         {
@@ -94,7 +121,7 @@ public sealed partial class MainWindow
             string method = ReverseMethod.SelectedIndex == 1 ? "PostMessageWithCursorPos" : "Seize";
             Record($"Maa · {method} · 正在切换游戏窗口并定位");
             var game = await ReverseInput.FocusAsync();
-            var locating = _capture.LocateReverseAsync(game, op, slot, method);
+            var locating = _capture.LocateReverseAsync(game, op, slot, method, before.Units);
             while (!locating.IsCompleted)
             {
                 if (_closed || ReverseInput.EscapeHeld || WorkspaceTabs.SelectedItem != ToolsTab)
@@ -105,6 +132,10 @@ public sealed partial class MainWindow
                 await Task.WhenAny(locating, Task.Delay(40));
             }
             var gesture = await locating;
+            var access = ReversePermissions.Read(_capture.WorkerId, game);
+            Record(access.Status);
+            if (access.Mismatch)
+                throw new InvalidOperationException("游戏以管理员运行，Maa 为普通权限。请让两者使用相同权限后重试。");
             bool Unchanged()
             {
                 var current = monitor.PreparationSnapshot()?.Roster;
@@ -112,6 +143,7 @@ public sealed partial class MainWindow
             }
             var target = string.Join(",", gesture.Start);
             if (gesture.End != null) target += " → " + string.Join(",", gesture.End);
+            if (gesture.BenchColumn is int col) target += $" · 画面左起第 {col+1} 格";
             Record($"客户区 {gesture.Width}×{gesture.Height} · 商店 {gesture.Scale:P0} · {target}");
             if (!Unchanged() || ReverseInput.EscapeHeld || WorkspaceTabs.SelectedItem != ToolsTab)
                 throw new InvalidOperationException("已取消，窗口或局内状态已变化");
@@ -127,6 +159,6 @@ public sealed partial class MainWindow
             if (!_closed) Record("Maa 已执行，2.5 秒内未确认结果，请检查游戏画面。没有重试。");
         }
         catch (Exception ex) { if (!_closed) Record(ex.Message); }
-        finally { ReverseActions.IsEnabled = true; }
+        finally { ReverseActions.IsEnabled = ReverseElevate.IsEnabled = true; }
     }
 }

@@ -9,6 +9,7 @@ internal sealed class CaptureWorker : IDisposable
     private readonly SemaphoreSlim _writes = new(1);
     private readonly Dictionary<int, TaskCompletionSource<JsonElement>> _pending = [];
     private Process? _process;
+    internal int? WorkerId => _process is { HasExited: false } worker ? worker.Id : null;
     private int _nextId;
     private bool _disposed;
 
@@ -25,8 +26,9 @@ internal sealed class CaptureWorker : IDisposable
             await SendAsync(worker, new { action = "resetRound" });
     }
 
-    internal Task<ReverseGesture> LocateReverseAsync(long hwnd, string op, int slot, string method) =>
-        RequestAsync<ReverseGesture>(id => new { action = "reverseLocate", id, hwnd, op, slot, method, pcMethod = PcMethod }, 15);
+    internal Task<ReverseGesture> LocateReverseAsync(long hwnd, string op, int slot, string method, CurrentPiece[] units) =>
+        RequestAsync<ReverseGesture>(id => new { action = "reverseLocate", id, hwnd, op, slot, method, pcMethod = PcMethod,
+            bench = units.Where(u => u.Row < 0).Select(u => new { u.Col, u.Name }) }, 15);
 
     internal Task<bool> ExecuteReverseAsync(int ticket) =>
         RequestAsync<bool>(id => new { action = "reverseExecute", id, ticket }, 5);

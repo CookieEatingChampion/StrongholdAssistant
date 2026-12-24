@@ -71,6 +71,8 @@ public sealed partial class MainWindow : SukiWindow
                 _openedInitialized = true;
                 _simulator.LoadSavedLineups();
                 await Task.WhenAll(LoadWorkbenchAsync(), SettingsPage.LoadSettingsAsync());
+                if (Environment.GetCommandLineArgs().Contains("--reverse-tools"))
+                    WorkspaceTabs.SelectedItem = ToolsTab;
                 SetupTray();
                 SettingsPage.StartUpdates();
                 if (!SettingsPage.Configured)
@@ -91,7 +93,7 @@ public sealed partial class MainWindow : SukiWindow
             companionTimer.Stop();
             _tray?.Dispose();
             _capture.Dispose();
-            SettingsPage.StopUpdates();
+            SettingsPage.StopUpdates(!restartingElevated);
             SettingsPage.StopDiagnostics();
             OpeningPage.Dispose();
             ScenePage.Dispose();

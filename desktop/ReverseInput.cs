@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace StrongholdAssistant.Desktop;
 
-internal sealed record ReverseGesture(int Width, int Height, double Scale, int[] Start, int[]? End, int Ticket);
+internal sealed record ReverseGesture(int Width, int Height, double Scale, int[] Start, int[]? End, int Ticket, int? BenchColumn = null);
 
 // All coordinates from the worker are physical client pixels, excluding window chrome.
 internal static class ReverseInput
@@ -15,9 +15,9 @@ internal static class ReverseInput
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     internal static bool EscapeHeld => GetAsyncKeyState(27) < 0;
 
-    internal static async Task<nint> FocusAsync()
+    internal static HashSet<nint> GameWindows()
     {
-        if (!OperatingSystem.IsWindows()) throw new InvalidOperationException("仅支持 Windows PC");
+        if (!OperatingSystem.IsWindows()) return [];
         var windows = new HashSet<nint>();
         foreach (var title in new[] { "明日方舟", "明日方舟 PC", "Arknights", "アークナイツ", "명일방주" })
         {
@@ -25,6 +25,12 @@ internal static class ReverseInput
             while ((hwnd = FindWindowEx(0, hwnd, "UnityWndClass", title)) != 0)
                 windows.Add(hwnd);
         }
+        return windows;
+    }
+
+    internal static async Task<nint> FocusAsync()
+    {
+        var windows = GameWindows();
         if (windows.Count != 1) throw new InvalidOperationException(windows.Count == 0
             ? "未找到明日方舟 PC 窗口" : "检测到多个游戏窗口，无法确定操作目标");
         var game = windows.Single();

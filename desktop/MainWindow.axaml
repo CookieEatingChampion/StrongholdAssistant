@@ -545,9 +545,14 @@
                   <ComboBoxItem Content="PostMessageWithCursorPos · 界园方式"/>
                 </ComboBox>
               </StackPanel>
+              <WrapPanel ItemSpacing="16" LineSpacing="6">
+                <TextBlock Name="ReverseAccess" VerticalAlignment="Center"/>
+                <Button Name="ReverseElevate" Content="以管理员方式重新启动" Click="RestartReverseElevated"
+                        IsVisible="False" ToolTip.Tip="将重启整个助手，请先保存工作。取消 Windows 授权会保留当前窗口。"/>
+              </WrapPanel>
               <Grid Name="ReverseActions" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
                 <Button Name="ReverseRefresh" Tag="refresh" Click="ReverseStep" Content="01　执行刷新" Height="56" HorizontalAlignment="Stretch"/>
-                <Button Grid.Column="1" Name="ReverseBuy" Tag="buy" Click="ReverseStep" Content="02　购买诗怀雅" Height="56" HorizontalAlignment="Stretch"/>
+                <Button Grid.Column="1" Name="ReverseBuy" Tag="buy" Click="ReverseStep" Content="02　双击购买诗怀雅" Height="56" HorizontalAlignment="Stretch"/>
                 <Button Grid.Row="1" Name="ReverseEquip" Tag="equip" Click="ReverseStep" Content="03　将盟约之币拖给诗怀雅装备" Height="56" HorizontalAlignment="Stretch"/>
                 <Button Grid.Row="1" Grid.Column="1" Name="ReverseSell" Tag="sell" Click="ReverseStep" Content="04　售出诗怀雅" Height="56" HorizontalAlignment="Stretch"/>
               </Grid>

@@ -18,6 +18,7 @@ class ReverseControlTests(unittest.TestCase):
         self.enterContext(patch.object(control, "_pending", None))
 
     def test_once(self):
+        self.request.update(op="refresh", slot=0)
         self.assertEqual(control.reverse_request(self.request)["ticket"], 15)
         self.connect.assert_called_once_with(pc_hwnd=88, method_name="FramePool", mouse_method="Seize")
         self.mouse.post_click.assert_not_called()
@@ -26,12 +27,49 @@ class ReverseControlTests(unittest.TestCase):
             control.reverse_request(self.execute)
         self.mouse.post_click.assert_called_once_with(936, 770)
 
+    @patch.object(control, "sleep")
+    def test_double_click(self, delay):
+        control.reverse_request(self.request)
+        self.assertTrue(control.reverse_request(self.execute))
+        self.assertEqual(self.mouse.post_click.call_count, 2)
+        for click in self.mouse.post_click.call_args_list:
+            self.assertEqual(click.args, (936, 770))
+        delay.assert_called_once_with(.08)
+
+    @patch.object(control, "sleep")
+    def test_lost_focus_between_clicks(self, delay):
+        control.reverse_request(self.request)
+        self.check.side_effect = [None, RuntimeError("lost foreground")]
+        with self.assertRaises(RuntimeError):
+            control.reverse_request(self.execute)
+        self.mouse.post_click.assert_called_once_with(936, 770)
+
     def test_swipe(self):
         self.gesture["end"] = (200, 300)
-        control.reverse_request(dict(self.request, method="PostMessageWithCursorPos", op="equip"))
+        control.reverse_request(dict(self.request, method="PostMessageWithCursorPos", op="sell"))
         self.assertTrue(control.reverse_request(self.execute))
         self.mouse.post_swipe.assert_called_once_with(936, 770, 200, 300, 500)
         self.mouse.post_click.assert_not_called()
+
+    @patch.object(control, "sleep")
+    def test_coin_hold(self, delay):
+        self.gesture.update(start=(995, 509), end=(1295, 760))
+        control.reverse_request(dict(self.request, op="equip", slot=9))
+        self.assertTrue(control.reverse_request(self.execute))
+        self.mouse.post_touch_down.assert_called_once_with(995, 509)
+        self.mouse.post_touch_move.assert_called_with(1295, 760)
+        self.assertEqual(self.mouse.post_touch_move.call_count, 20)
+        delay.assert_called_with(.20)
+        self.mouse.post_touch_up.assert_called_once_with()
+
+    @patch.object(control, "sleep")
+    def test_failed_drag_releases(self, delay):
+        self.gesture["end"] = (1295, 760)
+        self.mouse.post_touch_move.return_value.wait.return_value.succeeded = False
+        control.reverse_request(dict(self.request, op="equip", slot=9))
+        with self.assertRaises(RuntimeError):
+            control.reverse_request(self.execute)
+        self.mouse.post_touch_up.assert_called_once_with()
 
     def test_stale(self):
         with patch.object(control, "monotonic", side_effect=[10, 12]):
