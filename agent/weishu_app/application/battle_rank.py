@@ -22,9 +22,10 @@ def path_cells(row, paths):
     return [(13-r, c) for r,c in points]
 
 
-def footprint(op, r, c, face):
+def footprint(op, r, c, face, skill_cells=None):
     dr, dc = DELTAS[face]
-    return {(r + dr*x + dc*y, c + dc*x - dr*y) for y,x in op.range_cells}
+    cells = op.range_cells if skill_cells is None else skill_cells
+    return {(r + dr*x + dc*y, c + dc*x - dr*y) for y,x in cells}
 
 
 class Battle:
@@ -137,7 +138,12 @@ class Battle:
                 if op.profession == "医疗" and not important:
                     value = .6*safety + .4*min(1, len(reach & info.keys())/4)
             # 迎敌和重叠是同层数、同防漏条件下的软偏好，不强制某一方向。
-            if op.is_melee and cell in self.approach:
+            if op.is_melee and op.battle_skill_range:
+                # Skill range can reach a different lane even when normal attacks face away from it.
+                coverage = info[cell][1]
+                contact = sum(row["count"] * min(1., power) for (row, _, _), power in zip(self.routes, coverage))
+                value = .62 * value + .38 * contact / self.count
+            elif op.is_melee and cell in self.approach:
                 incoming = self.approach[cell]
                 contact = len(reach & incoming) / min(2, len(incoming))
                 value = .62 * value + .38 * min(1., contact)
@@ -167,6 +173,23 @@ class Battle:
         key = (op.form_id or p.charId) + ("+" if p.elite else "")
         air, block, interval, atk = self.actors.get(key, [not op.is_melee, int(op.is_melee), 1, 400])
         reach = footprint(op, r, c, face)
+        skill = op.battle_skill_range.get("elite" if p.elite else "base")
+        coverage, stops, visible, nearby, attacks = self._range_exposure(
+            reach, op, r, c, air, block, interval, atk, front_loaded=bool(skill))
+        if skill:
+            skill_reach = footprint(op, r, c, face, skill["cells"])
+            skill_coverage, _, skill_visible, _, skill_attacks = self._range_exposure(
+                skill_reach, op, r, c, air, block, interval, atk, front_loaded=True)
+            uptime = skill["uptime"]
+            coverage = [(1-uptime)*base + uptime*active for base, active in zip(coverage, skill_coverage)]
+            visible = (1-uptime)*visible + uptime*skill_visible
+            attacks = (1-uptime)*attacks + uptime*skill_attacks
+            reach |= skill_reach
+        result = reach, coverage, stops, visible, nearby, attacks
+        self.cache[entry[:4]] = result
+        return result
+
+    def _range_exposure(self, reach, op, r, c, air, block, interval, atk, *, front_loaded):
         windows, coverage, stops = [], [], []
         nearby = visible = 0
         for row, path, flying in self.routes:
@@ -189,19 +212,24 @@ class Battle:
                 for j in hits:
                     at = start + j / speed
                     windows.append((at, at + 1/speed + (2 if can_block and path[j] == (r,c) else 0)))
-            # 同等覆盖格数优先较早接敌，输出按基础攻击和攻击间隔归一。
-            early = 1 - hits[0] / len(path)
-            coverage.append(min(1, len(hits) / 4) * (.8 + .2*early) * min(1.5, atk / max(.1, interval) / 450))
+            # 技能开关期间分别评价每个接敌格。越晚经过的格子越偏向兜底，不能抵消前线覆盖。
+            if front_loaded:
+                route_power = min(1, sum(1 - j / max(1, len(path)-1) for j in hits) / 4)
+            else:
+                early = 1 - hits[0] / len(path)
+                route_power = min(1, len(hits) / 4) * (.8 + .2*early)
+            coverage.append(route_power * min(1.5, atk / max(.1, interval) / 450))
         seconds = end = 0
         for a,b in sorted(windows):
             seconds += max(0, b-max(a,end))
             end = max(end,b)
-        result = reach, coverage, stops, visible, nearby, seconds / max(.1, interval)
-        self.cache[entry[:4]] = result
-        return result
+        return coverage, stops, visible, nearby, seconds / max(.1, interval)
 
     def evaluate(self, state):
         p = self.problem
+        in_range = p.friendly_fire(state)
+        if in_range < 0:
+            return
         board, bench, buff = p.unpack(state)
         if warfarin_facing(p.game, board) != {}:
             return
@@ -266,8 +294,11 @@ class Battle:
                 notes.append(f"{e['source']} · {e['bond']} 机会 {chance}/{need}")
         hint = f"输出覆盖 {offense/self.count:.0%} · 地面阻挡 {defense/max(ground,1):.0%} · 治疗覆盖 {len(heals.intersection(board))} 人"
         risk, formation, label = self.formation(state, info, report)
+        preference = p.indomitable_preference(report, in_range)
+        if preference:
+            label += f" · 大丑正前方 {preference} 名不屈叠层干员"
         coverage = round(.45*fight + 55*formation, 1)
-        return round(estimate,1), coverage, label + "\n" + hint + ("\n" + "\n".join(notes) if notes else ""), risk
+        return round(estimate,1), coverage, label + "\n" + hint + ("\n" + "\n".join(notes) if notes else ""), (*risk, -preference)
 
 
 def relocate(problem, state, index, dest, faces):

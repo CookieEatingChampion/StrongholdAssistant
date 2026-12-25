@@ -32,6 +32,21 @@ class BattleTests(unittest.TestCase):
                     self.assertEqual(cells[-1], (4, 2))
                     self.assertGreater(len(cells), 1)
 
+    def test_contrail_uses_skill_range_on_single_lane(self):
+        cid = "char_4165_ctrail"
+        stage = "act3autochess_m03"
+        cell = (3, 6)
+        for elite in (False, True):
+            with self.subTest(elite=elite):
+                unit = Placement(cid, *cell, elite=elite)
+                result = solve(self.game, stage, [unit], seconds=1, locked=True,
+                               pin={"row": cell[0], "col": cell[1]}, wave="05")
+                self.assertEqual(result["moves"][0]["direction"], "right")
+        # Confirm the reference grid actually reaches the route below her when facing right.
+        op = self.game.operators[cid]
+        self.assertNotIn((4, 8), footprint(op, *cell, "right"))
+        self.assertIn((4, 8), footprint(op, *cell, "right", op.battle_skill_range["base"]["cells"]))
+
     def test_vertical_approach_and_support(self):
         ops = {o.name: o for o in self.game.operators.values()}
         names = "薇薇安娜 薇薇安娜 佩佩 纯烬艾雅法拉 空弦 华法琳 霍尔海雅 华法琳 艾雅法拉".split()

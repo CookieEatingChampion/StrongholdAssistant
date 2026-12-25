@@ -6,10 +6,19 @@ from random import Random
 from time import monotonic
 
 from ..domain.models import BENCH_SIZE
-from ..domain.stacking import DELTAS, RoundContext, suzuran_events, turn_stack_upper_bound, warfarin_facing
+from ..domain.stacking import (
+    DELTAS, SPECIAL, RoundContext, has_board_stacks, suzuran_events,
+    turn_stack_upper_bound, warfarin_facing,
+)
 from .transfer_planner import ORB, check_inventory
 
 DIRECTIONS = tuple(DELTAS)
+IRONHIDE = "char_618_acrbot"
+
+
+def ironhide_front(row, col, direction):
+    dr, dc = DELTAS[direction]
+    return ((row + step * dr, col + step * dc) for step in (1, 2, 3))
 
 
 def dependencies(op, elite):
@@ -47,8 +56,22 @@ class Problem:
             self.allowed.append(valid)
             self.items.append([name for name in self.stock if not p.equips and
                                game.equip_by_name[name].grant not in op.bonds])
+        self.ironhide = {i for i, op in enumerate(self.ops) if op.charId == IRONHIDE}
+        self.directional = [any(deps[:2]) or i in self.ironhide for i, deps in enumerate(self.deps)]
+        self.roles = {}
+        if self.ironhide:
+            for i, (p, op) in enumerate(zip(units, self.ops)):
+                trait = op.trait_elite if p.elite else op.trait_base
+                rules = op.elite_trait_rules if p.elite else op.trait_rules
+                stacker = op.name in SPECIAL or op.name == "旅骨" or has_board_stacks(trait) or bool(rules.get("board_sale"))
+                for item in (None, *self.items[i]):
+                    piece = replace(p, equips=[ORB, item]) if item else p
+                    equipment_stacks = any(has_board_stacks(game.equip_by_name[name].effect)
+                                           for name in piece.equips if name in game.equip_by_name)
+                    self.roles[i, item] = stacker or equipment_stacks, "不屈" in game.effective_bonds(piece)
         self.cache = {}
-        self.best, self.value = (), ((-1, -1) if priority else -1, -1, -99)
+        self.invalid = ((-1, -1) if priority else -1, -1, -99, -1)
+        self.best, self.value = (), self.invalid
         self.trials = 0
         self.ties = {}
 
@@ -64,22 +87,42 @@ class Problem:
         bench = [replace(p, bench=True) for i, p in enumerate(self.units) if i not in deployed]
         return board, bench, buff
 
+    def friendly_fire(self, state):
+        """Return the number of Indomitable stackers in range, or -1 for an unsafe layout."""
+        if not self.ironhide:
+            return 0
+        danger = {cell for i, r, c, face, _ in state if i in self.ironhide
+                  for cell in ironhide_front(r, c, face)}
+        count = 0
+        for i, r, c, _, item in state:
+            if (r, c) in danger:
+                stacker, indomitable = self.roles[i, item]
+                if stacker and not indomitable:
+                    return -1
+                count += int(stacker and indomitable)
+        return count
+
+    def indomitable_preference(self, report, count):
+        return count if self.target in (None, "不屈") and report["totals"].get("不屈", 0) else 0
+
     def score(self, state):
         if state not in self.cache:
+            in_range = self.friendly_fire(state)
+            if in_range < 0:
+                return self.invalid
             board, bench, buff = self.unpack(state)
             changes = warfarin_facing(self.game, board)
             if changes is None or changes:
-                invalid = ((-1, -1) if self.priority else -1, -1, -99)
                 if changes is None:
-                    return invalid
+                    return self.invalid
                 corrected = tuple((i,r,c,changes.get((r,c),d),item) for i,r,c,d,item in state)
                 return self.score(corrected)
             report = turn_stack_upper_bound(self.game, board, bench, buff, self.context)
             total = report["total"]
             target = report["totals"].get(self.target, 0) if self.target else total
             objective = (report["totals"].get(self.priority, 0), target) if self.priority else target
-            value = (objective,
-                     total, -sum(bool(m[-1]) for m in state))
+            value = (objective, total, -sum(bool(m[-1]) for m in state),
+                     self.indomitable_preference(report, in_range))
             self.trials += 1
             if len(self.cache) >= 50000:
                 self.cache.clear()
@@ -112,6 +155,12 @@ class Problem:
             r, c = min(valid, key=lambda k: (not self.cells[k], k))
             state.append((i, r, c, "right", None))
             free.remove((r, c))
+        if self.ironhide:
+            protected = {(r, c) for i, r, c, _, item in state if self.roles[i, item] == (True, False)}
+            for j, (i, r, c, d, item) in enumerate(state):
+                if i in self.ironhide:
+                    face = next((f for f in DIRECTIONS if protected.isdisjoint(ironhide_front(r, c, f))), d)
+                    state[j] = (i, r, c, face, item)
         return tuple(sorted(state))
 
     def seed_suzuran(self):
@@ -164,7 +213,7 @@ class Problem:
             i, r, c, d, item = state[j]
             def change(entry):
                 return tuple(sorted(state[:j] + state[j+1:] + (entry,)))
-            if any(self.deps[i][:2]):
+            if self.directional[i]:
                 for face in DIRECTIONS:
                     if face != d:
                         yield change((i, r, c, face, item))
@@ -261,11 +310,20 @@ def solve(game, stage, units, cap=8, inventory=None, buff=None, target=None,
     problem.score(seed)
     problem.seed_suzuran()
     if not problem.best:
-        for candidate in problem.variants(seed, Random(42)):
-            problem.score(candidate)
+        seeds = (problem.seed(ids) for ids in islice(problem.groups(), 32)) if problem.ironhide else (seed,)
+        for candidate_seed in seeds:
+            if candidate_seed:
+                problem.score(candidate_seed)
+                if not problem.best:
+                    for candidate in problem.variants(candidate_seed, Random(42)):
+                        problem.score(candidate)
+                        if problem.best:
+                            break
             if problem.best:
                 break
         if not problem.best:
+            if problem.ironhide:
+                raise ValueError("未找到满足大丑友伤范围及叠层条件的站位，请调整阵容或固定位置")
             raise ValueError("华法琳被不符合强力击条件的干员包围，请调整站位")
     problem.improve(1200 if seconds == 1 else seconds * 1300)
     proof, bound, method = False, None, "局部搜索"

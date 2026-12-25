@@ -42,6 +42,7 @@ class Game(GameData):
                 range_cells=[tuple(x) for x in (o.get("攻击范围") or [[0, 1]])],
                 form_id=o.get("formId"),
                 attack_skills=attack_skills.get(o.get("formId") or o["charId"], {}),
+                battle_skill_range=o.get("战斗技能范围") or {},
                 avatar=os.path.join(ASSETS, "avatar", o.get("formId", o["charId"]) + ".png"),
                 trait_rules=o.get("特质规则（基础）") or {},
                 elite_trait_rules=o.get("特质规则（精锐）") or {},

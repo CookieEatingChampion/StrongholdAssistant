@@ -65,6 +65,11 @@ def _layer_specs(text: str):
         yield [], int(match[1]), int(cap[1]) if cap else 0
 
 
+def has_board_stacks(text: str) -> bool:
+    """Whether an effect can add stacks while its owner is on the board."""
+    return any(any(_layer_specs(body)) for _, body in _phase_blocks(text))
+
+
 def _trait_events(game: GameData, owner: tuple[int, int], placement: Placement,
                   text: str, board: dict, active: set[str],
                   source: str | None = None, *,

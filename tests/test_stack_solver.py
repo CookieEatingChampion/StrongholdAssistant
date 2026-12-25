@@ -21,6 +21,41 @@ class ExactTests(unittest.TestCase):
         p.allowed = [[(1,3), (1,4), (2,3), (2,4)] for _ in names]
         return p
 
+    def test_ironhide_front_constraints(self):
+        p = self.problem(["“暴躁铁皮”", "云迹", "风丸", "棘刺"], "不屈")
+        for direction in DIRECTIONS:
+            dr, dc = {"right": (0, 1), "down": (1, 0), "left": (0, -1), "up": (-1, 0)}[direction]
+            for distance in (1, 2, 3):
+                enemy = (4 + distance*dr, 4 + distance*dc)
+                self.assertEqual(p.friendly_fire(((0, 4, 4, direction, None), (1, *enemy, "right", None))), -1)
+            outside = (4 + 4*dr, 4 + 4*dc)
+            self.assertEqual(p.friendly_fire(((0, 4, 4, direction, None), (1, *outside, "right", None))), 0)
+        safe = ((0, 4, 4, "right", None), (2, 4, 7, "left", None), (3, 5, 5, "up", None))
+        blocked = ((0, 4, 4, "right", None), (1, 4, 7, "left", None), (2, 4, 5, "up", None))
+        self.assertEqual(p.friendly_fire(safe), 1)
+        self.assertEqual(p.score(blocked), p.invalid)
+        self.assertEqual(p.indomitable_preference({"totals": {"不屈": 20}}, 1), 1)
+        self.assertEqual(p.indomitable_preference({"totals": {"精准": 20}}, 1), 0)
+
+    def test_ironhide_prefers_an_active_indomitable_stacker_and_respects_transfer(self):
+        p = self.problem(["“暴躁铁皮”", "风丸", "砾", "云迹"], "不屈", {"不屈弹射器": 1})
+        front = ((0, 4, 4, "right", None), (1, 4, 6, "right", None), (2, 3, 5, "right", None))
+        away = ((0, 4, 4, "down", None), *front[1:])
+        self.assertGreater(p.score(front), p.score(away))
+        with_transfer = (*front, (3, 4, 7, "right", "不屈弹射器"))
+        self.assertEqual(p.friendly_fire(with_transfer), 2)
+        self.assertEqual(p.friendly_fire((*front, (3, 4, 7, "right", None))), -1)
+
+    def test_ironhide_exact_model_rotates_away_from_an_ally(self):
+        p = self.problem(["“暴躁铁皮”", "云迹"])
+        p.allowed = [[(4, 4)], [(4, 7)]]
+        blocked = ((0, 4, 4, "right", None), (1, 4, 7, "right", None))
+        value, bound, proven = fixed(p, blocked, monotonic()+5)
+        self.assertTrue(proven)
+        self.assertEqual(value, bound)
+        self.assertNotEqual(p.best[0][3], "right")
+        self.assertGreaterEqual(p.friendly_fire(p.best), 0)
+
     def test_device_occupancy(self):
         unit = Placement(self.ids["空弦"], 1, 6)
         for stage, blocked in {
@@ -79,7 +114,8 @@ class ExactTests(unittest.TestCase):
             ("远见", ["空弦", "渡桥", "霍尔海雅", "华法琳"]),
         ]:
             p = self.problem(names, "精准")
-            p.priority, p.value = priority, ((-1, -1), -1, -99)
+            p.priority = priority
+            p.invalid = p.value = ((-1, -1), -1, -99, -1)
             value, bound, proven = fixed(p, p.seed(range(4)), monotonic()+5)
             self.assertTrue(proven)
             choices = [DIRECTIONS if any(d[:2]) else ["right"] for d in p.deps]

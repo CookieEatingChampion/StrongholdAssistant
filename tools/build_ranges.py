@@ -8,6 +8,7 @@
 3. 按职业给个近似（万一都缺）
 
 输出：给每个干员加 "攻击范围": [[dr, dc], ...]（相对自身格，基准朝向=右）与 "范围ID"。
+另为已核实的变更射程技能输出战斗范围和估算占空比，供站位复核使用。
 
     python tools/build_ranges.py
 """
@@ -35,6 +36,29 @@ def load(name: str) -> dict:
         return json.load(f)
 
 
+# Only opt in skills whose rangeId describes the operator's own attack range.
+BATTLE_RANGE_SKILLS = {"skchr_ctrail_2"}
+
+
+def battle_skill_range(op, skills, ranges):
+    skill_id = op.get("技能ID")
+    if skill_id not in BATTLE_RANGE_SKILLS:
+        return {}
+    levels = skills[skill_id]["levels"]
+    result = {}
+    for mode, field in (("base", "基础_技能等级"), ("elite", "精锐_技能等级")):
+        skill = levels[op[field] - 1]
+        sp = skill["spData"]
+        duration = skill["duration"]
+        if sp["spType"] != "INCREASE_WITH_TIME" or duration <= 0 or not skill.get("rangeId"):
+            continue
+        result[mode] = {
+            "cells": [[g["row"], g["col"]] for g in ranges[skill["rangeId"]]["grids"]],
+            "uptime": duration / (duration + sp["spCost"] / sp["increment"]),
+        }
+    return result
+
+
 def main() -> int:
     ops_path = os.path.join(DATA, "operators.json")
     doc = json.load(open(ops_path, encoding="utf-8"))
@@ -56,6 +80,10 @@ def main() -> int:
                 rid = lv[0]["rangeId"]
                 src = "skill"
         rng = ranges.get(rid) if rid else None
+        if skill_range := battle_skill_range(op, skills, ranges):
+            op["战斗技能范围"] = skill_range
+        else:
+            op.pop("战斗技能范围", None)
         if rng:
             op["攻击范围"] = [[g["row"], g["col"]] for g in rng["grids"]]
             op["范围ID"] = rid

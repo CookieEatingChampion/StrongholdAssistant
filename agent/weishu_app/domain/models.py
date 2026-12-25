@@ -27,6 +27,7 @@ class Operator:
     elite_trait_rules: dict = field(default_factory=dict)
     form_id: str | None = None
     attack_skills: dict = field(default_factory=dict)
+    battle_skill_range: dict = field(default_factory=dict)
 
     def power_strike(self, elite: bool) -> int | None:
         """站位推荐按可选的强力击技能计算，返回实际需要携带的技能序号。"""

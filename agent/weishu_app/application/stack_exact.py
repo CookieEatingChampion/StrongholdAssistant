@@ -6,6 +6,7 @@ from time import monotonic
 from ortools.sat.python import cp_model
 
 from ..domain.stacking import DELTAS, TOP_LAYER, _modifiers, event_amount, stack_events, suzuran_events
+from .stack_solver import ironhide_front
 
 
 def assignments(problem, state):
@@ -85,13 +86,25 @@ def fixed(problem, state, deadline):
         pos = variable([x*16+y for x, y in allowed])
         row = variable(sorted({x for x, y in allowed}))
         model.add_division_equality(row, pos, 16)
-        delta = variable(offsets.values() if any(problem.deps[i][:2]) else [offsets[d]])
+        delta = variable(offsets.values() if problem.directional[i] else [offsets[d]])
         model.add_hint(pos, r*16+c)
         model.add_hint(delta, offsets[d])
         positions.append(pos)
         rows.append(row)
         directions.append(delta)
     model.add_all_different(positions)
+    for j, (uid, *_) in enumerate(state):
+        if uid not in problem.ironhide:
+            continue
+        danger = [(r*16+c, offsets[face], cell) for r, c in problem.allowed[uid]
+                  for face in offsets for cell in ironhide_front(r, c, face)]
+        for k, (other, _, _, _, item) in enumerate(state):
+            if k == j or problem.roles[other, item] != (True, False):
+                continue
+            allowed = set(problem.allowed[other])
+            forbidden = [(pos, offset, r*16+c) for pos, offset, (r, c) in danger if (r, c) in allowed]
+            if forbidden:
+                model.add_forbidden_assignments([positions[j], directions[j], positions[k]], forbidden)
     for j, name in enumerate(names):
         if name == "华法琳":
             for k, p in enumerate(pieces):
