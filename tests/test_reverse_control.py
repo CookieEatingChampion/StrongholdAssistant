@@ -12,7 +12,7 @@ class ReverseControlTests(unittest.TestCase):
                             pcMethod="FramePool", op="buy", slot=3)
         self.execute = dict(action="reverseExecute", ticket=15)
         self.gesture = dict(width=1600, height=900, start=(936, 770), end=None)
-        self.connect = self.enterContext(patch.object(control, "_connect_pc", return_value=(None, self.reader, 88)))
+        self.connect = self.enterContext(patch.object(control, "_connect_pc", return_value=(Mock(), self.reader, 88)))
         self.enterContext(patch.object(control, "locate", return_value=self.gesture))
         self.check = self.enterContext(patch.object(control, "_check_window"))
         self.enterContext(patch.object(control, "_pending", None))
@@ -40,6 +40,33 @@ class ReverseControlTests(unittest.TestCase):
         control.reverse_request(request)
         self.assertEqual(self.connect.call_count, 2)
         self.mouse.post_click.assert_not_called()
+
+    @patch.object(control, "sleep")
+    def test_shop_animation_only_recaptures(self, delay):
+        control.locate.side_effect = [control.ShopNotReady("未定位展开的商店"), self.gesture]
+        control.reverse_request(dict(self.request, op="refresh"))
+        delay.assert_called_once_with(.1)
+        self.reader.assert_called_once_with(True, False)
+        self.mouse.post_click.assert_not_called()
+        control.reverse_request(self.execute)
+        self.mouse.post_click.assert_called_once()
+
+    @patch.object(control, "sleep")
+    def test_closed_shop_does_not_send_input(self, delay):
+        control.locate.side_effect = control.ShopNotReady("closed")
+        with self.assertRaises(control.ShopNotReady):
+            control.reverse_request(self.request)
+        self.assertEqual(delay.call_args_list, [call(.1)] * 3)
+        self.mouse.post_click.assert_not_called()
+        with self.assertRaises(RuntimeError):
+            control.reverse_request(self.execute)
+
+    def test_equipment_origin_survives_removal(self):
+        coins = [dict(col=i, name="盟约之币") for i in [0,1]]
+        request = dict(self.request, reuse=True, op="equip")
+        control.reverse_request(dict(request, loose=coins))
+        control.reverse_request(dict(request, loose=coins[1:]))
+        self.assertIs(control.locate.call_args.args[-1], True)
 
     def test_once(self):
         self.request.update(op="refresh", slot=0)

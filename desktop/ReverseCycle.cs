@@ -123,13 +123,25 @@ internal sealed partial class ReverseCycle
         if (waitingCoins != null && (ReverseSteps.Coins(waitingCoins) != ReverseSteps.Coins(roster) ||
             !(waitingCoins.LoosePositions ?? []).SequenceEqual(roster.LoosePositions ?? [])))
             waitingCoins = null;
+        bool needRecipient = ReverseSteps.Coins(roster) > 0 && !roster.Units.Any(u => ReverseSteps.Eligible("equip", u));
         if (ReverseSteps.Coins(roster) == 0) refreshedForCoins = false;
-        else if (waitingCoins == null && !SavingCoin(roster)) return new("equip", ReverseSteps.Slot("equip", roster));
+        else if (!needRecipient && waitingCoins == null && !SavingCoin(roster))
+            return new("equip", ReverseSteps.Slot("equip", roster));
         if (sales.TryPeek(out var sale))
         {
             var unit = roster.Units.SingleOrDefault(u => u.Instance == sale.Id && u.Name == sale.Name)
                 ?? throw new InvalidOperationException("待售干员已变化，已停止");
             return new("sell", unit.Col, unit.Name, unit.Instance);
+        }
+        if (needRecipient)
+        {
+            // Keep the new Swire for the first pair. Only starting copies belong to cleanup.
+            if (!Initialized && roster.Units.FirstOrDefault(u => u.Name == Swire) is { } full) return Release(full);
+            if (shop.Gold < 3) throw new InvalidOperationException("没有空装备栏且不足 3 金，请先腾出装备栏");
+            if (roster.Units.Count(u => u.Row < 0) >= 10)
+                throw new InvalidOperationException("备战区已满，无法购买诗怀雅来使用盟约之币");
+            var offer = shop.Offers.FirstOrDefault(o => !o.Item && o.Name == Swire && o.Price <= shop.Gold);
+            return offer == null ? new("refresh", 0) : new("buy", offer.Slot, Swire, Hold: true);
         }
         if (waitingCoins != null)
         {
@@ -139,7 +151,7 @@ internal sealed partial class ReverseCycle
         if (!Initialized)
         {
             // Clear every starting copy, including deployed, geared and elite units.
-            if (roster.Units.FirstOrDefault(u => u.Name == Swire) is { } existing)
+            if (roster.Units.FirstOrDefault(u => u.Name == Swire && !retained.Contains(u.Instance)) is { } existing)
                 return Release(existing);
             Initialized = true;
         }

@@ -223,6 +223,23 @@ internal static class CurrentRosterTests
         var elite = new CurrentPiece(1,1,"诗怀雅",true,"",["装备"],11);
         var offer = new ShopOffer(1,"诗怀雅",false,3,false);
         var start = new CurrentRoster(1,4,[basic,elite],1,new(9,6,null,[offer]),["盟约之币"]);
+        var delayed = new ReverseCycle();
+        ReverseMove Defer(CurrentRoster r) => delayed.Next(r,
+            [new("投资人",100,2,true),new("奇迹",325,2,true)],[]);
+        var full = basic with { Name="云迹", Instance=7, Equipment=["精准狙击镜","灵巧涡轮手套"] };
+        var wait = start with { Units=[full],Shop=new(14,6,null,[]) };
+        var found = wait with { Shop=new(14,6,null,[offer]) };
+        var got = wait with { Units=[full,basic],Shop=new(11,6,null,[]),Loose=["盟约之币","盟约之币"] };
+        var usedOne = got with { Loose=["盟约之币"],Shop=new(13,6,null,[]) };
+        var usedAll = usedOne with { Loose=[],Shop=new(14,6,null,[]) };
+        if (Defer(wait).Op != "refresh" || Defer(found) is not { Op:"buy", Hold:true } ||
+            !delayed.Accept(Defer(found),found,got) || Defer(got).Op != "equip" ||
+            !delayed.Accept(Defer(got),got,usedOne) || Defer(usedOne).Op != "equip" ||
+            !delayed.Accept(Defer(usedOne),usedOne,usedAll) || Defer(usedAll).Op != "refresh" ||
+            !delayed.Initialized) throw new Exception("Defer startup coins until new Swire has room");
+        LiveBond[] economy = [new("投资人",100,2,true),new("奇迹",325,2,true)];
+        if (ReverseSteps.Next(wait,economy) != "refresh" || ReverseSteps.Next(found,economy) != "buy" ||
+            ReverseSteps.Next(got,economy) != "equip") throw new Exception("50 gold full equipment");
         var clean = start with { Loose=[],Shop=new(10,6,null,[offer]) };
         var one = clean with { Units=[elite],Shop=new(11,6,null,[offer]) };
         var empty = clean with { Units=[],Shop=new(12,6,null,[offer]) };

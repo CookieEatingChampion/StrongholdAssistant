@@ -46,24 +46,19 @@ class ReversePointTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             points._bench(rgb, 0, {0:3, 9:3})
 
-    def test_obscured_coin(self):
-        from weishu_app.infrastructure.scene_geometry import Badge
-        import numpy as np
-        rgb = np.zeros((720, 1280, 3), dtype="uint8")
-        badges = [Badge(690,333,1,.91,11), Badge(767,333,2,.86,11)]
-        self.assertEqual(points._coin_cell(rgb, badges, [
-            dict(col=3, name="盟约之币"), dict(col=2, name="装备")]), (718, 376))
-        dy, dx, ref = points._coin_template(42)
-        mask = dy <= 0
-        rgb[407+dy[mask],718+dx[mask]] = ref[mask]
-        self.assertEqual(points._coin_cell(rgb, badges, []), (718, 376))
+    def test_coin_position_is_calculated_without_pixels(self):
+        for coin, badge in [(0,1),(5,4)]:
+            loose = [dict(col=coin, name="盟约之币"),dict(col=badge, name="随身身份牌")]
+            self.assertEqual(points._coin_cell(1280, loose), (562.5,401))
+        self.assertEqual(points._coin_cell(1280,[dict(col=3,name="盟约之币")]),(717.5,401))
+        self.assertEqual(points._coin_cell(1280,[dict(col=1,name="盟约之币")],True),(640,401))
+        with self.assertRaisesRegex(ValueError, "尚未同步槽位"):
+            points._coin_cell(1280,[dict(col=0,name="随身身份牌")])
 
-    def test_single_visible_coin_and_reward_discard(self):
+    def test_reward_discard(self):
         from weishu_app.infrastructure.scene_geometry import Badge
         import numpy as np
         rgb = np.zeros((720, 1280, 3), dtype="uint8")
-        coin = [Badge(690, 333, 1, .91, 11)]
-        self.assertEqual(points._coin_cell(rgb, coin, [dict(col=0, name="盟约之币", tier=1)]), (718, 376))
         for name, tier in [("谢拉格不融冰", 4), ("战栗维式重锤", 2), ("坚固维式重锤", 3),
                            ("加速维式重锤", 3), ("灼燃维式重锤", 4), ("电流维式重锤", 5)]:
             rgb.fill(0)
@@ -126,16 +121,15 @@ class ReversePointTests(unittest.TestCase):
         with patch.object(points, "_bench", side_effect=lambda rgb, slot, tiers, badges, eligible: (slot, (460, 466))):
             with self.assertRaises(ValueError):
                 points.locate(frame, "equip", 3)
-            painter = QPainter(frame)
-            coin = QImage(str(points.Path(points.ASSETS) / "equip/盟约之币.png"))
-            painter.drawImage(700, 390, coin.scaledToHeight(42, points.Qt.SmoothTransformation))
-            painter.end()
-            drag = points.locate(frame, "equip", 3)
+            loose = [dict(col=3, name="盟约之币")]
+            with patch.object(points, "_equipment_cells", side_effect=AssertionError("coin detection")):
+                drag = points.locate(frame, "equip", 3, loose=loose)
             self.assertEqual(drag["end"], (442, 608))
-            self.assertLessEqual(abs(drag["start"][0]-721), 2)
-            self.assertLessEqual(abs(drag["start"][1]-415), 2)
+            self.assertEqual(drag["start"], (718, 401))
             wide = frame.scaled(1600, 900, points.Qt.IgnoreAspectRatio, points.Qt.SmoothTransformation)
-            self.assertEqual(points.locate(wide, "equip", 9)["end"], (1295, 760))
+            scaled = points.locate(wide, "equip", 9, loose=loose)
+            self.assertEqual(scaled["start"], (897, 501))
+            self.assertEqual(scaled["end"], (1295, 760))
             sale = points.locate(frame, "sell", 3)
             self.assertEqual(sale["start"], (460, 466))
             self.assertEqual(sale["end"], (1188, 609))

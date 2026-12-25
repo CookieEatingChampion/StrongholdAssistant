@@ -4,7 +4,7 @@ from ctypes import wintypes
 from time import monotonic, sleep
 
 from .capture_devices import _CAPTURE_LOCK, _connect_pc, _wait_for_pc_window
-from .reverse_points import locate, replacement_confirmation_point, replacement_point
+from .reverse_points import ShopNotReady, locate, replacement_confirmation_point, replacement_point
 from .window_capture import client_size
 
 _pending = None
@@ -111,8 +111,24 @@ def reverse_request(request):
             frame, reader, hwnd = _locate_frame(request, method)
             if hwnd != request["hwnd"]:
                 raise RuntimeError("游戏窗口已切换，请重新执行")
-            gesture = locate(frame, request["op"], request["slot"], request.get("benchTiers"),
-                             request.get("targets"), request.get("loose"), request.get("fieldTiers"))
+            # Keep the equipment origin stable after removing the first coin.
+            cols = [item["col"] for item in request.get("loose") or []]
+            if 0 in cols or any(c >= 5 for c in cols):
+                reader.compact_slots = max(cols) < 5
+            compact = getattr(reader, "compact_slots", False) is True
+            # A drag temporarily collapses the shop. Only reacquire the frame;
+            # never replay a click or drag while the shop is animating.
+            for attempt in range(4):
+                try:
+                    gesture = locate(frame, request["op"], request["slot"], request.get("benchTiers"),
+                                     request.get("targets"), request.get("loose"), request.get("fieldTiers"), compact)
+                    break
+                except ShopNotReady:
+                    if attempt == 3:
+                        raise
+                    sleep(.1)
+                    _check_window(hwnd, {"width": frame.width(), "height": frame.height()})
+                    frame = reader(True, False)
             _check_window(hwnd, gesture)
             worn = request.get("worn", [])
             if request["op"] == "give" and len(worn) == 2:

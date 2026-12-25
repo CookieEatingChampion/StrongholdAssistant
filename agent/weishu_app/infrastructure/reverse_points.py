@@ -12,6 +12,10 @@ from .paths import ASSETS
 from .shop_themes import _gray, _nodes, _template
 
 
+class ShopNotReady(ValueError):
+    pass
+
+
 def _shop(image):
     # The freeze button is stable even when all six offers are gone.
     matches = []
@@ -27,12 +31,8 @@ def _shop(image):
                 matches.append((float(scores.max()), scale))
     score, scale = max(matches)
     if score < .68:
-        raise ValueError(f"未定位展开的商店（{score:.2f}），请展开商店并保持游戏画面可见")
+        raise ShopNotReady(f"未定位展开的商店（{score:.2f}），请展开商店并保持游戏画面可见")
     return scale
-
-
-def _coin_template(size):
-    return _item_template("盟约之币", size)
 
 
 @lru_cache(maxsize=48)
@@ -45,39 +45,6 @@ def _item_template(name, size):
     y, x = np.where(rgba[:, :, 3] > 230)
     ref = rgba[y, x, :3].astype('f')
     return y[::6] - round(size*.6), x[::6] - size//2, ref[::6]
-
-
-def _coin(rgb):
-    # Coarse gold-colour filter followed by masked icon comparison. The first
-    # row holds equipment, the second holds operators. Ignore the shop below.
-    left = max(0, rgb.shape[1]//2 - 540)
-    area = rgb[368:457, left:rgb.shape[1]//2+380].astype('f')
-    r, g, b = area.transpose(2, 0, 1)
-    y, x = np.where((r > 140) & (r-g > 14) & (g-b > 22) & (r-b < 145))
-    y, x = y+368, x+left
-    # Reject isolated sparks and flat golden backgrounds before matching.
-    keep = (x >= 12) & (x < rgb.shape[1]-12)
-    y, x = y[keep], x[keep]
-    sample = rgb[y[:, None]+np.array([-9, 0, 9, 0]), x[:, None]+np.array([0, -9, 0, 9])].astype('f')
-    keep = (np.abs(sample-[185, 143, 89]).mean((1, 2)) < 45)
-    y, x = y[keep], x[keep]
-    best = (float("inf"), 0, 0)
-    for size in (38, 42, 46, 50, 54):
-        dy, dx, ref = _coin_template(size)
-        for start in range(0, len(x), 256):
-            ys, xs = y[start:start+256], x[start:start+256]
-            valid = (xs+dx.min() >= 0) & (xs+dx.max() < rgb.shape[1])
-            ys, xs = ys[valid], xs[valid]
-            if not len(xs):
-                continue
-            pixels = rgb[ys[:, None]+dy, xs[:, None]+dx].astype('f')
-            error = np.abs(pixels - ref).mean((1, 2))
-            i = error.argmin()
-            best = min(best, (float(error[i]), int(xs[i]), int(ys[i])))
-    error, x, y = best
-    if error > 19:
-        raise ValueError(f"未找到可拖动的盟约之币（图标偏差 {error:.1f}）")
-    return x, y
 
 
 def _equipment_cells(rgb, badges):
@@ -133,44 +100,21 @@ def _loose_cell(rgb, badges, loose, target, failure):
     return matches[0]
 
 
-def _coin_cell(rgb, badges, loose):
-    # Equipment is one row above the bench. The bottom of its icon may be
-    # completely covered by a character, but its tier badge stays visible.
-    cells = _equipment_cells(rgb, badges)
-    coins = {item["col"] for item in loose or [] if item["name"] == "盟约之币"}
-    occupied = {item["col"] for item in loose or []}
-    first = [pos for badge, *pos in cells.values() if badge.tier == 1]
-    if coins and len(first) == 1 and all(i["name"] == "盟约之币" or
-                                      i.get("tier", 1) not in (None, 1) for i in loose):
-        return tuple(first[0])
-    # Determine equipment ordering independently of operator ordering.
-    orders = [{9-i for i in occupied}, occupied]
-    matches = [len(set(cells) & order) for order in orders]
-    if coins and not any(i["name"] == "随身身份牌" for i in loose) and max(matches) >= 2 and matches[0] != matches[1]:
-        mapped = {9-i for i in coins} if matches[0] > matches[1] else coins
-        for col in sorted(mapped):
-            if col in cells and cells[col][0].tier == 1:
-                return cells[col][1:]
-    # Compare only the visible upper face, locally around each tier-I cell.
-    best = None
-    for badge, x, y in cells.values():
-        if badge.tier != 1 or x < 42 or x+42 >= rgb.shape[1]:
-            continue
-        for size in (38, 42, 46, 50):
-            dy, dx, ref = _coin_template(size)
-            mask = dy <= 0
-            ys, xs = np.mgrid[y+22:y+40, x-8:x+9].reshape(2, -1, 1)
-            pixels = rgb[ys+dy[mask], xs+dx[mask]]
-            error = float(np.abs(pixels-ref[mask]).mean((1, 2)).min())
-            if best is None or error < best[0]:
-                best = (error, x, y)
-    if best and best[0] <= 18:
-        return best[1:]
-    x, y = _coin(rgb)
-    for badge, cx, cy in cells.values():
-        if badge.tier == 1 and abs(cx-x) < 20 and abs(cy+30-y) < 20:
-            return cx, cy
-    return x, y
+def _coin_cell(width, loose, compact=False):
+    # Client coordinates at 720p. Start above the bench badges, even when
+    # a unit covers the whole icon. Never search the pixels for a coin.
+    slots = {i["col"]: i["name"] for i in loose or []}
+    col = next((c for c, name in slots.items() if name == "盟约之币"), None)
+    if col is None or not 0 <= col < 10:
+        raise ValueError("盟约之币尚未同步槽位")
+    if len(slots) != len(loose):
+        raise ValueError("盟约之币尚未同步槽位 · 装备位置重复")
+    # Compact equipment offsets and mirrored board columns use different origins.
+    if (compact or 0 in slots) and max(slots) < 5:
+        offset = col - 1
+    else:
+        offset = 4 - col
+    return width / 2 + offset * 77.5, 401
 
 
 def _bench(rgb, slot, tiers, badges=None, eligible=()):
@@ -237,7 +181,7 @@ def _field(width, row, col, tier, badges, field):
     return (x, b.y+53), (center+(x-center)*zoom_pitch/pitch, zoom_top+(b.y-top)+62)
 
 
-def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
+def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None, compact=False):
     w, h = image.width(), image.height()
     if h < 450 or w/h < 1.5:
         raise ValueError("请使用横屏 PC 游戏窗口")
@@ -285,7 +229,7 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
             start = board(_loose_cell(rgb, badges, loose, item, "未定位待分配装备"))
             end = board(expanded)
         elif op == "equip":
-            start = board(_coin_cell(rgb, badges, loose))
+            start = board(_coin_cell(rgb.shape[1], loose, compact))
             end = board(expanded)
         else:
             start, end = board(point), shop(92, 111)

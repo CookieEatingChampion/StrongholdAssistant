@@ -30,9 +30,10 @@ internal static class ReverseSteps
     {
         var shop = RequireEconomy(roster, bonds);
         if (shop.Rewards != null) throw new InvalidOperationException("请先领取奖励");
-        if (Coins(roster) > 0) return "equip";
+        bool pendingCoins = Coins(roster) > 0;
+        if (pendingCoins && roster.Units.Any(u => Eligible("equip", u))) return "equip";
         if (roster.Units.Any(u => u.Name == Name)) return "sell";
-        if (shop.Gold >= Goal) return null;
+        if (!pendingCoins && shop.Gold >= Goal) return null;
         if (shop.Gold < 3) throw new InvalidOperationException("金币不足 3，无法购买诗怀雅");
         if (roster.Units.Count(u => u.Row < 0) >= 10) throw new InvalidOperationException("备战区已满");
         if (shop.Offers.Any(o => !o.Item && o.Name == Name)) return "buy";
@@ -209,7 +210,7 @@ public sealed partial class MainWindow
             }
             var initial = monitor.PreparationSnapshot() ??
                 throw new InvalidOperationException("等待六本休整期商店同步 · " + monitor.Status);
-            bool recorded = false;
+            bool recorded = false, deferred = false;
             int missing = 0;
             do
             {
@@ -219,6 +220,12 @@ public sealed partial class MainWindow
                 if (before.Session != initial.Roster.Session || before.Round != initial.Roster.Round)
                     throw new InvalidOperationException("对局或回合已切换");
                 var move = cycle?.Next(before, data.Progress.Bonds, ReverseCandidates(data.Progress), _simulator.Catalog?.Operators, ReverseBans(data.Progress));
+                if (auto && !deferred && ReverseSteps.Coins(before) > 0 &&
+                    !before.Units.Any(u => ReverseSteps.Eligible("equip", u)))
+                {
+                    deferred = true;
+                    RecordReverse("装备栏已满 · 先找诗怀雅，获得空栏后再用币");
+                }
                 if (cycle is { Initialized: true } && !recorded)
                 {
                     RecordReverse($"开局清理完成 · 已用完盟约之币并售出全部诗怀雅 · {data.Shop.Gold} 金");
@@ -252,7 +259,7 @@ public sealed partial class MainWindow
                     missing = 0;
                 }
                 catch (InvalidOperationException ex) when (op is "equip" or "discard" or "give" &&
-                    (ex.Message.Contains("未找到可拖动的盟约之币") || ex.Message.Contains("未定位待销毁装备") || ex.Message.Contains("未定位待分配装备")))
+                    (ex.Message.Contains("盟约之币尚未同步槽位") || ex.Message.Contains("未定位待销毁装备") || ex.Message.Contains("未定位待分配装备")))
                 {
                     // Nothing has been sent yet. Re-read both sources after the equipment row settles.
                     var placed = before.LoosePositions?.Count(p => p.Name == ReverseSteps.Coin) ?? 0;
@@ -266,7 +273,7 @@ public sealed partial class MainWindow
                     if (cycle == null || op != "equip") throw;
                     missing = 0;
                     cycle.WaitForCoins(before);
-                    RecordReverse("未见可拖动的币 · 先完成待售操作，再刷新同步");
+                    RecordReverse("未同步到钱币槽位 · 先完成待售操作，再刷新同步");
                     continue;
                 }
                 var access = ReversePermissions.Read(_capture.WorkerId, game);
