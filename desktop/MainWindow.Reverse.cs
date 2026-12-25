@@ -107,8 +107,14 @@ public sealed partial class MainWindow
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         long nextCheck = 0;
-        void ShowSpeed() => CoinSpeedLabel.Text = $"{CoinSpeed.Value:0.0}×";
+        void ShowSpeed()
+        {
+            CoinSpeedLabel.Text = $"{CoinSpeed.Value:0.0}×";
+            CycleSpeedLabel.Text = $"{CycleSpeed.Value:0.0}×";
+            CycleIntervals.Text = $"刷新 {IntervalMs(350)} · 动作 {IntervalMs(420)} ms";
+        }
         CoinSpeed.ValueChanged += (_, _) => ShowSpeed();
+        CycleSpeed.ValueChanged += (_, _) => ShowSpeed();
         ShowSpeed();
         SaleMethod.SelectionChanged += (_, _) => SaleStatus.Text = ReverseAfa.Read(SaleMethod.SelectedIndex).Status;
         OperatorCard[] portraits = [];
@@ -147,8 +153,8 @@ public sealed partial class MainWindow
     }
 
     private CancellationTokenSource? reverseRun;
-    // 刷新不校验商店变化：固定间隔后直接按最新快照重新决策，未收到新快照时会继续刷新。
-    private const int ReverseRefreshCadenceMs = 350;
+    // Only scale pacing. Gesture timing, cancellation and receipt timeouts are independent.
+    private int IntervalMs(int baseline) => (int)Math.Round(baseline / CycleSpeed.Value);
 
     private void RecordReverse(string text)
     {
@@ -192,12 +198,12 @@ public sealed partial class MainWindow
             {
                 if (!ScenePage.Listening) throw new InvalidOperationException("请先启动局内监听");
                 game = await ReverseInput.FocusAsync();
-                var first = await _capture.LocateReverseAsync(game, "refresh", 0, method, new(0, 0, [])).WaitAsync(run.Token);
+                var first = await _capture.LocateReverseAsync(game, "refresh", 0, method, new(0, 0, []), reuse: true).WaitAsync(run.Token);
                 run.Token.ThrowIfCancellationRequested();
                 if (ReverseInput.EscapeHeld || !ReverseInput.Foreground(game)) throw new OperationCanceledException();
                 await _capture.ExecuteReverseAsync(first.Ticket);
                 RecordReverse("启动倒转 · 已刷新，读取局内数据");
-                await Task.Delay(ReverseRefreshCadenceMs, run.Token);
+                await Task.Delay(IntervalMs(350), run.Token);
                 for (int i = 0; i < 35 && monitor.PreparationSnapshot() == null; i++)
                     await Task.Delay(100, run.Token);
             }
@@ -242,7 +248,7 @@ public sealed partial class MainWindow
                 ReverseGesture gesture;
                 try
                 {
-                    gesture = await _capture.LocateReverseAsync(game, op, slot, method, before, move?.Sale, move?.Discard, move?.Item, move?.Target).WaitAsync(run.Token);
+                    gesture = await _capture.LocateReverseAsync(game, op, slot, method, before, move?.Sale, move?.Discard, move?.Item, move?.Target, reuse: auto).WaitAsync(run.Token);
                     missing = 0;
                 }
                 catch (InvalidOperationException ex) when (op is "equip" or "discard" or "give" &&
@@ -291,13 +297,14 @@ public sealed partial class MainWindow
                     cycle?.Refreshed();
                     RecordReverse($"刷新已执行 · 金币 {data.Shop.Gold} · 盟约之币 {ReverseSteps.Coins(before)}");
                     if (!auto) break;
-                    await Task.Delay(ReverseRefreshCadenceMs, run.Token);
+                    await Task.Delay(IntervalMs(350), run.Token);
                     continue;
                 }
                 CurrentRoster? confirmed = null;
-                for (int i=0; i<25; i++)
+                long deadline = Environment.TickCount64 + 2500;
+                while (Environment.TickCount64 < deadline)
                 {
-                    await Task.Delay(100, run.Token);
+                    await Task.Delay(IntervalMs(100), run.Token);
                     if (monitor.PreparationSnapshot()?.Roster is not { } after) continue;
                     if (after.Round != before.Round || after.Session != before.Session)
                         throw new InvalidOperationException("回合或对局已变化");
@@ -310,7 +317,7 @@ public sealed partial class MainWindow
                 RecordReverse($"{label}已确认 · 金币 {data.Shop.Gold} → {confirmed.Shop!.Gold} · 盟约之币 {ReverseSteps.Coins(before)} → {ReverseSteps.Coins(confirmed)}");
                 if (op == "buy" && name == ReverseSteps.Name && cycle?.SavingCoin(confirmed) == true)
                     RecordReverse("保留首枚普通盟约之币，等下一枚合成后再拖动");
-                if (auto) await Task.Delay(420, run.Token);
+                if (auto) await Task.Delay(IntervalMs(420), run.Token);
             } while (auto || missing > 0);
         }
         catch (OperationCanceledException) { if (!_closed) RecordReverse("已停止"); }
@@ -318,6 +325,11 @@ public sealed partial class MainWindow
         finally
         {
             cancel.Stop();
+            if (auto && !_closed && _capture.WorkerId != null)
+            {
+                try { await _capture.ReleaseReverseAsync(); }
+                catch (Exception ex) { if (!_closed) RecordReverse($"释放倒转连接失败 · {ex.Message}"); }
+            }
             reverseRun = null;
             ReverseLoop.IsEnabled = true;
             ReverseLoop.Content = "启动倒转";

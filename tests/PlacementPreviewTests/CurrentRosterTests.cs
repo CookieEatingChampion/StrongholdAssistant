@@ -566,6 +566,16 @@ internal static class CurrentRosterTests
         foreach (var name in new[] { "ReverseLoop", "ReverseAuto", "ReverseRefresh", "ReverseBuy", "ReverseEquip", "ReverseSell" })
             if (window.FindControl<Button>(name) is not { IsEffectivelyVisible:true, Tag: string, Bounds.Width: > 200 })
                 throw new Exception("Missing step " + name);
+        var speed = window.FindControl<Slider>("CycleSpeed")!;
+        var coin = window.FindControl<Slider>("CoinSpeed")!;
+        var intervals = window.FindControl<TextBlock>("CycleIntervals")!;
+        if (coin.Value != 3 || speed.Value != 1.5 || !speed.IsEffectivelyVisible ||
+            intervals.Text != "刷新 233 · 动作 280 ms") throw new Exception("Default cycle speed");
+        speed.Value = 3;
+        if (intervals.Text != "刷新 117 · 动作 140 ms") throw new Exception("Fast cycle speed");
+        speed.Value = 1;
+        if (intervals.Text != "刷新 350 · 动作 420 ms" || coin.Value != 3) throw new Exception("Original cycle speed");
+        speed.Value = 1.5;
         using (var preview = window.CaptureRenderedFrame()) preview!.Save("debug/reverse-preview.png");
         window.FindControl<TabControl>("WorkspaceTabs")!.SelectedIndex = 1;
         void Step(string name) => window.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

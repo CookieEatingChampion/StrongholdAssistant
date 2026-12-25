@@ -545,9 +545,15 @@
                   <ComboBoxItem Content="PostMessageWithCursorPos · 界园方式"/>
                 </ComboBox>
               </StackPanel>
-              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="4">
+                <TextBlock Grid.Row="1" Text="整体速度" VerticalAlignment="Center"/>
+                <Slider Grid.Row="1" Grid.Column="1" Name="CycleSpeed" Minimum="1" Maximum="3" Value="1.5"
+                        TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                        ToolTip.Tip="调整刷新和动作确认后的等待间隔。1× 为原速，网络延迟高时可调低。"/>
+                <TextBlock Grid.Row="1" Grid.Column="2" Name="CycleSpeedLabel" Width="50" VerticalAlignment="Center"/>
+                <TextBlock Grid.Row="1" Grid.Column="3" Name="CycleIntervals" VerticalAlignment="Center"/>
                 <TextBlock Text="拖币速度" VerticalAlignment="Center"/>
-                <Slider Grid.Column="1" Name="CoinSpeed" Minimum="0.5" Maximum="3" Value="1"
+                <Slider Grid.Column="1" Name="CoinSpeed" Minimum="0.5" Maximum="3" Value="3"
                         TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="2" Name="CoinSpeedLabel" Width="50" VerticalAlignment="Center"/>
                 <ComboBox Grid.Column="3" Name="SaleMethod" SelectedIndex="0" MinWidth="190"

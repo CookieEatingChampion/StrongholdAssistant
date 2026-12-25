@@ -330,3 +330,32 @@ def replacement_point(image, worn):
             if name not in protected and s[name]+6 < min(s[p] for p in protected):
                 return round(x*image.height()/720), round(y*image.height()/720)
     return None
+
+
+def replacement_confirmation_point(image, point):
+    """Recognize the selected column's red outline and white confirmation checkbox."""
+    frame = image.scaledToHeight(720, Qt.SmoothTransformation)
+    x, y = (round(value * 720 / image.height()) for value in point)
+    scale = (y - 360) / 211
+    border_y = y - round(284 * scale)
+    half_width = round(85 * scale)
+    if x - half_width < 0 or x + half_width > frame.width():
+        return None
+
+    border = _load_rgb(frame.copy(x - half_width, border_y - 6, 2 * half_width, 13))
+    r, g, b = border.astype("f").transpose(2, 0, 1)
+    red = (r > 140) & (r > 1.6 * g) & (r > 1.6 * b)
+    if (red.mean(axis=1) > .75).sum() < 2:
+        return None
+
+    radius = round(16 * scale)
+    icon_x = x - round(45 * scale)
+    icon = frame.copy(icon_x - radius, y - radius, 2 * radius, 2 * radius)
+    white = _load_rgb(icon.scaled(32, 32, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)).min(axis=2) > 190
+    sides = (
+        white[8:24, 1:7].any(axis=1), white[8:24, 25:31].any(axis=1),
+        white[1:7, 8:24].any(axis=0), white[25:31, 8:24].any(axis=0),
+    )
+    if all(side.mean() > .7 for side in sides) and white[11:23, 8:24].mean() > .12:
+        return point
+    return None

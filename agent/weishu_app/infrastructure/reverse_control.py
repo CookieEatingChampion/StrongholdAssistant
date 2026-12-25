@@ -4,10 +4,11 @@ from ctypes import wintypes
 from time import monotonic, sleep
 
 from .capture_devices import _CAPTURE_LOCK, _connect_pc, _wait_for_pc_window
-from .reverse_points import locate, replacement_point
+from .reverse_points import locate, replacement_confirmation_point, replacement_point
 from .window_capture import client_size
 
 _pending = None
+_connection = None
 
 
 def _check_window(hwnd, gesture, *, dragging=False):
@@ -65,16 +66,49 @@ def _drag_coin(controller, hwnd, gesture, speed=1):
         wait(controller.post_touch_up(), "松开")
 
 
+def _wait_replacement_point(reader, hwnd, gesture, recognize):
+    for _ in range(8):
+        sleep(.12)
+        _check_window(hwnd, gesture)
+        frame = reader(True, False)
+        if (frame.width(), frame.height()) != (gesture["width"], gesture["height"]):
+            raise RuntimeError("游戏尺寸已变化，取消替换")
+        point = recognize(frame)
+        if point is not None:
+            return frame, point
+    return None, None
+
+
+def _locate_frame(request, method):
+    global _connection
+    key = request["hwnd"], request["pcMethod"], method
+    reuse = request.get("reuse", False)
+    if reuse and _connection and _connection[0] == key:
+        reader = _connection[1]
+        try:
+            return reader(True, False), reader, key[0]
+        except (RuntimeError, OSError):
+            # No input sent. Re-establish capture once if the frame pool was lost.
+            _connection = None
+    _connection = None
+    frame, reader, hwnd = _connect_pc(pc_hwnd=key[0], method_name=key[1], mouse_method=method)
+    if reuse and hwnd == key[0]:
+        _connection = key, reader
+    return frame, reader, hwnd
+
+
 def reverse_request(request):
-    global _pending
+    global _pending, _connection
     with _CAPTURE_LOCK:
         pending, _pending = _pending, None
+        if request["action"] == "reverseRelease":
+            _connection = None
+            return True
         if request["action"] == "reverseLocate":
             method = request["method"]
             if method not in ("Seize", "PostMessageWithCursorPos"):
                 raise ValueError("未知 Maa 鼠标控制方式")
-            frame, reader, hwnd = _connect_pc(pc_hwnd=request["hwnd"],
-                                              method_name=request["pcMethod"], mouse_method=method)
+            frame, reader, hwnd = _locate_frame(request, method)
             if hwnd != request["hwnd"]:
                 raise RuntimeError("游戏窗口已切换，请重新执行")
             gesture = locate(frame, request["op"], request["slot"], request.get("benchTiers"),
@@ -105,20 +139,22 @@ def reverse_request(request):
             speed = max(.5, min(3., float(request.get("speed", 1)))) if op == "equip" else 1
             _drag_coin(controller, hwnd, gesture, speed)
             if op == "give" and len(worn) == 2:
-                for _ in range(8):
-                    sleep(.12)
-                    _check_window(hwnd, gesture)
-                    frame = reader(True, False)
-                    if (frame.width(), frame.height()) != (gesture["width"], gesture["height"]):
-                        raise RuntimeError("游戏尺寸已变化，取消替换")
-                    point = replacement_point(frame, worn)
-                    if point is not None:
-                        _check_window(hwnd, gesture)
-                        if not controller.post_click(*point).wait().succeeded:
-                            raise RuntimeError("点击销毁并替换失败")
-                        break
-                else:
+                frame, point = _wait_replacement_point(
+                    reader, hwnd, gesture, lambda frame: replacement_point(frame, worn))
+                if point is None:
                     raise RuntimeError("未确认替换弹窗或原装备，未点击销毁")
+                already_selected = replacement_confirmation_point(frame, point) is not None
+                _check_window(hwnd, gesture)
+                if not controller.post_click(*point).wait().succeeded:
+                    raise RuntimeError("点击装备替换按钮失败")
+                if not already_selected:
+                    _, confirmation = _wait_replacement_point(
+                        reader, hwnd, gesture, lambda frame: replacement_confirmation_point(frame, point))
+                    if confirmation is None:
+                        raise RuntimeError("未识别所选装备的确认销毁按钮，已停止替换")
+                    _check_window(hwnd, gesture)
+                    if not controller.post_click(*confirmation).wait().succeeded:
+                        raise RuntimeError("点击确认销毁失败")
             return True
         if op in ("buy", "reward"):
             if not controller.post_click(*start).wait().succeeded:

@@ -95,6 +95,23 @@ class ReversePointTests(unittest.TestCase):
         self.assertIsNone(points.replacement_point(panel([keep,"灵巧涡轮手套"]),[keep,"灵巧涡轮手套"]))
         self.assertIsNone(points.replacement_point(self.frame(),[keep,old]))
 
+    def test_replacement_selected_column_only(self):
+        frame = self.frame()
+        left, right = (901,571), (1141,571)
+        self.assertIsNone(points.replacement_confirmation_point(frame, left))
+        painter = QPainter(frame)
+        painter.fillRect(800,286,201,3,points.Qt.red)
+        painter.fillRect(840,555,32,32,points.Qt.white)
+        painter.fillRect(844,559,24,24,points.Qt.red)
+        painter.end()
+        self.assertIsNone(points.replacement_confirmation_point(frame, left))
+        painter = QPainter(frame)
+        painter.fillRect(850,569,12,5,points.Qt.white)
+        painter.end()
+        self.assertEqual(points.replacement_confirmation_point(frame, left), left)
+        self.assertIsNone(points.replacement_confirmation_point(frame, right))
+        self.assertEqual(points.replacement_confirmation_point(frame.scaled(1600,900), (1126,714)), (1126,714))
+
     def test_field_and_non_swire(self):
         from weishu_app.infrastructure.scene_geometry import Badge
         badges = [Badge(612,164,2,.90,11), Badge(680,164,6,.83,11)]

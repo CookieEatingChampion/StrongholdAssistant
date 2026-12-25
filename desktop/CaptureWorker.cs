@@ -26,13 +26,16 @@ internal sealed class CaptureWorker : IDisposable
             await SendAsync(worker, new { action = "resetRound" });
     }
 
-    internal Task<ReverseGesture> LocateReverseAsync(long hwnd, string op, int slot, string method, CurrentRoster roster, uint? sale = null, uint? discard = null, uint? item = null, uint? target = null) =>
-        RequestAsync<ReverseGesture>(id => new { action = "reverseLocate", id, hwnd, op, slot, method, discard, item, pcMethod = PcMethod,
+    internal Task<ReverseGesture> LocateReverseAsync(long hwnd, string op, int slot, string method, CurrentRoster roster, uint? sale = null, uint? discard = null, uint? item = null, uint? target = null, bool reuse = false) =>
+        RequestAsync<ReverseGesture>(id => new { action = "reverseLocate", id, hwnd, op, slot, method, discard, item, reuse, pcMethod = PcMethod,
             units = roster.Units.Select(u => new { u.Row, u.Col, u.Name, u.Equipment, eligible = target.HasValue ? u.Instance == target : sale.HasValue ? u.Instance == sale : ReverseSteps.Eligible(op, u) }),
             loose = roster.LoosePositions ?? [] }, 15);
 
     internal Task<bool> ExecuteReverseAsync(int ticket, double speed = 1, int[]? keys = null) =>
-        RequestAsync<bool>(id => new { action = "reverseExecute", id, ticket, speed, keys }, 5);
+        RequestAsync<bool>(id => new { action = "reverseExecute", id, ticket, speed, keys }, 10);
+
+    internal Task<bool> ReleaseReverseAsync() =>
+        RequestAsync<bool>(id => new { action = "reverseRelease", id }, 15);
 
     public Task<CaptureSize> CaptureAsync(string device, string output) =>
         RequestAsync<CaptureSize>(id => new { action = "capture", id, device, pcMethod = PcMethod, output }, 45);

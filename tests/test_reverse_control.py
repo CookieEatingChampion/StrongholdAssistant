@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from weishu_app.infrastructure import reverse_control as control
 
@@ -16,6 +16,30 @@ class ReverseControlTests(unittest.TestCase):
         self.enterContext(patch.object(control, "locate", return_value=self.gesture))
         self.check = self.enterContext(patch.object(control, "_check_window"))
         self.enterContext(patch.object(control, "_pending", None))
+        self.enterContext(patch.object(control, "_connection", None))
+
+    def test_auto_reuses_controller_but_recaptures_and_releases(self):
+        request = dict(self.request, reuse=True, op="refresh")
+        control.reverse_request(request)
+        control.reverse_request(self.execute)
+        control.reverse_request(request)
+        self.connect.assert_called_once()
+        self.reader.assert_called_once_with(True, False)
+        control.reverse_request(dict(action="reverseRelease"))
+        with self.assertRaises(RuntimeError):
+            control.reverse_request(self.execute)
+        control.reverse_request(request)
+        self.assertEqual(self.connect.call_count, 2)
+        control.reverse_request(dict(request, method="PostMessageWithCursorPos"))
+        self.assertEqual(self.connect.call_count, 3)
+
+    def test_recapture_failure_reconnects_without_input(self):
+        request = dict(self.request, reuse=True, op="refresh")
+        control.reverse_request(request)
+        self.reader.side_effect = RuntimeError("frame pool unavailable")
+        control.reverse_request(request)
+        self.assertEqual(self.connect.call_count, 2)
+        self.mouse.post_click.assert_not_called()
 
     def test_once(self):
         self.request.update(op="refresh", slot=0)
@@ -92,18 +116,39 @@ class ReverseControlTests(unittest.TestCase):
 
     @patch.object(control, "sleep")
     @patch.object(control, "replacement_point")
-    def test_replacement_checked_once(self, locate, delay):
+    @patch.object(control, "replacement_confirmation_point")
+    def test_replacement_waits_for_confirmation(self, confirm, locate, delay):
         self.gesture["end"] = (700, 500)
         self.reader.return_value.width.return_value = 1600
         self.reader.return_value.height.return_value = 900
-        locate.side_effect = [None, (800,550)]
-        give = dict(self.request, op="give", worn=["灵巧涡轮手套","维式重锤"])
+        locate.side_effect = [None, (800, 550)]
+        confirm.side_effect = [None, None, (800, 550)]
+        give = dict(self.request, op="give", worn=["灵巧涡轮手套", "维式重锤"])
         control.reverse_request(give)
-        control.reverse_request(self.execute)
-        self.mouse.post_click.assert_called_once_with(800,550)
+        self.assertTrue(control.reverse_request(self.execute))
+        self.assertEqual(self.mouse.post_click.call_args_list, [call(800, 550), call(800, 550)])
+        self.assertEqual(self.reader.call_count, 4)
         self.mouse.post_touch_down.assert_called_once()
         with self.assertRaises(ValueError):
             control.reverse_request(dict(give,worn=["精准狙击镜","灵巧涡轮手套"]))
+
+    @patch.object(control, "sleep")
+    @patch.object(control, "replacement_point", return_value=(800, 550))
+    def test_replacement_confirms_only_when_selected(self, locate, delay):
+        self.gesture["end"] = (700, 500)
+        self.reader.return_value.width.return_value = 1600
+        self.reader.return_value.height.return_value = 900
+        give = dict(self.request, op="give", worn=["灵巧涡轮手套", "维式重锤"])
+        with patch.object(control, "replacement_confirmation_point", return_value=None):
+            control.reverse_request(give)
+            with self.assertRaisesRegex(RuntimeError, "确认销毁"):
+                control.reverse_request(self.execute)
+        self.mouse.post_click.assert_called_once_with(800, 550)
+        self.mouse.reset_mock()
+        with patch.object(control, "replacement_confirmation_point", return_value=(800, 550)):
+            control.reverse_request(give)
+            self.assertTrue(control.reverse_request(self.execute))
+        self.mouse.post_click.assert_called_once_with(800, 550)
 
     def test_stale(self):
         with patch.object(control, "monotonic", side_effect=[10, 12]):
