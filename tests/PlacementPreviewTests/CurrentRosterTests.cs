@@ -195,7 +195,10 @@ internal static class CurrentRosterTests
             Plan(chosen) is not { Op:"give",Target:5,Item:51 }) throw new Exception("Best badge target");
         var consumed = chosen with { Loose=[],LoosePositions=[],EquipmentIds=[50] };
         var multiple = chosen with { Loose=[badge,badge], LoosePositions=[new(2,badge,51),new(1,badge,52)],EquipmentIds=[50,51,52] };
-        if (!cycle.Accept(Plan(multiple),multiple,chosen)) throw new Exception("Repeated identity badges");
+        if (cycle.Accept(Plan(multiple),multiple,multiple) ||
+            !cycle.Accept(Plan(multiple),multiple,chosen) ||
+            Plan(chosen) is not { Op:"give", Target:5, Item:51 })
+            throw new Exception("Wait for one badge to disappear, then use the other on the same operator");
         if (!cycle.Accept(Plan(chosen),chosen,consumed) || Plan(consumed).Op != "refresh" ||
             Plan(consumed,active.Select(b => b.Name is "炎" or "精准" ? b with { Stacks=999 } : b).ToArray())
                 is not { Op:"sell",Sale:5 }) throw new Exception("Keep one recipient until capped");

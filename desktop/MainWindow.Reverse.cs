@@ -321,10 +321,11 @@ public sealed partial class MainWindow
                 }
                 if (confirmed == null)
                 {
-                    if (op == "equip")
+                    if (op == "equip" || move?.Gear == ReverseCycle.Badge)
                     {
-                        var slots = string.Join(",", (before.LoosePositions ?? []).Where(i => i.Name == ReverseSteps.Coin).Select(i => i.Col));
-                        RecordReverse($"钱币槽位 [{slots}] · {gesture.Width}×{gesture.Height} · 拖动 {target}");
+                        var item = op == "equip" ? ReverseSteps.Coin : ReverseCycle.Badge;
+                        var slots = string.Join(",", (before.LoosePositions ?? []).Where(i => i.Name == item).Select(i => i.Col));
+                        RecordReverse($"{item}槽位 [{slots}] · {gesture.Width}×{gesture.Height} · 拖动 {target}");
                     }
                     throw new InvalidOperationException($"{label}未确认，已停止，未重试");
                 }

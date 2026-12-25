@@ -52,22 +52,43 @@ class ReversePointTests(unittest.TestCase):
         rgb = np.zeros((720,1280,3), dtype="uint8")
         right = [Badge(767,333,1,.93,13), Badge(845,333,1,.88,13)]
         left = [Badge(535,333,1,.90,13), Badge(612,333,1,.88,13)]
+        def coin_cell(rgb, markers, items):
+            return points._consumable_cell(rgb, markers, items, "盟约之币")
+
         coins = [dict(col=i,name="盟约之币",tier=1) for i in [0,1]]
         with patch.object(points, "_item_template", side_effect=AssertionError("coin template")):
             for markers in [right, left, right]:
                 expected = 872.5 if markers == right else 640
-                self.assertEqual(points._coin_cell(rgb,markers,coins),(expected,401))
-            self.assertEqual(points._coin_cell(rgb,right[:1],coins[1:]),(795,401))
-            self.assertEqual(points._coin_cell(rgb,right[1:],coins[:1]),(872.5,401))
+                self.assertEqual(coin_cell(rgb,markers,coins),(expected,401))
+            self.assertEqual(coin_cell(rgb,right[:1],coins[1:]),(795,401))
+            self.assertEqual(coin_cell(rgb,right[1:],coins[:1]),(872.5,401))
             with self.assertRaisesRegex(ValueError, "尚未同步槽位"):
-                points._coin_cell(rgb,right,[])
+                coin_cell(rgb,right,[])
         # Reproduce the previous obscured coin next to a visible ID badge.
         tag = dict(col=4,name="随身身份牌",tier=1)
         dy, dx, ref = points._item_template(tag["name"],54)
         rgb[407+dy,640+dx] = ref
-        self.assertEqual(points._coin_cell(rgb,left,[dict(coins[0],col=5),tag]), (562.5,401))
+        self.assertEqual(coin_cell(rgb,left,[dict(coins[0],col=5),tag]), (562.5,401))
         with self.assertRaisesRegex(ValueError, "尚未同步槽位"):
-            points._coin_cell(rgb,left,[tag])
+            coin_cell(rgb,left,[tag])
+
+        mixed = [dict(coins[0],col=5),tag]
+        self.assertEqual(points._consumable_cell(rgb,left,mixed,"随身身份牌"),(640,401))
+
+    def test_obscured_identity_badges_on_each_side_of_recipient(self):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        bench = [Badge(x,405,t,.9,13) for x,t in [(370,5),(289,2),(451,3),(532,2),(774,2),(854,2),(935,2)]]
+        right = [Badge(767,333,1,.93,13),Badge(845,333,1,.88,13)]
+        tiers = {9:4,8:2,7:5,6:3,5:2,2:2,1:2,0:2}
+        tags = [dict(col=i,name="随身身份牌",give=i==0,tier=1) for i in [0,1]]
+        with patch.object(points, "_item_template", side_effect=AssertionError("covered badge icon")):
+            for markers, items, start in [(right,tags,(872,401)),(right[:1],tags[:1],(795,401)),
+                                          (right[1:],tags[:1],(872,401))]:
+                with patch.object(points,"scan",return_value=bench+markers):
+                    gesture = points.locate(self.frame(),"give",1,tiers,[(-1,1,2)],items)
+                    self.assertEqual(gesture["start"],start)
+                    self.assertEqual(gesture["end"],(937,608))
+                    self.assertEqual(gesture["benchColumn"],8)
 
     def test_dual_coin_swipe_uses_rightmost_bench_target(self):
         from weishu_app.infrastructure.scene_geometry import Badge
@@ -134,7 +155,7 @@ class ReversePointTests(unittest.TestCase):
     def test_field_and_non_swire(self):
         from weishu_app.infrastructure.scene_geometry import Badge
         badges = [Badge(612,164,2,.90,11), Badge(680,164,6,.83,11)]
-        with patch.object(points, "scan", return_value=badges), patch.object(points, "_coin_cell", return_value=(718,376)):
+        with patch.object(points, "scan", return_value=badges), patch.object(points, "_consumable_cell", return_value=(718,376)):
             gesture = points.locate(self.frame(), "equip", 3, {}, [(1,3,2)], [], {(1,3):2, (1,4):6})
             self.assertEqual(gesture["end"], (640,280))
             with self.assertRaises(ValueError):
