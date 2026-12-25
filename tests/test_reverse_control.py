@@ -61,13 +61,6 @@ class ReverseControlTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             control.reverse_request(self.execute)
 
-    def test_equipment_origin_survives_removal(self):
-        coins = [dict(col=i, name="盟约之币") for i in [0,1]]
-        request = dict(self.request, reuse=True, op="equip")
-        control.reverse_request(dict(request, loose=coins))
-        control.reverse_request(dict(request, loose=coins[1:]))
-        self.assertIs(control.locate.call_args.args[-1], True)
-
     def test_once(self):
         self.request.update(op="refresh", slot=0)
         self.assertEqual(control.reverse_request(self.request)["ticket"], 15)

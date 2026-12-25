@@ -46,14 +46,38 @@ class ReversePointTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             points._bench(rgb, 0, {0:3, 9:3})
 
-    def test_coin_position_is_calculated_without_pixels(self):
-        for coin, badge in [(0,1),(5,4)]:
-            loose = [dict(col=coin, name="盟约之币"),dict(col=badge, name="随身身份牌")]
-            self.assertEqual(points._coin_cell(1280, loose), (562.5,401))
-        self.assertEqual(points._coin_cell(1280,[dict(col=3,name="盟约之币")]),(717.5,401))
-        self.assertEqual(points._coin_cell(1280,[dict(col=1,name="盟约之币")],True),(640,401))
+    def test_coin_grid_restart_and_removal(self):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        import numpy as np
+        rgb = np.zeros((720,1280,3), dtype="uint8")
+        right = [Badge(767,333,1,.93,13), Badge(845,333,1,.88,13)]
+        left = [Badge(535,333,1,.90,13), Badge(612,333,1,.88,13)]
+        coins = [dict(col=i,name="盟约之币",tier=1) for i in [0,1]]
+        with patch.object(points, "_item_template", side_effect=AssertionError("coin template")):
+            for markers in [right, left, right]:
+                expected = 872.5 if markers == right else 640
+                self.assertEqual(points._coin_cell(rgb,markers,coins),(expected,401))
+            self.assertEqual(points._coin_cell(rgb,right[:1],coins[1:]),(795,401))
+            self.assertEqual(points._coin_cell(rgb,right[1:],coins[:1]),(872.5,401))
+            with self.assertRaisesRegex(ValueError, "尚未同步槽位"):
+                points._coin_cell(rgb,right,[])
+        # Reproduce the previous obscured coin next to a visible ID badge.
+        tag = dict(col=4,name="随身身份牌",tier=1)
+        dy, dx, ref = points._item_template(tag["name"],54)
+        rgb[407+dy,640+dx] = ref
+        self.assertEqual(points._coin_cell(rgb,left,[dict(coins[0],col=5),tag]), (562.5,401))
         with self.assertRaisesRegex(ValueError, "尚未同步槽位"):
-            points._coin_cell(1280,[dict(col=0,name="随身身份牌")])
+            points._coin_cell(rgb,left,[tag])
+
+    def test_dual_coin_swipe_uses_rightmost_bench_target(self):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        badges = [Badge(x,y,t,.9,13) for x,y,t in [(767,333,1),(845,333,1),(370,404,5),
+                  (935,404,3),(289,405,2),(451,405,3),(532,405,2)]]
+        coins = [dict(col=i,name="盟约之币",tier=1) for i in (0,1)]
+        with patch.object(points,"scan",return_value=badges):
+            gesture = points.locate(self.frame(),"equip",0,{9:4,8:2,7:5,6:3,5:2,0:3},[(-1,0,3)],coins)
+            self.assertEqual(gesture["start"],(872,401))
+            self.assertEqual(gesture["end"],(1036,608))
 
     def test_reward_discard(self):
         from weishu_app.infrastructure.scene_geometry import Badge
@@ -122,12 +146,14 @@ class ReversePointTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 points.locate(frame, "equip", 3)
             loose = [dict(col=3, name="盟约之币")]
-            with patch.object(points, "_equipment_cells", side_effect=AssertionError("coin detection")):
+            from weishu_app.infrastructure.scene_geometry import Badge
+            with patch.object(points, "scan", return_value=[Badge(690,333,1,.91,13)]):
                 drag = points.locate(frame, "equip", 3, loose=loose)
             self.assertEqual(drag["end"], (442, 608))
             self.assertEqual(drag["start"], (718, 401))
             wide = frame.scaled(1600, 900, points.Qt.IgnoreAspectRatio, points.Qt.SmoothTransformation)
-            scaled = points.locate(wide, "equip", 9, loose=loose)
+            with patch.object(points, "scan", return_value=[Badge(690,333,1,.91,13)]):
+                scaled = points.locate(wide, "equip", 9, loose=loose)
             self.assertEqual(scaled["start"], (897, 501))
             self.assertEqual(scaled["end"], (1295, 760))
             sale = points.locate(frame, "sell", 3)

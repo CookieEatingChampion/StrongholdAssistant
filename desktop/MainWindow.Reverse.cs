@@ -319,7 +319,15 @@ public sealed partial class MainWindow
                     confirmed = after;
                     break;
                 }
-                if (confirmed == null) throw new InvalidOperationException($"{label}未确认，已停止，未重试");
+                if (confirmed == null)
+                {
+                    if (op == "equip")
+                    {
+                        var slots = string.Join(",", (before.LoosePositions ?? []).Where(i => i.Name == ReverseSteps.Coin).Select(i => i.Col));
+                        RecordReverse($"钱币槽位 [{slots}] · {gesture.Width}×{gesture.Height} · 拖动 {target}");
+                    }
+                    throw new InvalidOperationException($"{label}未确认，已停止，未重试");
+                }
                 steps++;
                 RecordReverse($"{label}已确认 · 金币 {data.Shop.Gold} → {confirmed.Shop!.Gold} · 盟约之币 {ReverseSteps.Coins(before)} → {ReverseSteps.Coins(confirmed)}");
                 if (op == "buy" && name == ReverseSteps.Name && cycle?.SavingCoin(confirmed) == true)

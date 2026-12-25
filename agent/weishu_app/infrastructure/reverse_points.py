@@ -83,6 +83,13 @@ def _loose_cell(rgb, badges, loose, target, failure):
             layout = {origin + step*i["col"]: i.get("tier") for i in loose}
             if layout == {col: cell[0].tier for col, cell in cells.items()}:
                 return cells[origin + step*slot][1:]
+    matches = _matching_items(rgb, cells, target)
+    if not matches or len(matches) > copies:
+        raise ValueError(f"{failure} · {target['name']}")
+    return matches[0]
+
+
+def _matching_items(rgb, cells, target):
     matches = []
     for badge, x, y in cells.values():
         if badge.tier != target["tier"] or not 45 <= x < rgb.shape[1]-45:
@@ -95,26 +102,59 @@ def _loose_cell(rgb, badges, loose, target, failure):
             best = min(best, float(np.abs(pixels-ref).mean((1, 2)).min()))
         if best <= 29:
             matches.append((x, y))
-    if not matches or len(matches) > copies:
-        raise ValueError(f"{failure} · {target['name']}")
-    return matches[0]
+    return matches
 
 
-def _coin_cell(width, loose, compact=False):
-    # Client coordinates at 720p. Start above the bench badges, even when
-    # a unit covers the whole icon. Never search the pixels for a coin.
-    slots = {i["col"]: i["name"] for i in loose or []}
-    col = next((c for c, name in slots.items() if name == "盟约之币"), None)
-    if col is None or not 0 <= col < 10:
+def _coin_cell(rgb, badges, loose):
+    # The five equipment cells occupy columns 4..8 at 720p. Slot zero is
+    # not a direction flag. Refit the row for each frame, including restarts.
+    loose = loose or []
+    slots = {i["col"]: i for i in loose}
+    coins = {c for c, i in slots.items() if i["name"] == "盟约之币"}
+    if not coins or len(slots) != len(loose) or not all(0 <= c < 10 for c in slots):
         raise ValueError("盟约之币尚未同步槽位")
-    if len(slots) != len(loose):
-        raise ValueError("盟约之币尚未同步槽位 · 装备位置重复")
-    # Compact equipment offsets and mirrored board columns use different origins.
-    if (compact or 0 in slots) and max(slots) < 5:
-        offset = col - 1
-    else:
-        offset = 4 - col
-    return width / 2 + offset * 77.5, 401
+    width = rgb.shape[1]
+    cells = _equipment_cells(rgb, badges)
+    anchors = {c: cell[0].tier for c, cell in cells.items() if 4 <= c <= 8}
+    first = {c for c, tier in anchors.items() if tier == 1}
+    def center(col):
+        return width / 2 + (col - 5) * 77.5, 401
+
+    # When all tier-I items are coins, either copy is interchangeable. No
+    # need to guess the wire order or look for a possibly obscured icon.
+    if first and len(first) <= len(coins) and all(
+            c in coins or (i.get("tier") or 1) > 1 for c, i in slots.items()):
+        return center(max(first))
+
+    # An identity card can share the tier and hide the row orientation.
+    # Exclude positively located non-coin neighbours, never match coin art.
+    others = [i for c, i in slots.items() if c not in coins and i.get("tier") == 1]
+    if others and len(first) == len(coins) + len(others):
+        excluded = set()
+        for item in others:
+            if not (Path(ASSETS) / "equip" / (item["name"] + ".png")).is_file():
+                continue
+            for x, _ in _matching_items(rgb, cells, item):
+                excluded.add(round((x - width/2)/77.5 + 5))
+        remaining = first - excluded
+        if len(remaining) == len(coins):
+            return center(max(remaining))
+
+    layouts = []
+    for origin, step in ((8, -1), (9, -1), (4, 1), (0, 1)):
+        positions = {origin + step*c: c for c in slots}
+        if not all(4 <= col <= 8 for col in positions):
+            continue
+        if any(col not in positions or
+               (1 if positions[col] in coins else slots[positions[col]].get("tier")) not in (None, tier)
+               for col, tier in anchors.items()):
+            continue
+        layouts.append({col for col, c in positions.items() if c in coins})
+    if layouts:
+        common = set.intersection(*layouts)
+        if common:
+            return center(max(common & first or common))
+    raise ValueError("盟约之币尚未同步槽位 · 装备栏方向不明确")
 
 
 def _bench(rgb, slot, tiers, badges=None, eligible=()):
@@ -181,7 +221,7 @@ def _field(width, row, col, tier, badges, field):
     return (x, b.y+53), (center+(x-center)*zoom_pitch/pitch, zoom_top+(b.y-top)+62)
 
 
-def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None, compact=False):
+def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
     w, h = image.width(), image.height()
     if h < 450 or w/h < 1.5:
         raise ValueError("请使用横屏 PC 游戏窗口")
@@ -229,7 +269,7 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None, co
             start = board(_loose_cell(rgb, badges, loose, item, "未定位待分配装备"))
             end = board(expanded)
         elif op == "equip":
-            start = board(_coin_cell(rgb.shape[1], loose, compact))
+            start = board(_coin_cell(rgb, badges, loose))
             end = board(expanded)
         else:
             start, end = board(point), shop(92, 111)
