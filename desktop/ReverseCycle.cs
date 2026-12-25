@@ -1,20 +1,27 @@
 namespace StrongholdAssistant.Desktop;
 
-internal sealed record ReverseMove(string Op, int Slot, string Name = "", uint? Sale = null, uint? Discard = null, bool Hold = false);
+internal sealed record ReverseMove(string Op, int Slot, string Name = "", uint? Sale = null, uint? Discard = null, bool Hold = false,
+    bool Receiver = false, uint? Item = null, uint? Target = null, string Gear = "");
 
-internal sealed class ReverseCycle
+internal sealed partial class ReverseCycle
 {
     private readonly Queue<(uint Id, string Name)> sales = new();
     private HashSet<uint>? originalItems;
     private CurrentRoster? waitingCoins;
     private bool refreshedForCoins;
+    internal bool Initialized { get; private set; }
+
+    internal bool SavingCoin(CurrentRoster roster) =>
+        Initialized && roster.Shop is { Gold: >= 3 } && ReverseSteps.Coins(roster) == 1 &&
+        roster.UpgradedCoins == 0 && Copies(roster) == 1 &&
+        roster.Units.Any(u => u.Name == Swire && retained.Contains(u.Instance));
     internal void WaitForCoins(CurrentRoster roster) => waitingCoins = roster;
 
     private static bool LayerReward(string name) => name is "谢拉格不融冰" or "战栗维式重锤" or
         "坚固维式重锤" or "加速维式重锤" or "灼燃维式重锤" or "电流维式重锤";
 
     private const string Swire = ReverseSteps.Name;
-    private static readonly string[] Income = [Swire, "逻各斯", "黍"];
+    private static readonly string[] Income = [Swire, "逻各斯", "黍", Greyy];
     private readonly HashSet<uint> retained = new();
     private static int Priority(string name) => Array.IndexOf(Income, name);
     private static ReverseMove Release(CurrentPiece unit) => new("sell", unit.Col, unit.Name, unit.Instance);
@@ -22,7 +29,9 @@ internal sealed class ReverseCycle
     private ReverseMove Trade(CurrentRoster roster, LiveShop shop, LiveBond[] bonds, OperatorData[] candidates)
     {
         bool vision = bonds.Any(b => b.Name == "远见" && b.Stacks < 999);
-        bool Accumulate(string name) => name == Swire || vision && name is "逻各斯" or "黍";
+        bool needBadges = candidates.Any(o => o.Name == Greyy);
+        bool Accumulate(string name) => name == Swire || name == Greyy && needBadges || vision && name is "逻各斯" or "黍";
+        bool waitingBadge = recipient == null && roster.Loose?.Contains(Badge) == true;
         var bench = roster.Units.Where(u => u.Row < 0).ToArray();
         int free = 10 - bench.Length;
         var holdings = bench.Where(u => u.Instance != 0 && u.Elite == false && u.Equipment.Length == 0 &&
@@ -37,7 +46,10 @@ internal sealed class ReverseCycle
         if (!canPair && weakest != null) return Release(weakest);
 
         var offers = shop.Offers.Where(o => !o.Item && o.Price <= shop.Gold &&
-                (o.Name == Swire || candidates.Any(c => c.Name == o.Name) && (shop.Gold >= 10 || Accumulate(o.Name))))
+                (o.Name == Swire || candidates.Any(c => c.Name == o.Name) &&
+                (shop.Gold >= 10 || o.Name != Greyy && Accumulate(o.Name)) &&
+                !(o.Name == Greyy && waitingBadge) &&
+                !roster.Units.Any(u => u.Instance == recipient && u.Name == o.Name)))
             .OrderByDescending(o => Accumulate(o.Name) ? Copies(roster, o.Name) : -1)
             .ThenBy(o => Priority(o.Name));
         foreach (var offer in offers)
@@ -72,23 +84,28 @@ internal sealed class ReverseCycle
     internal static OperatorData[] Candidates(OperatorData[] operators, LiveBond[] bonds, LiveBans? bans)
     {
         var capped = bonds.Where(b => b.Stacks >= 999).Select(b => b.Name).ToHashSet();
-        bool Allowed(OperatorData op)
-        {
-            if (bans == null) return true;
-            if (bans.Exclusions is { } groups) return !groups.Values.Any(names => names.Contains(op.Name));
-            var required = op.Main.Length > 0 ? op.Main : op.Sub;
-            return required.Length == 0 || !required.All(bans.Names.Contains);
-        }
-        return operators.Where(o => o.GainBonds is { } gains &&
-            (gains.Length == 0 || !gains.All(capped.Contains)) && Allowed(o)).ToArray();
+        bool needBadges = bonds.Length == 0 || operators.Any(o => Allowed(o, bans) && CanReceive(o) && Gain(o, bonds, 3) > 0);
+        return operators.Where(o => Allowed(o, bans) && (o.Name == Greyy ? needBadges :
+            o.GainBonds is { } gains && (gains.Length == 0 || !gains.All(capped.Contains)))).ToArray();
+    }
+
+    private static bool Allowed(OperatorData op, LiveBans? bans)
+    {
+        if (bans == null) return true;
+        if (bans.Exclusions is { } groups) return !groups.Values.Any(names => names.Contains(op.Name));
+        var required = op.Main.Length > 0 ? op.Main : op.Sub;
+        return required.Length == 0 || !required.All(bans.Names.Contains);
     }
 
     internal static int Copies(CurrentRoster roster, string name = Swire) =>
         roster.Units.Count(u => u.Name == name && u.Elite == false);
 
-    internal ReverseMove Next(CurrentRoster roster, LiveBond[] bonds, OperatorData[] candidates)
+    internal ReverseMove Next(CurrentRoster roster, LiveBond[] bonds, OperatorData[] candidates, OperatorData[]? catalog = null, LiveBans? bans = null)
     {
         var shop = ReverseSteps.RequireEconomy(roster, bonds);
+        residents ??= roster.Units.Where(u => u.Row < 0 && u.Elite != null && u.Name != Swire &&
+                (Priority(u.Name) < 0 || u.Elite == true || u.Equipment.Length > 0))
+            .Select(u => u.Instance).ToHashSet();
         originalItems ??= (roster.EquipmentIds ?? []).ToHashSet();
         if (shop.Rewards is { } choices)
         {
@@ -107,7 +124,7 @@ internal sealed class ReverseCycle
             !(waitingCoins.LoosePositions ?? []).SequenceEqual(roster.LoosePositions ?? [])))
             waitingCoins = null;
         if (ReverseSteps.Coins(roster) == 0) refreshedForCoins = false;
-        else if (waitingCoins == null) return new("equip", ReverseSteps.Slot("equip", roster));
+        else if (waitingCoins == null && !SavingCoin(roster)) return new("equip", ReverseSteps.Slot("equip", roster));
         if (sales.TryPeek(out var sale))
         {
             var unit = roster.Units.SingleOrDefault(u => u.Instance == sale.Id && u.Name == sale.Name)
@@ -119,7 +136,14 @@ internal sealed class ReverseCycle
             if (refreshedForCoins) throw new InvalidOperationException("同步后仍未定位盟约之币，请检查装备区是否已满");
             return new("refresh", 0);
         }
-        return Trade(roster, shop, bonds, candidates);
+        if (!Initialized)
+        {
+            // Clear every starting copy, including deployed, geared and elite units.
+            if (roster.Units.FirstOrDefault(u => u.Name == Swire) is { } existing)
+                return Release(existing);
+            Initialized = true;
+        }
+        return Allocate(roster, bonds, catalog ?? [], bans) ?? Trade(roster, shop, bonds, candidates);
     }
 
     internal void Refreshed()
@@ -134,6 +158,7 @@ internal sealed class ReverseCycle
     {
         if (before.Session != after.Session || before.Round != after.Round ||
             before.Shop is not { } old || after.Shop is not { } shop) return false;
+        if (move.Op == "give") return Given(move, before, after);
         if (move.Op == "discard")
             return move.Discard is uint id && before.LoosePositions?.Any(p => p.Instance == id && p.Name == move.Name) == true &&
                 after.EquipmentIds is { } ids && !ids.Contains(id);
@@ -147,6 +172,7 @@ internal sealed class ReverseCycle
         {
             if (after.Units.Any(u => u.Instance == move.Sale) || shop.Gold <= old.Gold) return false;
             if (sales.TryPeek(out var sale) && sale.Id == move.Sale) sales.Dequeue();
+            if (move.Sale == recipient) recipient = null;
             retained.Remove(move.Sale!.Value);
             return true;
         }
@@ -158,7 +184,8 @@ internal sealed class ReverseCycle
             !before.Units.Any(b => b.Instance == u.Instance && b.Elite == u.Elite)).ToArray();
         if (added.Length != 1) return false;
         retained.RemoveWhere(id => !after.Units.Any(u => u.Instance == id));
-        if (!move.Hold || merge) sales.Enqueue((added[0].Instance, move.Name));
+        if (move.Receiver) recipient = added[0].Instance;
+        else if (!move.Hold || merge) sales.Enqueue((added[0].Instance, move.Name));
         else retained.Add(added[0].Instance);
         return true;
     }

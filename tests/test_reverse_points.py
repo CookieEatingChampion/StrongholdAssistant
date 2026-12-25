@@ -77,6 +77,24 @@ class ReversePointTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 points._discard_cell(rgb, badges, [dict(loose[0], discard=False)], 0)
 
+    def test_replace_only_non_protected_icon(self):
+        def panel(names):
+            im = QImage(1280,720,QImage.Format_RGB32)
+            im.fill(0xff303030)
+            painter = QPainter(im)
+            for x, name in zip((901,1141), names):
+                painter.fillRect(x-100,543,200,56,points.Qt.red)
+                icon = QImage(str(points.Path(points.ASSETS) / "equip" / (name+".png")))
+                painter.drawImage(x-62-27,331-27,icon.scaledToHeight(54,points.Qt.SmoothTransformation))
+            painter.end()
+            return im
+        keep, old = "精准狙击镜", "战栗维式重锤"
+        for names, x in [([keep,old],1141),([old,keep],901)]:
+            self.assertEqual(points.replacement_point(panel(names),[keep,old]),(x,571))
+        self.assertIsNone(points.replacement_point(panel([keep,old]),[keep,"变形同构体"]))
+        self.assertIsNone(points.replacement_point(panel([keep,"灵巧涡轮手套"]),[keep,"灵巧涡轮手套"]))
+        self.assertIsNone(points.replacement_point(self.frame(),[keep,old]))
+
     def test_field_and_non_swire(self):
         from weishu_app.infrastructure.scene_geometry import Badge
         badges = [Badge(612,164,2,.90,11), Badge(680,164,6,.83,11)]

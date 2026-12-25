@@ -26,9 +26,9 @@ internal sealed class CaptureWorker : IDisposable
             await SendAsync(worker, new { action = "resetRound" });
     }
 
-    internal Task<ReverseGesture> LocateReverseAsync(long hwnd, string op, int slot, string method, CurrentRoster roster, uint? sale = null, uint? discard = null) =>
-        RequestAsync<ReverseGesture>(id => new { action = "reverseLocate", id, hwnd, op, slot, method, discard, pcMethod = PcMethod,
-            units = roster.Units.Select(u => new { u.Row, u.Col, u.Name, eligible = sale.HasValue ? u.Instance == sale : ReverseSteps.Eligible(op, u) }),
+    internal Task<ReverseGesture> LocateReverseAsync(long hwnd, string op, int slot, string method, CurrentRoster roster, uint? sale = null, uint? discard = null, uint? item = null, uint? target = null) =>
+        RequestAsync<ReverseGesture>(id => new { action = "reverseLocate", id, hwnd, op, slot, method, discard, item, pcMethod = PcMethod,
+            units = roster.Units.Select(u => new { u.Row, u.Col, u.Name, u.Equipment, eligible = target.HasValue ? u.Instance == target : sale.HasValue ? u.Instance == sale : ReverseSteps.Eligible(op, u) }),
             loose = roster.LoosePositions ?? [] }, 15);
 
     internal Task<bool> ExecuteReverseAsync(int ticket, double speed = 1, int[]? keys = null) =>

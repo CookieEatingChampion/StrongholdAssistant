@@ -118,14 +118,18 @@ def handle_runtime(game, request: dict):
                                                  panel_only=request.get("panelOnly", False))
         case "reverseLocate" | "reverseExecute":
             from weishu_app.infrastructure.reverse_control import reverse_request
-            if request["action"] == "reverseLocate" and request["op"] in ("equip", "discard"):
+            if request["action"] == "reverseLocate" and request["op"] in ("equip", "discard", "give"):
                 item_tiers = {item.name: item.tier for item in game.equips}
                 for item in request["loose"]:
                     item["tier"] = item_tiers.get(item["name"])
+                    item["give"] = bool(request.get("item") and item["instance"] == request["item"])
                     item["discard"] = bool(request.get("discard") and item["instance"] == request["discard"])
-            if request["action"] == "reverseLocate" and request["op"] in ("equip", "sell"):
+            if request["action"] == "reverseLocate" and request["op"] in ("equip", "sell", "give"):
                 tiers = {op.name: op.tier for op in game.operators.values()}
                 units = request["units"]
+                if request["op"] == "give":
+                    target, = [u for u in units if u["eligible"] and u["row"] < 0]
+                    request["worn"] = target["equipment"]
                 request["benchTiers"] = {u["col"]: tiers.get(u["name"]) for u in units if u["row"] < 0}
                 request["fieldTiers"] = {(u["row"], u["col"]): tiers.get(u["name"])
                                          for u in units if u["row"] >= 0}

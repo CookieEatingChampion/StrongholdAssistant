@@ -567,7 +567,7 @@
                 <Button Name="ReverseLoop" Tag="loop" Click="ReverseStep" Content="启动倒转" Height="46" HorizontalAlignment="Stretch" Background="#195FC5" Foreground="White"/>
                 <Button Grid.Column="1" Name="ReverseAuto" Tag="auto" Click="ReverseStep" Content="一键赚钱到 50 金" Height="46" HorizontalAlignment="Stretch"/>
               </Grid>
-              <TextBlock Text="六本 · 投资人 ≥ 100 · 奇迹 ≥ 325。启动即刷新。远见未满 999 时也攒逻各斯、黍。预留一格，优先保留对子，同等张数按诗怀雅、逻各斯、黍排序。满 10 金也买卖其他候选。自动销毁本次新增的特殊维式重锤和谢拉格不融冰。按 Esc 停止。刷新不检查费用或结果。" TextWrapping="Wrap"/>
+              <TextBlock Text="六本 · 投资人 ≥ 100 · 奇迹 ≥ 325。启动先刷新、用完盟约之币，再售出全部诗怀雅（含场上、带装备和精锐）。循环中首枚普通币留到合成后再用，低于 3 金时直接用。远见未满 999 时也攒逻各斯、黍。预留一格，优先保留对子，同等张数按诗怀雅、逻各斯、黍排序。满 10 金也攒承曦格雷伊并买卖其他候选。身份牌只留一名目标。手套和狙击镜优先给备战区常驻投资人、远见、奇迹干员，满栏会销毁并替换其他装备。自动销毁本次新增的特殊维式重锤和谢拉格不融冰。按 Esc 停止。刷新不检查费用或结果。" TextWrapping="Wrap"/>
               <Border Background="{DynamicResource AssistantTile}" CornerRadius="10" Padding="14">
                 <StackPanel Spacing="6">
                   <TextBlock Name="ReversePoolTitle" FontWeight="SemiBold"/>

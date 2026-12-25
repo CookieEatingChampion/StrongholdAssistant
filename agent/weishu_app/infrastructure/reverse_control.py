@@ -4,7 +4,7 @@ from ctypes import wintypes
 from time import monotonic, sleep
 
 from .capture_devices import _CAPTURE_LOCK, _connect_pc, _wait_for_pc_window
-from .reverse_points import locate
+from .reverse_points import locate, replacement_point
 from .window_capture import client_size
 
 _pending = None
@@ -80,12 +80,17 @@ def reverse_request(request):
             gesture = locate(frame, request["op"], request["slot"], request.get("benchTiers"),
                              request.get("targets"), request.get("loose"), request.get("fieldTiers"))
             _check_window(hwnd, gesture)
-            _pending = (request["id"], monotonic(), hwnd, reader.input_controller, gesture, request["op"])
+            worn = request.get("worn", [])
+            if request["op"] == "give" and len(worn) == 2:
+                if not any(n not in ("灵巧涡轮手套", "精准狙击镜", "未识别装备") for n in worn):
+                    raise ValueError("没有可替换的装备")
+            _pending = (request["id"], monotonic(), hwnd, reader, gesture, request["op"], worn)
             return dict(gesture, ticket=request["id"])
 
         if request["action"] != "reverseExecute" or not pending or pending[0] != request["ticket"]:
             raise RuntimeError("定位已失效，请重新执行")
-        _, created, hwnd, controller, gesture, op = pending
+        _, created, hwnd, reader, gesture, op, worn = pending
+        controller = reader.input_controller
         if monotonic() - created > 1.5:
             raise RuntimeError("定位已过期，未发送输入")
         _check_window(hwnd, gesture)
@@ -96,9 +101,24 @@ def reverse_request(request):
         if op in ("sell", "discard") and request.get("keys"):
             _afa_sell(hwnd, gesture, request["keys"])
             return True
-        if op in ("equip", "discard"):
+        if op in ("equip", "discard", "give"):
             speed = max(.5, min(3., float(request.get("speed", 1)))) if op == "equip" else 1
             _drag_coin(controller, hwnd, gesture, speed)
+            if op == "give" and len(worn) == 2:
+                for _ in range(8):
+                    sleep(.12)
+                    _check_window(hwnd, gesture)
+                    frame = reader(True, False)
+                    if (frame.width(), frame.height()) != (gesture["width"], gesture["height"]):
+                        raise RuntimeError("游戏尺寸已变化，取消替换")
+                    point = replacement_point(frame, worn)
+                    if point is not None:
+                        _check_window(hwnd, gesture)
+                        if not controller.post_click(*point).wait().succeeded:
+                            raise RuntimeError("点击销毁并替换失败")
+                        break
+                else:
+                    raise RuntimeError("未确认替换弹窗或原装备，未点击销毁")
             return True
         if op in ("buy", "reward"):
             if not controller.post_click(*start).wait().succeeded:

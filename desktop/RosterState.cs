@@ -16,7 +16,7 @@ internal sealed partial class RosterState
     }
 
     private Dictionary<uint, Owned> pieces = [];
-    private Dictionary<uint, string> equipment = [];
+    private Dictionary<uint, Definition> equipment = [];
     private int seat, round, viewing;
     private bool outsidePrep;
     internal MatchPhase? Phase { get; private set; }
@@ -309,7 +309,7 @@ internal sealed partial class RosterState
         return new(player[5], level, level < 6 ? player[6] : null, offers.OrderBy(o => o.Slot).ToArray(), Rewards: rewards);
     }
 
-    private static bool ReadOwned(ref Reader r, out Dictionary<uint,Owned> owned, out Dictionary<uint,string> items)
+    private static bool ReadOwned(ref Reader r, out Dictionary<uint,Owned> owned, out Dictionary<uint,Definition> items)
     {
         owned = [];
         items = [];
@@ -336,7 +336,7 @@ internal sealed partial class RosterState
             var id = r.Id();
             var c = r.Count();
             if (id == 0 || c >= Cards.Length || !Cards[c].Item || owned.ContainsKey(id) ||
-                !items.TryAdd(id, Cards[c].Name)) return false;
+                !items.TryAdd(id, Cards[c])) return false;
         }
         return true;
     }
@@ -390,16 +390,18 @@ internal sealed partial class RosterState
                 (x <= 0 ? col is < 0 or > 9 : row is < 0 or > 3 || col is < 1 or > 7)) return;
             var direction = x <= 0 ? "" : cell[8] switch { 0 => "up", 1 => "right", 2 => "down", 3 => "left", _ => "" };
             var unit = pieces.GetValueOrDefault(id);
-            var gear = unit?.Gear.Select(e => equipment.GetValueOrDefault(e, "未识别装备")).ToArray() ?? [];
+            var gear = unit?.Gear.Select(e => equipment.GetValueOrDefault(e)?.Name ?? "未识别装备").ToArray() ?? [];
             units.Add(new(row, col, unit?.Card.Name ?? "未识别干员", unit?.Card.Elite, direction, gear, id));
         }
         if (pieces.Keys.Any(id => !seen.Contains(id))) return;
         Phase = MatchPhase.Prep;
         var worn = pieces.Values.SelectMany(p => p.Gear).ToHashSet();
-        var loose = equipment.Where(e => !worn.Contains(e.Key)).OrderBy(e => e.Key).Select(e => e.Value).ToArray();
+        var looseItems = equipment.Where(e => !worn.Contains(e.Key)).OrderBy(e => e.Key).Select(e => e.Value).ToArray();
+        var loose = looseItems.Select(item => item.Name).ToArray();
         current = new(Now, round, units.OrderBy(u => u.Row).ThenBy(u => u.Col).ToArray(), session, shop, loose,
             looseCells.Where(p => !worn.Contains(p.Id)).OrderBy(p => p.Col)
-                .Select(p => new LoosePosition(p.Col, equipment[p.Id], p.Id)).ToArray(), equipment.Keys.Order().ToArray());
+                .Select(p => new LoosePosition(p.Col, equipment[p.Id].Name, p.Id, equipment[p.Id].Elite)).ToArray(), equipment.Keys.Order().ToArray(),
+            looseItems.Count(item => item.Elite && item.Name == ReverseSteps.Coin));
         status = units.Any(u => u.Elite == null) ? (syncIssue ?? (round == 0 ? "仅收到站位，未收到本人阵容同步" : "站位已更新，部分身份待同步")) :
             $"{current.Turn} · 场上 {units.Count(u => u.Row >= 0)} 人 · 备战 {units.Count(u => u.Row < 0)} 人";
     }

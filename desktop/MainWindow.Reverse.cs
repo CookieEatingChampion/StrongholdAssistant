@@ -126,7 +126,7 @@ public sealed partial class MainWindow
             var monitor = ScenePage.Monitor;
             var progress = monitor.Progress;
             var pool = ReverseCandidates(progress);
-            ReversePoolTitle.Text = $"获得时干员 · {pool.Length} 名　{(ReverseBans(progress) == null ? "未同步禁用，显示全部" : "已过滤禁用")} · 已排除满层和产装备干员";
+            ReversePoolTitle.Text = $"获得时干员 · {pool.Length} 名　{(ReverseBans(progress) == null ? "未同步禁用，显示全部" : "已过滤禁用")} · 含承曦格雷伊 · 随身身份牌自动分配";
             var cards = pool.Select(o => _simulator.FindOperator(o.Id)).OfType<OperatorCard>().ToArray();
             if (!cards.SequenceEqual(portraits)) ReversePool.ItemsSource = portraits = cards;
             if (monitor.PreparationSnapshot() is not { } data)
@@ -212,10 +212,10 @@ public sealed partial class MainWindow
                 var before = data.Roster;
                 if (before.Session != initial.Roster.Session || before.Round != initial.Roster.Round)
                     throw new InvalidOperationException("对局或回合已切换");
-                var move = cycle?.Next(before, data.Progress.Bonds, ReverseCandidates(data.Progress));
-                if (cycle != null && !recorded && ReverseSteps.Coins(before) == 0)
+                var move = cycle?.Next(before, data.Progress.Bonds, ReverseCandidates(data.Progress), _simulator.Catalog?.Operators, ReverseBans(data.Progress));
+                if (cycle is { Initialized: true } && !recorded)
                 {
-                    RecordReverse($"清币完成 · 诗怀雅 {ReverseCycle.Copies(before)} 张普通 · {data.Shop.Gold} 金");
+                    RecordReverse($"开局清理完成 · 已用完盟约之币并售出全部诗怀雅 · {data.Shop.Gold} 金");
                     recorded = true;
                 }
                 var op = move?.Op ?? (auto ? ReverseSteps.Next(before, data.Progress.Bonds) : mode);
@@ -227,7 +227,11 @@ public sealed partial class MainWindow
                 int slot = move?.Slot ?? ReverseSteps.Slot(op, before);
                 var name = move?.Name ?? ReverseSteps.Name;
                 string label = op switch { "buy" => "购买" + name, "reward" => "领取奖励 · " + name,
-                    "discard" => "销毁" + name, "equip" => "消耗盟约之币", "sell" => "售出" + name, _ => "刷新" };
+                    "give" => $"{move!.Gear} → {name}", "discard" => "销毁" + name, "equip" => "消耗盟约之币", "sell" => "售出" + name, _ => "刷新" };
+                if (move?.Receiver == true) label = "购买身份牌目标 · " + name;
+                if (move?.Gear == ReverseCycle.Badge && _simulator.Catalog?.Operators.FirstOrDefault(o => o.Name == name) is { } recipient)
+                    label += " · " + string.Join("、", data.Progress.Bonds.Where(b => b.Stacks < 999 && recipient.Bonds.Contains(b.Name))
+                        .Select(b => $"{b.Name} {b.Stacks}"));
                 if (game == 0)
                 {
                     RecordReverse($"Maa · {method} · 正在定位游戏");
@@ -238,15 +242,16 @@ public sealed partial class MainWindow
                 ReverseGesture gesture;
                 try
                 {
-                    gesture = await _capture.LocateReverseAsync(game, op, slot, method, before, move?.Sale, move?.Discard).WaitAsync(run.Token);
+                    gesture = await _capture.LocateReverseAsync(game, op, slot, method, before, move?.Sale, move?.Discard, move?.Item, move?.Target).WaitAsync(run.Token);
                     missing = 0;
                 }
-                catch (InvalidOperationException ex) when (op is "equip" or "discard" &&
-                    (ex.Message.Contains("未找到可拖动的盟约之币") || ex.Message.Contains("未定位待销毁装备")))
+                catch (InvalidOperationException ex) when (op is "equip" or "discard" or "give" &&
+                    (ex.Message.Contains("未找到可拖动的盟约之币") || ex.Message.Contains("未定位待销毁装备") || ex.Message.Contains("未定位待分配装备")))
                 {
                     // Nothing has been sent yet. Re-read both sources after the equipment row settles.
                     var placed = before.LoosePositions?.Count(p => p.Name == ReverseSteps.Coin) ?? 0;
-                    if (missing++ == 0) RecordReverse($"{label} · 等待装备区更新 · 盟约之币共 {ReverseSteps.Coins(before)} 枚，已定位槽位 {placed} 个");
+                    if (missing++ == 0) RecordReverse(op == "give" ? $"{label} · 等待装备区更新" :
+                        $"{label} · 等待装备区更新 · 盟约之币共 {ReverseSteps.Coins(before)} 枚，已定位槽位 {placed} 个");
                     if (missing <= 4)
                     {
                         await Task.Delay(350, run.Token);
@@ -270,7 +275,7 @@ public sealed partial class MainWindow
                 if (_closed || ReverseInput.EscapeHeld || !ReverseInput.Foreground(game) || live == null)
                     throw new InvalidOperationException("已取消，窗口或局内状态已变化");
                 if (!before.SameAdvice(live.Value.Roster) ||
-                    cycle != null && cycle.Next(live.Value.Roster, live.Value.Progress.Bonds, ReverseCandidates(live.Value.Progress)) != move ||
+                    cycle != null && cycle.Next(live.Value.Roster, live.Value.Progress.Bonds, ReverseCandidates(live.Value.Progress), _simulator.Catalog?.Operators, ReverseBans(live.Value.Progress)) != move ||
                     cycle == null && auto && ReverseSteps.Next(live.Value.Roster, live.Value.Progress.Bonds) != op)
                 {
                     // 自动模式还没发送这次输入，按刚同步到的新快照重新决策即可。
@@ -303,6 +308,8 @@ public sealed partial class MainWindow
                 if (confirmed == null) throw new InvalidOperationException($"{label}未确认，已停止，未重试");
                 steps++;
                 RecordReverse($"{label}已确认 · 金币 {data.Shop.Gold} → {confirmed.Shop!.Gold} · 盟约之币 {ReverseSteps.Coins(before)} → {ReverseSteps.Coins(confirmed)}");
+                if (op == "buy" && name == ReverseSteps.Name && cycle?.SavingCoin(confirmed) == true)
+                    RecordReverse("保留首枚普通盟约之币，等下一枚合成后再拖动");
                 if (auto) await Task.Delay(420, run.Token);
             } while (auto || missing > 0);
         }

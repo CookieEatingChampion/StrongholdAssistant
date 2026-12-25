@@ -90,6 +90,21 @@ class ReverseControlTests(unittest.TestCase):
         self.mouse.post_touch_move.assert_called_with(700, 500)
         self.mouse.post_touch_up.assert_called_once_with()
 
+    @patch.object(control, "sleep")
+    @patch.object(control, "replacement_point")
+    def test_replacement_checked_once(self, locate, delay):
+        self.gesture["end"] = (700, 500)
+        self.reader.return_value.width.return_value = 1600
+        self.reader.return_value.height.return_value = 900
+        locate.side_effect = [None, (800,550)]
+        give = dict(self.request, op="give", worn=["灵巧涡轮手套","维式重锤"])
+        control.reverse_request(give)
+        control.reverse_request(self.execute)
+        self.mouse.post_click.assert_called_once_with(800,550)
+        self.mouse.post_touch_down.assert_called_once()
+        with self.assertRaises(ValueError):
+            control.reverse_request(dict(give,worn=["精准狙击镜","灵巧涡轮手套"]))
+
     def test_stale(self):
         with patch.object(control, "monotonic", side_effect=[10, 12]):
             control.reverse_request(self.request)

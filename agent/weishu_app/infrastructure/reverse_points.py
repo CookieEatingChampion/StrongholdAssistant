@@ -98,10 +98,16 @@ def _discard_cell(rgb, badges, loose, slot):
     if not target or target["name"] not in {"谢拉格不融冰", "战栗维式重锤", "加速维式重锤",
                                          "坚固维式重锤", "灼燃维式重锤", "电流维式重锤"}:
         raise ValueError("无效的销毁目标")
+    return _loose_cell(rgb, badges, loose, target, "未定位待销毁装备")
+
+
+def _loose_cell(rgb, badges, loose, target, failure):
+    slot = target["col"]
     # Require the actual icon and tier. A slot alone could point at a different
     # item after overflow refills or a merge. Never guess between duplicates.
-    if sum(i["name"] == target["name"] for i in loose) != 1:
-        raise ValueError("同名装备无法区分，已取消销毁")
+    copies = sum(i["name"] == target["name"] for i in loose)
+    if copies != 1 and not target.get("give"):
+        raise ValueError("同名装备无法区分，已取消操作")
     cells = _equipment_cells(rgb, badges)
     # A character may cover the bottom half. Accept the cell centre only
     # when the full visible tier layout agrees and the target tier is unique.
@@ -122,8 +128,8 @@ def _discard_cell(rgb, badges, loose, slot):
             best = min(best, float(np.abs(pixels-ref).mean((1, 2)).min()))
         if best <= 29:
             matches.append((x, y))
-    if len(matches) != 1:
-        raise ValueError("未定位待销毁装备 · " + target["name"])
+    if not matches or len(matches) > copies:
+        raise ValueError(f"{failure} · {target['name']}")
     return matches[0]
 
 
@@ -140,7 +146,7 @@ def _coin_cell(rgb, badges, loose):
     # Determine equipment ordering independently of operator ordering.
     orders = [{9-i for i in occupied}, occupied]
     matches = [len(set(cells) & order) for order in orders]
-    if coins and max(matches) >= 2 and matches[0] != matches[1]:
+    if coins and not any(i["name"] == "随身身份牌" for i in loose) and max(matches) >= 2 and matches[0] != matches[1]:
         mapped = {9-i for i in coins} if matches[0] > matches[1] else coins
         for col in sorted(mapped):
             if col in cells and cells[col][0].tier == 1:
@@ -253,7 +259,7 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
         badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)
         start = board(_discard_cell(rgb, badges, loose or [], slot))
         end = shop(92, 111)
-    elif op in ("equip", "sell") and 0 <= slot < 10:
+    elif op in ("equip", "sell", "give") and 0 <= slot < 10:
         rgb = _load_rgb(image.scaledToHeight(720, Qt.SmoothTransformation))
         badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)
         if targets is None:
@@ -272,7 +278,13 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
                 errors.append(str(exc))
         else:
             raise ValueError(errors[0] if errors else "没有可定位的干员")
-        if op == "equip":
+        if op == "give":
+            item, = [i for i in loose if i.get("give")]
+            if item["name"] not in ("灵巧涡轮手套", "精准狙击镜", "随身身份牌") or column is None:
+                raise ValueError("分配目标无效")
+            start = board(_loose_cell(rgb, badges, loose, item, "未定位待分配装备"))
+            end = board(expanded)
+        elif op == "equip":
             start = board(_coin_cell(rgb, badges, loose))
             end = board(expanded)
         else:
@@ -280,3 +292,41 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
     else:
         raise ValueError("操作或槽位无效")
     return dict(width=w, height=h, scale=scale, start=start, end=end, benchColumn=column)
+
+
+def replacement_point(image, worn):
+    """Match both columns by icon, independent of the order in the roster."""
+    if len(worn) != 2 or "未识别装备" in worn:
+        return None
+    protected = {"精准狙击镜", "灵巧涡轮手套"}
+    if all(name in protected for name in worn):
+        return None
+    rgb = _load_rgb(image.scaledToHeight(720, Qt.SmoothTransformation))
+    w = rgb.shape[1]
+    # The two red actions sit under their item columns on the right panel.
+    for scale in (1., 1/.9, .9):
+        centers = [w-round(d*scale) for d in (379, 139)]
+        y = round(360+211*scale)
+        def red(x):
+            r, g, b = rgb[y-17:y+17, x-80:x+80].astype('f').transpose(2, 0, 1)
+            return ((r > 105) & (r > g*1.6) & (r > b*1.6)).mean()
+        if not all(red(x) > .62 for x in centers):
+            continue
+        def score(column, name):
+            x = centers[column] - round(62*scale)
+            top = round(360-29*scale)
+            ys, xs = np.mgrid[top-6:top+7, x-6:x+7].reshape(2, -1, 1)
+            best = float("inf")
+            for size in (round(k*scale) for k in (52, 54, 56, 58, 60)):
+                dy, dx, ref = _item_template(name, size)
+                pixels = rgb[ys+dy+round(size*.1), xs+dx]
+                best = min(best, float(np.abs(pixels-ref).mean((1, 2)).min()))
+            return best
+        scores = [{name: score(i, name) for name in set(worn) | protected} for i in range(2)]
+        names = [min(s, key=s.get) for s in scores]
+        if sorted(names) != sorted(worn) or any(s[n] > 28 for s, n in zip(scores, names)):
+            continue
+        for x, name, s in zip(centers, names, scores):
+            if name not in protected and s[name]+6 < min(s[p] for p in protected):
+                return round(x*image.height()/720), round(y*image.height()/720)
+    return None

@@ -153,6 +153,96 @@ internal static class CurrentRosterTests
             throw new Exception("Merge, reward, coin and sales");
     }
 
+    private static void TestGreyy()
+    {
+        const string greyy = ReverseCycle.Greyy, badge = ReverseCycle.Badge;
+        const string glove = ReverseCycle.Gloves, scope = ReverseCycle.Scope;
+        OperatorData Op(string name, params string[] bonds) =>
+            new(name,name,2,bonds,"",bonds,[],true,"","",[]);
+        OperatorData[] catalog = [Op(greyy,"精准","灵巧"), Op("甲","炎"), Op("乙","炎","精准"),
+            Op("丙","灵巧"), Op("常驻","投资人")];
+        LiveBond[] active = [new("投资人",100,2,true),new("奇迹",325,2,true),
+            new("炎",900,3,true),new("精准",900,3,true),new("灵巧",900,3,true)];
+        var cycle = new ReverseCycle();
+        ReverseMove Plan(CurrentRoster r, LiveBond[]? progress = null)
+        {
+            var bonds = progress ?? active;
+            return cycle.Next(r,bonds,ReverseCycle.Candidates(catalog,bonds,null),catalog);
+        }
+        var resident = new CurrentPiece(-1,1,"常驻",false,"",[glove,"维式重锤"],1);
+        var other = new CurrentPiece(-1,0,"其他",false,"",[],2);
+        var initial = new CurrentRoster(1,1,[resident,other],1,new(20,6,null,[new(1,greyy,false,2,false)]));
+        if (Plan(initial) is not { Name:greyy, Hold:true } ||
+            Plan(initial with { Shop=new(9,6,null,initial.Shop!.Offers) }).Op != "refresh")
+            throw new Exception("Greyy safety line");
+        var first = new CurrentPiece(-1,2,greyy,false,"",[],3);
+        var drawn = initial with { Units=[resident,other,first],Shop=new(18,6,null,[]),
+            Loose=[scope],LoosePositions=[new(2,scope,50)],EquipmentIds=[50] };
+        if (!cycle.Accept(Plan(initial),initial,drawn) || Plan(drawn) is not { Op:"give",Target:1,Item:50 })
+            throw new Exception("Prioritize investment resident");
+        var equipped = drawn with { Units=[resident with { Equipment=[glove,scope] },other,first],
+            Loose=[],LoosePositions=[] };
+        if (!cycle.Accept(Plan(drawn),drawn,equipped) || cycle.Accept(Plan(drawn),drawn,equipped with {
+                Units=[resident with { Equipment=[scope,"维式重锤"] },other,first] }) ||
+            Plan(equipped).Op != "refresh") throw new Exception("Protected gear");
+        var pair = equipped with { Units=[..equipped.Units,first with { Instance=4,Col=3 }],Shop=initial.Shop };
+        if (Plan(pair) is not { Name:greyy, Hold:true }) throw new Exception("Greyy triple");
+        var cards = equipped with { Loose=[badge],LoosePositions=[new(2,badge,51)],EquipmentIds=[50,51],
+            Shop=new(18,6,null,[new(1,"甲",false,2,false),new(2,"乙",false,2,false)]) };
+        var chosen = cards with { Units=[..cards.Units,new(-1,3,"乙",false,"",[],5)],
+            Shop=new(16,6,null,[new(1,"甲",false,2,false)]) };
+        if (Plan(cards) is not { Name:"乙",Receiver:true } || !cycle.Accept(Plan(cards),cards,chosen) ||
+            Plan(chosen) is not { Op:"give",Target:5,Item:51 }) throw new Exception("Best badge target");
+        var consumed = chosen with { Loose=[],LoosePositions=[],EquipmentIds=[50] };
+        var multiple = chosen with { Loose=[badge,badge], LoosePositions=[new(2,badge,51),new(1,badge,52)],EquipmentIds=[50,51,52] };
+        if (!cycle.Accept(Plan(multiple),multiple,chosen)) throw new Exception("Repeated identity badges");
+        if (!cycle.Accept(Plan(chosen),chosen,consumed) || Plan(consumed).Op != "refresh" ||
+            Plan(consumed,active.Select(b => b.Name is "炎" or "精准" ? b with { Stacks=999 } : b).ToArray())
+                is not { Op:"sell",Sale:5 }) throw new Exception("Keep one recipient until capped");
+        if (ReverseCycle.Candidates(catalog,active.Select(b => b with { Stacks=999 }).ToArray(),null).Length != 0)
+            throw new Exception("Stop buying Greyy when capped");
+    }
+
+    private static void TestSwireCoins()
+    {
+        var state = new RosterState();
+        var packet = Sync(4);
+        int index = packet.AsSpan().IndexOf(Convert.FromHexString("0000002B0139")) + 4;
+        BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(index), 331);
+        state.Accept(true,306,packet);
+        var normal = state.Read();
+        BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(index), 370);
+        state.Accept(true,306,packet);
+        if (normal.UpgradedCoins != 0 || state.Read().UpgradedCoins != 1 || normal.Matches(state.Read()))
+            throw new Exception("Coin upgrade must invalidate the previous snapshot");
+
+        var cycle = new ReverseCycle();
+        ReverseMove Plan(CurrentRoster r) => cycle.Next(r,
+            [new("投资人",100,2,true),new("奇迹",325,2,true)],[]);
+        var basic = new CurrentPiece(-1,0,"诗怀雅",false,"",[],10);
+        var elite = new CurrentPiece(1,1,"诗怀雅",true,"",["装备"],11);
+        var offer = new ShopOffer(1,"诗怀雅",false,3,false);
+        var start = new CurrentRoster(1,4,[basic,elite],1,new(9,6,null,[offer]),["盟约之币"]);
+        var clean = start with { Loose=[],Shop=new(10,6,null,[offer]) };
+        var one = clean with { Units=[elite],Shop=new(11,6,null,[offer]) };
+        var empty = clean with { Units=[],Shop=new(12,6,null,[offer]) };
+        if (Plan(start).Op != "equip" || !cycle.Accept(Plan(start),start,clean) ||
+            Plan(clean).Sale != 10 || !cycle.Accept(Plan(clean),clean,one) ||
+            Plan(one).Sale != 11 || !cycle.Accept(Plan(one),one,empty) ||
+            Plan(empty).Op != "buy" || !cycle.Initialized) throw new Exception("Swire startup cleanup");
+        var first = start with { Units=[basic],Shop=new(9,6,null,[]) };
+        if (!cycle.Accept(Plan(empty),empty,first) || Plan(first).Op != "refresh" ||
+            Plan(first with { UpgradedCoins=1 }).Op != "equip" ||
+            Plan(first with { Shop=new(2,6,null,[]) }).Op != "equip")
+            throw new Exception("Only bank a single ordinary coin when affordable");
+        var next = first with { Shop=new(9,6,null,[offer]) };
+        var second = first with { Units=[basic,basic with { Instance=12,Col=1 }],Shop=new(6,6,null,[]),UpgradedCoins=1 };
+        var used = second with { Loose=[],UpgradedCoins=0,Shop=new(8,6,null,[]) };
+        if (Plan(next).Op != "buy" || !cycle.Accept(Plan(next),next,second) ||
+            Plan(second).Op != "equip" || !cycle.Accept(Plan(second),second,used) || Plan(used).Op != "refresh")
+            throw new Exception("Consume merged coin once, retain pair");
+    }
+
     private static void TestIncomeHands()
     {
         if (ReverseAfa.Parse("x") is not [88] || ReverseAfa.Parse("^F2") is not [17,113] ||
@@ -170,6 +260,7 @@ internal static class CurrentRosterTests
             return new(1,1,names.Select((n,i) => new CurrentPiece(-1,i,n,false,"",[],(uint)i+1)).ToArray(),1,
                 new(8,6,null,shop.Select((n,i) => new ShopOffer(i+1,n,false,3,false)).ToArray()));
         }
+        Plan(Hand(5,[])); // Complete startup before testing retained hands.
         var five = Hand(5,[swire,swire,logos,shu],logos);
         if (Plan(five) is not { Op:"sell", Name:shu } ||
             Plan(Hand(5,[logos,logos,shu,shu],swire)).Op != "refresh" ||
@@ -390,6 +481,8 @@ internal static class CurrentRosterTests
         TestReverseSteps();
         TestReverseCycle();
         TestIncomeHands();
+        TestSwireCoins();
+        TestGreyy();
         var state = new RosterState();
         var sync = Sync(4);
         state.Accept(true, 306, sync);
