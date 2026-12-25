@@ -75,6 +75,20 @@ class ReversePointTests(unittest.TestCase):
         mixed = [dict(coins[0],col=5),tag]
         self.assertEqual(points._equipment_cell(rgb,left,mixed,"随身身份牌"),(640,401))
 
+    def test_mirrored_coin_glove_and_covered_card(self):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        import numpy as np
+        items = [dict(col=0,name="盟约之币",tier=1),dict(col=2,name="灵巧涡轮手套",tier=2),
+                 dict(col=4,name="随身身份牌",tier=1)]
+        anchors = [Badge(x,333,t,.90,13) for x,t in [(535,1),(690,2),(845,1)]]
+        dy, dx, ref = points._item_template("随身身份牌",46)
+        top = dy <= -8
+        for card, coin in [(872.5,562.5),(562.5,872.5)]:
+            rgb = np.zeros((720,1280,3), dtype="uint8")
+            rgb[407+dy[top],round(card)+dx[top]] = ref[top]
+            for item, x in zip(items,(coin,717.5,card)):
+                self.assertEqual(points._equipment_cell(rgb,anchors,items,item["name"],item["col"]),(x,401))
+
     def test_obscured_identity_badges_on_each_side_of_recipient(self):
         from weishu_app.infrastructure.scene_geometry import Badge
         bench = [Badge(x,405,t,.9,13) for x,t in [(370,5),(289,2),(451,3),(532,2),(774,2),(854,2),(935,2)]]

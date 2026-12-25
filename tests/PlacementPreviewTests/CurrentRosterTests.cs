@@ -104,7 +104,9 @@ internal static class CurrentRosterTests
         LiveBond[] active = [new("投资人", 100, 2, true), new("奇迹", 325, 2, true)];
         OperatorData gain = new("id","黍",6,["炎","远见"],"",["炎"],["远见"],true,"","",[],GainBonds:["炎","远见"]);
         LiveBond[] partial = [new("炎",999,1,true), new("远见",998,1,true)];
-        if (ReverseCycle.Candidates([gain],partial,null).Length != 1 ||
+        if (ReverseCycle.Candidates([gain],partial,null,["炎"]).Length != 0 ||
+            ReverseCycle.Candidates([gain],partial,null,["远见"]).Length != 1 ||
+            ReverseCycle.Candidates([gain],partial,null).Length != 1 ||
             ReverseCycle.Candidates([gain],[partial[0],partial[1] with { Stacks = 999 }],null).Length != 0 ||
             ReverseCycle.Candidates([gain],partial,new(["炎"],null)).Length != 0 ||
             ReverseCycle.Candidates([gain],partial,new(["炎"],new())).Length != 1 ||
@@ -283,7 +285,7 @@ internal static class CurrentRosterTests
         Plan(Hand(5,[])); // Complete startup before testing retained hands.
         var five = Hand(5,[swire,swire,logos,shu],logos);
         if (Plan(five) is not { Op:"sell", Name:shu } ||
-            Plan(Hand(5,[logos,logos,shu,shu],swire)).Op != "refresh" ||
+            Plan(Hand(5,[logos,logos,shu,shu],swire)) is not { Op:"buy", Hold:false } ||
             Plan(Hand(5,[shu,shu,logos,swire],swire)) is not { Op:"sell", Name:logos } ||
             Plan(Hand(7,[swire,swire,logos,logos,shu],shu)) is not { Op:"buy", Name:shu, Hold:true } ||
             Plan(Hand(5,[shu,shu,logos,logos],logos,shu,swire)).Name != logos ||
@@ -292,6 +294,22 @@ internal static class CurrentRosterTests
             Plan(Hand(2,[swire],swire)).Op != "sell" ||
             Plan(Hand(5,[],"灰喉")).Op != "refresh" ||
             Plan(Hand(5,[],shu,logos),999).Op != "refresh") throw new Exception("Vision hand ranking");
+        const string grey = ReverseCycle.Greyy;
+        var stuck = Hand(3,[grey,grey],swire);
+        eligible = [..eligible, eligible[0] with { Name=grey }];
+        LiveBond[] economy = [new("投资人",100,2,true),new("奇迹",325,2,true),new("远见",998,2,true)];
+        var targeted = new ReverseCycle(["远见"]);
+        if (targeted.Next(Hand(5,[swire],swire,logos),economy,[eligible[0]]) is not { Op:"buy", Name:logos } ||
+            new ReverseCycle(["远见"]).Next(Hand(5,[swire],swire),[..economy[..2],economy[2] with { Stacks=999 }],[]).Op != "done")
+            throw new Exception("Targeted cycle must leave unselected Swire alone");
+        var temporary = Plan(stuck,999);
+        var bought = Hand(3,[grey,grey,swire]) with { Shop=new(5,6,null,[]),Loose=[ReverseSteps.Coin] };
+        if (Plan(Hand(3,[grey,grey],grey),999) is not { Op:"buy", Name:grey, Hold:true } ||
+            temporary is not { Op:"buy", Name:swire, Hold:false } || !cycle.Accept(temporary,stuck,bought) ||
+            Plan(bought,999).Op != "equip" ||
+            Plan(bought with { Loose=[] },999) is not { Op:"sell", Name:swire, Sale:10 })
+            throw new Exception("Last bench slot at eight gold");
+        cycle = new ReverseCycle();
         var first = Hand(5,[],logos);
         var second = Hand(5,[logos],logos) with { Shop=new(6,6,null,[]) };
         if (!cycle.Accept(Plan(first),first,second) || Plan(second).Op != "refresh" ||
@@ -591,6 +609,9 @@ internal static class CurrentRosterTests
         var intervals = window.FindControl<TextBlock>("CycleIntervals")!;
         if (coin.Value != 3 || speed.Value != 1.5 || !speed.IsEffectivelyVisible ||
             intervals.Text != "刷新 233 · 动作 280 ms") throw new Exception("Default cycle speed");
+        speed.Value = speed.Maximum;
+        if (intervals.Text != "刷新 17 · 动作 17 ms" || window.FindControl<ComboBox>("ReverseMethod")!.SelectedIndex != 1)
+            throw new Exception("Fastest cycle or default mouse method");
         speed.Value = 3;
         if (intervals.Text != "刷新 117 · 动作 140 ms") throw new Exception("Fast cycle speed");
         speed.Value = 1;

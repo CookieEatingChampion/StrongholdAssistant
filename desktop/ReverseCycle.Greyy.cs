@@ -30,6 +30,7 @@ internal sealed partial class ReverseCycle
         foreach (var accessory in loose.Where(i => KeepGear(i.Name)))
         {
             var resident = roster.Units.Where(u => u.Row < 0 && residents!.Contains(u.Instance) &&
+                    (selected == null || Data(u.Name)?.Bonds.Any(selected.Contains) == true) &&
                     u.Equipment.Length <= 2 && !u.Equipment.Contains(accessory.Name) &&
                     (u.Equipment.Length < 2 || u.Equipment.Any(Replaceable)))
                 .OrderByDescending(u => Data(u.Name)?.Bonds.Any(b => b is "投资人" or "远见" or "奇迹") == true)

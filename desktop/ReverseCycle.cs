@@ -5,6 +5,9 @@ internal sealed record ReverseMove(string Op, int Slot, string Name = "", uint? 
 
 internal sealed partial class ReverseCycle
 {
+    private readonly HashSet<string>? selected;
+    internal ReverseCycle(HashSet<string>? selected = null) => this.selected = selected;
+    private bool UseSwire => selected == null || selected.Contains("炎");
     private readonly Queue<(uint Id, string Name)> sales = new();
     private HashSet<uint>? originalItems;
     private CurrentRoster? waitingCoins;
@@ -28,9 +31,9 @@ internal sealed partial class ReverseCycle
 
     private ReverseMove Trade(CurrentRoster roster, LiveShop shop, LiveBond[] bonds, OperatorData[] candidates)
     {
-        bool vision = bonds.Any(b => b.Name == "远见" && b.Stacks < 999);
+        bool vision = (selected == null || selected.Contains("远见")) && bonds.Any(b => b.Name == "远见" && b.Stacks < 999);
         bool needBadges = candidates.Any(o => o.Name == Greyy);
-        bool Accumulate(string name) => name == Swire || name == Greyy && needBadges || vision && name is "逻各斯" or "黍";
+        bool Accumulate(string name) => name == Swire && UseSwire || name == Greyy && needBadges || vision && name is "逻各斯" or "黍";
         bool waitingBadge = recipient == null && roster.Loose?.Contains(Badge) == true;
         var bench = roster.Units.Where(u => u.Row < 0).ToArray();
         int free = 10 - bench.Length;
@@ -45,10 +48,11 @@ internal sealed partial class ReverseCycle
         bool canPair = free + holdings.Length >= 3;
         if (!canPair && weakest != null) return Release(weakest);
 
+        bool CompleteGreyy(ShopOffer o) => o.Name == Greyy && Copies(roster, Greyy) == 2;
         var offers = shop.Offers.Where(o => !o.Item && o.Price <= shop.Gold &&
-                (o.Name == Swire || candidates.Any(c => c.Name == o.Name) &&
-                (shop.Gold >= 10 || o.Name != Greyy && Accumulate(o.Name)) &&
-                !(o.Name == Greyy && waitingBadge) &&
+                (o.Name == Swire && UseSwire || candidates.Any(c => c.Name == o.Name) &&
+                (shop.Gold >= 10 || CompleteGreyy(o) || o.Name != Greyy && Accumulate(o.Name)) &&
+                !(o.Name == Greyy && waitingBadge && !CompleteGreyy(o)) &&
                 !roster.Units.Any(u => u.Instance == recipient && u.Name == o.Name)))
             .OrderByDescending(o => Accumulate(o.Name) ? Copies(roster, o.Name) : -1)
             .ThenBy(o => Priority(o.Name));
@@ -67,26 +71,37 @@ internal sealed partial class ReverseCycle
             else if (free == 1)
             {
                 // Make room only if the resulting hand outranks what we already keep.
-                if (!hold || holdings.FirstOrDefault(u => u.Name != offer.Name) is not { } other) continue;
-                int low = Copies(roster, other.Name);
-                if (copies + 1 > low || copies + 1 == low && Priority(offer.Name) < Priority(other.Name))
-                    return Release(other);
+                if (hold && holdings.FirstOrDefault(u => u.Name != offer.Name) is { } other)
+                {
+                    int low = Copies(roster, other.Name);
+                    if (copies + 1 > low || copies + 1 == low && Priority(offer.Name) < Priority(other.Name))
+                        return Release(other);
+                }
+                // Borrow the reserved cell for one trade, then sell only the new instance.
+                if (offer.Name == Swire || shop.Gold < 10 && Accumulate(offer.Name))
+                    return new("buy", offer.Slot, offer.Name);
                 continue;
             }
             return new("buy", offer.Slot, offer.Name, Hold: hold);
         }
         if (shop.Gold < 3 && weakest != null) return Release(weakest);
         if (shop.Gold < (vision ? 2 : 3)) throw new InvalidOperationException("资金不足，无法购买收益干员");
-        if (free == 1 && weakest == null) throw new InvalidOperationException("仅余一个空位，请腾出备战区");
+        if (!UseSwire && shop.Gold < 10 && !(vision && candidates.Any(o => o.Name is "逻各斯" or "黍")))
+            throw new InvalidOperationException("低于 10 金且所选盟约无收益干员，请勾选炎或先赚钱");
+        if (!UseSwire && free == 1 && weakest == null && !vision)
+            throw new InvalidOperationException("仅余一个空位，请腾出备战区");
         return new("refresh", 0);
     }
 
-    internal static OperatorData[] Candidates(OperatorData[] operators, LiveBond[] bonds, LiveBans? bans)
+    internal static OperatorData[] Candidates(OperatorData[] operators, LiveBond[] bonds, LiveBans? bans, HashSet<string>? selected = null)
     {
         var capped = bonds.Where(b => b.Stacks >= 999).Select(b => b.Name).ToHashSet();
-        bool needBadges = bonds.Length == 0 || operators.Any(o => Allowed(o, bans) && CanReceive(o) && Gain(o, bonds, 3) > 0);
-        return operators.Where(o => Allowed(o, bans) && (o.Name == Greyy ? needBadges :
-            o.GainBonds is { } gains && (gains.Length == 0 || !gains.All(capped.Contains)))).ToArray();
+        var targets = selected == null ? bonds : bonds.Where(b => selected.Contains(b.Name)).ToArray();
+        bool needBadges = bonds.Length == 0 || operators.Any(o => Allowed(o, bans) && CanReceive(o) && Gain(o, targets, 3) > 0);
+        bool Included(OperatorData o) => selected == null || o.Bonds.Any(selected.Contains);
+        return operators.Where(o => Allowed(o, bans) && (o.Name == Greyy ? Included(o) && needBadges :
+            o.GainBonds is { } gains && (gains.Length == 0 ? Included(o) :
+                gains.Any(b => !capped.Contains(b) && (selected == null || selected.Contains(b)))))).ToArray();
     }
 
     private static bool Allowed(OperatorData op, LiveBans? bans)
@@ -115,6 +130,8 @@ internal sealed partial class ReverseCycle
                 ?? throw new InvalidOperationException("没有可单独领取的奖励干员，请手动选择");
             return new("reward", choice.Slot, choice.Name);
         }
+        if (!Initialized && selected != null && selected.All(name => bonds.Any(b => b.Name == name && b.Stacks >= 999)))
+            return new("done", 0);
         // Preserve pre-existing items (including worn and overflow gear) and never discard by tier alone.
         var drop = roster.LoosePositions?.FirstOrDefault(p => p.Instance != 0 && !originalItems.Contains(p.Instance)
             && LayerReward(p.Name) && roster.EquipmentIds?.Contains(p.Instance) == true);
@@ -136,6 +153,7 @@ internal sealed partial class ReverseCycle
         if (needRecipient)
         {
             // Keep the new Swire for the first pair. Only starting copies belong to cleanup.
+            if (!UseSwire) throw new InvalidOperationException("没有空装备栏，请先腾出装备栏或勾选炎");
             if (!Initialized && roster.Units.FirstOrDefault(u => u.Name == Swire) is { } full) return Release(full);
             if (shop.Gold < 3) throw new InvalidOperationException("没有空装备栏且不足 3 金，请先腾出装备栏");
             if (roster.Units.Count(u => u.Row < 0) >= 10)
@@ -151,11 +169,17 @@ internal sealed partial class ReverseCycle
         if (!Initialized)
         {
             // Clear every starting copy, including deployed, geared and elite units.
-            if (roster.Units.FirstOrDefault(u => u.Name == Swire && !retained.Contains(u.Instance)) is { } existing)
+            if (UseSwire && roster.Units.FirstOrDefault(u => u.Name == Swire && !retained.Contains(u.Instance)) is { } existing)
                 return Release(existing);
             Initialized = true;
         }
-        return Allocate(roster, bonds, catalog ?? [], bans) ?? Trade(roster, shop, bonds, candidates);
+        var targets = selected == null ? bonds : bonds.Where(b => selected.Contains(b.Name)).ToArray();
+        var allocation = Allocate(roster, targets, catalog ?? [], bans);
+        if (allocation != null) return allocation;
+        if (selected != null && (selected.All(name => targets.Any(b => b.Name == name && b.Stacks >= 999)) ||
+            candidates.Length == 0 && !UseSwire))
+            return new("done", 0);
+        return Trade(roster, shop, bonds, candidates);
     }
 
     internal void Refreshed()

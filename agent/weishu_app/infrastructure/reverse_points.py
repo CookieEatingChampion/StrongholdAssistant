@@ -28,7 +28,10 @@ def _shop(image):
                 windows = np.lib.stride_tricks.sliding_window_view(patch, ref.shape)
                 windows = windows - windows.mean((-1, -2), keepdims=True)
                 scores = (windows * ref).sum((-1, -2)) / np.maximum(1, np.sqrt((windows**2).sum((-1, -2))))
-                matches.append((float(scores.max()), scale))
+                score = float(scores.max())
+                if score >= .90:
+                    return scale
+                matches.append((score, scale))
     score, scale = max(matches)
     if score < .68:
         raise ShopNotReady(f"未定位展开的商店（{score:.2f}），请展开商店并保持游戏画面可见")
@@ -86,7 +89,12 @@ def _matching_columns(rgb, cells, name, tier):
         for size in (46, 50, 54, 56, 58, 60, 62):
             dy, dx, ref = _item_template(name, size)
             pixels = rgb[ys+dy, xs+dx]
-            if np.abs(pixels-ref).mean((1, 2)).min() <= 29:
+            errors = np.abs(pixels-ref).mean(2)
+            # A reserve portrait can hide the lower half of an ID card.
+            # Only use the printed upper strip to disambiguate tier-I cells.
+            upper = dy <= -8
+            if errors.mean(1).min() <= 29 or (
+                    name == "随身身份牌" and upper.sum() >= 12 and errors[:, upper].mean(1).min() <= 27):
                 matches.add(col)
                 break
     return matches

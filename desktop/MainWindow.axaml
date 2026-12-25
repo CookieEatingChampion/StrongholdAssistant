@@ -529,27 +529,39 @@
       <TabControl Margin="12,9,12,11">
         <TabItem Header="卫戍奇迹电表倒转" Name="MeterReversalTab">
           <ScrollViewer>
-            <StackPanel Margin="24,18" Spacing="10" MaxWidth="900" HorizontalAlignment="Stretch">
-              <TextBlock Text="卫戍奇迹电表倒转 · PC" FontSize="22" FontWeight="SemiBold"/>
-              <TextBlock Text="先在「局内辅助」启动进程，再进入休整期并展开商店。游戏会切到前台，操作期间请勿移动鼠标。按 Esc 或再次点击停止，当前已发送的动作会完成。" TextWrapping="Wrap"/>
+            <StackPanel Margin="20,10" Spacing="8" MaxWidth="900" HorizontalAlignment="Stretch">
+              <WrapPanel ItemSpacing="16">
+                <TextBlock Text="卫戍奇迹电表倒转" FontSize="20" FontWeight="SemiBold"/>
+                <TextBlock VerticalAlignment="Center" Text="六本 · 投资人 ≥ 100 · 奇迹 ≥ 325　休整期展开商店　Esc 停止"/>
+              </WrapPanel>
               <Border Background="{DynamicResource AssistantTile}" CornerRadius="10" Padding="16">
                 <StackPanel Spacing="8">
-                  <TextBlock Text="本局同步" FontWeight="SemiBold"/>
+                  <TextBlock Text="本局同步　·　显示超过 100 层的盟约" FontWeight="SemiBold"/>
                   <TextBlock Name="ReverseLive" TextWrapping="Wrap" Text="等待局内数据"/>
                 </StackPanel>
               </Border>
+              <Expander Name="ReverseTargets" Header="倒转盟约 · 全选" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <StackPanel Spacing="6">
+                  <WrapPanel ItemSpacing="10">
+                    <Button Name="SelectAllBonds" Content="全选"/>
+                    <Button Name="ClearBonds" Content="清空"/>
+                    <TextBlock VerticalAlignment="Center" Text="勾选炎启用诗怀雅赚钱。仅限制启动倒转，单步和 50 金模式独立。"/>
+                  </WrapPanel>
+                  <WrapPanel Name="ReverseChecks" ItemSpacing="8"/>
+                </StackPanel>
+              </Expander>
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <TextBlock Text="Maa 鼠标控制" VerticalAlignment="Center"/>
-                <ComboBox Name="ReverseMethod" SelectedIndex="0" MinWidth="320">
+                <ComboBox Name="ReverseMethod" SelectedIndex="1" MinWidth="320">
                   <ComboBoxItem Content="Seize · 前台鼠标"/>
-                  <ComboBoxItem Content="PostMessageWithCursorPos · 界园方式"/>
+                  <ComboBoxItem Content="PostMessageWithCursorPos · 默认"/>
                 </ComboBox>
               </StackPanel>
               <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="4">
                 <TextBlock Grid.Row="1" Text="整体速度" VerticalAlignment="Center"/>
-                <Slider Grid.Row="1" Grid.Column="1" Name="CycleSpeed" Minimum="1" Maximum="3" Value="1.5"
+                <Slider Grid.Row="1" Grid.Column="1" Name="CycleSpeed" Minimum="1" Maximum="25" Value="1.5"
                         TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
-                        ToolTip.Tip="调整刷新和动作确认后的等待间隔。1× 为原速，网络延迟高时可调低。"/>
+                        ToolTip.Tip="调整刷新和动作确认后的等待间隔。最高档等待 17 ms（60 FPS 约一帧），不含截图、输入与网络耗时。"/>
                 <TextBlock Grid.Row="1" Grid.Column="2" Name="CycleSpeedLabel" Width="50" VerticalAlignment="Center"/>
                 <TextBlock Grid.Row="1" Grid.Column="3" Name="CycleIntervals" VerticalAlignment="Center"/>
                 <TextBlock Text="拖币速度" VerticalAlignment="Center"/>
@@ -573,7 +585,9 @@
                 <Button Name="ReverseLoop" Tag="loop" Click="ReverseStep" Content="启动倒转" Height="46" HorizontalAlignment="Stretch" Background="#195FC5" Foreground="White"/>
                 <Button Grid.Column="1" Name="ReverseAuto" Tag="auto" Click="ReverseStep" Content="一键赚钱到 50 金" Height="46" HorizontalAlignment="Stretch"/>
               </Grid>
-              <TextBlock Text="六本 · 投资人 ≥ 100 · 奇迹 ≥ 325。启动先刷新、清币并售出开局已有的诗怀雅（含场上、带装备和精锐）。没有空装备栏时先找诗怀雅再用币。循环中首枚普通币留到合成后再用，低于 3 金时直接用。远见未满 999 时也攒逻各斯、黍。预留一格，优先保留对子，同等张数按诗怀雅、逻各斯、黍排序。满 10 金也攒承曦格雷伊并买卖其他候选。身份牌只留一名目标。手套和狙击镜优先给备战区常驻投资人、远见、奇迹干员，满栏会销毁并替换其他装备。自动销毁本次新增的特殊维式重锤和谢拉格不融冰。按 Esc 停止。刷新不检查费用或结果。" TextWrapping="Wrap"/>
+              <Expander Header="操作说明与自动出售范围" HorizontalAlignment="Stretch">
+                <TextBlock Text="先在局内辅助启动监听。操作期间请勿移动鼠标。启动后先刷新，清币并出售勾选炎时已有的全部诗怀雅（含场上、带装备和精锐）。首枚普通币可留待合成。低于 10 金优先赚钱，也可补齐格雷伊对子。仅剩一格时可临时买卖诗怀雅。手套和狙击镜可能替换常驻干员的其他装备。自动销毁新增的特殊维式重锤和谢拉格不融冰。刷新不检查费用。" TextWrapping="Wrap"/>
+              </Expander>
               <Border Background="{DynamicResource AssistantTile}" CornerRadius="10" Padding="14">
                 <StackPanel Spacing="6">
                   <TextBlock Name="ReversePoolTitle" FontWeight="SemiBold"/>
