@@ -1,5 +1,6 @@
 """Two-phase PC input: only a freshly located action may be committed once."""
 import ctypes
+from ctypes import wintypes
 from time import monotonic, sleep
 
 from .capture_devices import _CAPTURE_LOCK, _connect_pc, _wait_for_pc_window
@@ -19,7 +20,31 @@ def _check_window(hwnd, gesture, *, dragging=False):
         raise RuntimeError("Esc 或鼠标左键已按下，取消操作")
 
 
-def _drag_coin(controller, hwnd, gesture):
+def _afa_sell(hwnd, gesture, keys):
+    # AFA OneClickSell performs its own click. Position the real cursor only.
+    user = ctypes.WinDLL("user32")
+    point = wintypes.POINT(*gesture["start"])
+    if not user.ClientToScreen(wintypes.HWND(hwnd), ctypes.byref(point)) or not user.SetCursorPos(point.x, point.y):
+        raise RuntimeError("AFA 鼠标定位失败")
+    sleep(.045)
+    _check_window(hwnd, gesture)
+    cursor = wintypes.POINT()
+    if not user.GetCursorPos(ctypes.byref(cursor)) or (cursor.x, cursor.y) != (point.x, point.y):
+        raise RuntimeError("鼠标已离开目标，未发送 AFA 按键")
+    if any(user.GetAsyncKeyState(k) & 0x8000 for k in {16, 17, 18, 91, 92, *keys}):
+        raise RuntimeError("正在按键，取消 AFA 操作")
+    pressed = []
+    try:
+        for key in keys:
+            user.keybd_event(key, user.MapVirtualKeyW(key, 0), 0, 0)
+            pressed.append(key)
+        sleep(.035)
+    finally:
+        for key in reversed(pressed):
+            user.keybd_event(key, user.MapVirtualKeyW(key, 0), 2, 0)
+
+
+def _drag_coin(controller, hwnd, gesture, speed=1):
     x, y = gesture["start"]
     ex, ey = gesture["end"]
 
@@ -29,13 +54,13 @@ def _drag_coin(controller, hwnd, gesture):
 
     wait(controller.post_touch_down(x, y), "按下")
     try:
-        sleep(.08)
+        sleep(.08 / speed)
         for i in range(1, 21):
             _check_window(hwnd, gesture, dragging=True)
             wait(controller.post_touch_move(round(x+(ex-x)*i/20), round(y+(ey-y)*i/20)), "移动")
             # Allow the bench to expand after the first visible motion.
-            sleep(.16 if i == 3 else .014)
-        sleep(.20)  # Hold over the unit until the equipment slots appear.
+            sleep((.16 if i == 3 else .014) / speed)
+        sleep(.20 / speed)  # Hold over the unit until the equipment slots appear.
     finally:
         wait(controller.post_touch_up(), "松开")
 
@@ -68,8 +93,12 @@ def reverse_request(request):
         for x, y in (start, end) if end else (start,):
             if not (0 <= x < gesture["width"] and 0 <= y < gesture["height"]):
                 raise ValueError("目标超出游戏客户区")
+        if op in ("sell", "discard") and request.get("keys"):
+            _afa_sell(hwnd, gesture, request["keys"])
+            return True
         if op in ("equip", "discard"):
-            _drag_coin(controller, hwnd, gesture)
+            speed = max(.5, min(3., float(request.get("speed", 1)))) if op == "equip" else 1
+            _drag_coin(controller, hwnd, gesture, speed)
             return True
         if op in ("buy", "reward"):
             if not controller.post_click(*start).wait().succeeded:

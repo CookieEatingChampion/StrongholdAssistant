@@ -1,6 +1,6 @@
 namespace StrongholdAssistant.Desktop;
 
-internal sealed record ReverseMove(string Op, int Slot, string Name = "", uint? Sale = null, uint? Discard = null);
+internal sealed record ReverseMove(string Op, int Slot, string Name = "", uint? Sale = null, uint? Discard = null, bool Hold = false);
 
 internal sealed class ReverseCycle
 {
@@ -14,6 +14,60 @@ internal sealed class ReverseCycle
         "坚固维式重锤" or "加速维式重锤" or "灼燃维式重锤" or "电流维式重锤";
 
     private const string Swire = ReverseSteps.Name;
+    private static readonly string[] Income = [Swire, "逻各斯", "黍"];
+    private readonly HashSet<uint> retained = new();
+    private static int Priority(string name) => Array.IndexOf(Income, name);
+    private static ReverseMove Release(CurrentPiece unit) => new("sell", unit.Col, unit.Name, unit.Instance);
+
+    private ReverseMove Trade(CurrentRoster roster, LiveShop shop, LiveBond[] bonds, OperatorData[] candidates)
+    {
+        bool vision = bonds.Any(b => b.Name == "远见" && b.Stacks < 999);
+        bool Accumulate(string name) => name == Swire || vision && name is "逻各斯" or "黍";
+        var bench = roster.Units.Where(u => u.Row < 0).ToArray();
+        int free = 10 - bench.Length;
+        var holdings = bench.Where(u => u.Instance != 0 && u.Elite == false && u.Equipment.Length == 0 &&
+                Priority(u.Name) >= 0 && (Accumulate(u.Name) || retained.Contains(u.Instance)))
+            .OrderBy(u => Copies(roster, u.Name)).ThenByDescending(u => Priority(u.Name)).ToArray();
+        // Sell off our outstanding income cards when the last purchase reaches the cap.
+        if (holdings.FirstOrDefault(u => !Accumulate(u.Name)) is { } finished) return Release(finished);
+        var weakest = holdings.FirstOrDefault();
+        if (free <= 0) return weakest != null ? Release(weakest) : throw new InvalidOperationException("备战区已满");
+        // With just two usable cells one must stay empty, so never park a singleton.
+        bool canPair = free + holdings.Length >= 3;
+        if (!canPair && weakest != null) return Release(weakest);
+
+        var offers = shop.Offers.Where(o => !o.Item && o.Price <= shop.Gold &&
+                (o.Name == Swire || candidates.Any(c => c.Name == o.Name) && (shop.Gold >= 10 || Accumulate(o.Name))))
+            .OrderByDescending(o => Accumulate(o.Name) ? Copies(roster, o.Name) : -1)
+            .ThenBy(o => Priority(o.Name));
+        foreach (var offer in offers)
+        {
+            bool hold = canPair && Accumulate(offer.Name);
+            int copies = Copies(roster, offer.Name);
+            bool protectedCopy = roster.Units.Any(u => u.Name == offer.Name && u.Elite == false &&
+                (u.Row >= 0 || u.Equipment.Length != 0));
+            if (protectedCopy) hold = false;
+            if (copies >= 2)
+            {
+                // A merge frees the two originals before the elite and reward arrive.
+                if (!hold) continue;
+            }
+            else if (free == 1)
+            {
+                // Make room only if the resulting hand outranks what we already keep.
+                if (!hold || holdings.FirstOrDefault(u => u.Name != offer.Name) is not { } other) continue;
+                int low = Copies(roster, other.Name);
+                if (copies + 1 > low || copies + 1 == low && Priority(offer.Name) < Priority(other.Name))
+                    return Release(other);
+                continue;
+            }
+            return new("buy", offer.Slot, offer.Name, Hold: hold);
+        }
+        if (shop.Gold < 3 && weakest != null) return Release(weakest);
+        if (shop.Gold < (vision ? 2 : 3)) throw new InvalidOperationException("资金不足，无法购买收益干员");
+        if (free == 1 && weakest == null) throw new InvalidOperationException("仅余一个空位，请腾出备战区");
+        return new("refresh", 0);
+    }
 
     internal static OperatorData[] Candidates(OperatorData[] operators, LiveBond[] bonds, LiveBans? bans)
     {
@@ -65,13 +119,7 @@ internal sealed class ReverseCycle
             if (refreshedForCoins) throw new InvalidOperationException("同步后仍未定位盟约之币，请检查装备区是否已满");
             return new("refresh", 0);
         }
-        if (roster.Units.Count(u => u.Row < 0) >= 10) throw new InvalidOperationException("备战区已满");
-        if (shop.Gold < 3) throw new InvalidOperationException("金币不足 3，无法购买诗怀雅");
-        var offer = shop.Offers.Where(o => !o.Item && o.Price <= shop.Gold)
-            .OrderByDescending(o => o.Name == Swire)
-            .FirstOrDefault(o => o.Name == Swire || shop.Gold >= 10 && Copies(roster, o.Name) < 2 &&
-                candidates.Any(c => c.Name == o.Name));
-        return offer == null ? new("refresh", 0) : new("buy", offer.Slot, offer.Name);
+        return Trade(roster, shop, bonds, candidates);
     }
 
     internal void Refreshed()
@@ -98,18 +146,20 @@ internal sealed class ReverseCycle
         if (move.Op == "sell")
         {
             if (after.Units.Any(u => u.Instance == move.Sale) || shop.Gold <= old.Gold) return false;
-            sales.Dequeue();
+            if (sales.TryPeek(out var sale) && sale.Id == move.Sale) sales.Dequeue();
+            retained.Remove(move.Sale!.Value);
             return true;
         }
         bool reward = move.Op == "reward";
-        bool swire = !reward && move.Name == Swire;
-        bool merge = swire && Copies(before) >= 2;
+        bool merge = move.Hold && Copies(before, move.Name) >= 2;
         if (reward && shop.Rewards != null || merge && shop.Rewards == null) return false;
         if (!reward && !merge && shop.Offers.Any(o => o.Slot == move.Slot && o.Name == move.Name)) return false;
         var added = after.Units.Where(u => u.Instance != 0 && u.Name == move.Name && u.Elite == merge &&
             !before.Units.Any(b => b.Instance == u.Instance && b.Elite == u.Elite)).ToArray();
         if (added.Length != 1) return false;
-        if (!swire || merge) sales.Enqueue((added[0].Instance, move.Name));
+        retained.RemoveWhere(id => !after.Units.Any(u => u.Instance == id));
+        if (!move.Hold || merge) sales.Enqueue((added[0].Instance, move.Name));
+        else retained.Add(added[0].Instance);
         return true;
     }
 }

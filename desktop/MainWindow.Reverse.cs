@@ -107,6 +107,10 @@ public sealed partial class MainWindow
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         long nextCheck = 0;
+        void ShowSpeed() => CoinSpeedLabel.Text = $"{CoinSpeed.Value:0.0}×";
+        CoinSpeed.ValueChanged += (_, _) => ShowSpeed();
+        ShowSpeed();
+        SaleMethod.SelectionChanged += (_, _) => SaleStatus.Text = ReverseAfa.Read(SaleMethod.SelectedIndex).Status;
         OperatorCard[] portraits = [];
         void Update()
         {
@@ -116,6 +120,7 @@ public sealed partial class MainWindow
                 var games = ReverseInput.GameWindows();
                 var access = ReversePermissions.Read(_capture.WorkerId, games.Count == 1 ? games.Single() : 0);
                 ReverseAccess.Text = access.Status;
+                SaleStatus.Text = ReverseAfa.Read(SaleMethod.SelectedIndex).Status;
                 ReverseElevate.IsVisible = access.CanRestart;
             }
             var monitor = ScenePage.Monitor;
@@ -129,9 +134,9 @@ public sealed partial class MainWindow
                 ReverseLive.Text = ScenePage.Listening ? monitor.Status : "监听未开启 · 请先到「局内辅助」启动进程";
                 return;
             }
-            var layers = string.Join("　", data.Progress.Bonds.Where(b => b.Name is "投资人" or "奇迹")
+            var layers = string.Join("　", data.Progress.Bonds.Where(b => b.Name is "投资人" or "奇迹" or "远见")
                 .Select(b => $"{b.Name} {b.Stacks}{(b.Active ? "" : "（未激活）")}"));
-            var position = $"{ReverseCycle.Copies(data.Roster)} 张普通 / {data.Roster.Units.Count(u => u.Name == ReverseSteps.Name && u.Elite == true)} 张精锐";
+            var position = $"{ReverseCycle.Copies(data.Roster)}　逻各斯 {ReverseCycle.Copies(data.Roster, "逻各斯")}　黍 {ReverseCycle.Copies(data.Roster, "黍")}　空位 {10 - data.Roster.Units.Count(u => u.Row < 0)}";
             var slots = string.Join("、", data.Shop.Offers.Where(o => o.Name == ReverseSteps.Name).Select(o => o.Slot));
             ReverseLive.Text = $"{data.Roster.Turn}　{data.Shop.Level} 本　{data.Shop.Gold} 金　{layers}\n" +
                 $"诗怀雅 · {position}　商店 · {(slots.Length == 0 ? "未出现" : "右起 " + slots)}　盟约之币 · {ReverseSteps.Coins(data.Roster)} 枚";
@@ -272,7 +277,9 @@ public sealed partial class MainWindow
                     if (auto) continue;
                     throw new InvalidOperationException("已取消，窗口或局内状态已变化");
                 }
-                await _capture.ExecuteReverseAsync(gesture.Ticket);
+                var afa = op is "sell" or "discard" ? ReverseAfa.Read(SaleMethod.SelectedIndex) : null;
+                if (afa != null) label += $" · {afa.Status}";
+                await _capture.ExecuteReverseAsync(gesture.Ticket, CoinSpeed.Value, afa?.Keys);
                 if (op == "refresh")
                 {
                     steps++;

@@ -153,6 +153,46 @@ internal static class CurrentRosterTests
             throw new Exception("Merge, reward, coin and sales");
     }
 
+    private static void TestIncomeHands()
+    {
+        if (ReverseAfa.Parse("x") is not [88] || ReverseAfa.Parse("^F2") is not [17,113] ||
+            ReverseAfa.Parse("Numpad7") is not [103] || ReverseAfa.Parse("!F4") != null ||
+            ReverseAfa.Parse("bogus") != null) throw new Exception("AFA key parsing");
+        const string swire = "诗怀雅", logos = "逻各斯", shu = "黍";
+        var cycle = new ReverseCycle();
+        OperatorData[] eligible = new[] {logos,shu,"灰喉"}.Select(n =>
+            new OperatorData(n,n,6,["远见"],"",[],[],true,"","",[])).ToArray();
+        ReverseMove Plan(CurrentRoster r,int layers = 998) => cycle.Next(r,
+            [new("投资人",100,2,true),new("奇迹",325,2,true),new("远见",layers,2,true)],eligible);
+        CurrentRoster Hand(int spaces, string[] cards, params string[] shop)
+        {
+            var names = Enumerable.Repeat("其他", 10-spaces).Concat(cards);
+            return new(1,1,names.Select((n,i) => new CurrentPiece(-1,i,n,false,"",[],(uint)i+1)).ToArray(),1,
+                new(8,6,null,shop.Select((n,i) => new ShopOffer(i+1,n,false,3,false)).ToArray()));
+        }
+        var five = Hand(5,[swire,swire,logos,shu],logos);
+        if (Plan(five) is not { Op:"sell", Name:shu } ||
+            Plan(Hand(5,[logos,logos,shu,shu],swire)).Op != "refresh" ||
+            Plan(Hand(5,[shu,shu,logos,swire],swire)) is not { Op:"sell", Name:logos } ||
+            Plan(Hand(7,[swire,swire,logos,logos,shu],shu)) is not { Op:"buy", Name:shu, Hold:true } ||
+            Plan(Hand(5,[shu,shu,logos,logos],logos,shu,swire)).Name != logos ||
+            Plan(Hand(5,[],shu,logos,swire)).Name != swire ||
+            Plan(Hand(2,[],swire)) is not { Op:"buy", Hold:false } ||
+            Plan(Hand(2,[swire],swire)).Op != "sell" ||
+            Plan(Hand(5,[],"灰喉")).Op != "refresh" ||
+            Plan(Hand(5,[],shu,logos),999).Op != "refresh") throw new Exception("Vision hand ranking");
+        var first = Hand(5,[],logos);
+        var second = Hand(5,[logos],logos) with { Shop=new(6,6,null,[]) };
+        if (!cycle.Accept(Plan(first),first,second) || Plan(second).Op != "refresh" ||
+            Plan(second,999) is not { Op:"sell", Name:logos }) throw new Exception("Vision cap sale");
+        var pair = Hand(5,[logos,logos],logos);
+        var elite = pair with { Units=[..pair.Units.Take(5),pair.Units[5] with { Elite=true }],
+            Shop=new(6,6,null,[],Rewards:[new(1,"夕",false,0,false)]) };
+        if (!cycle.Accept(Plan(pair),pair,elite) || Plan(elite).Op != "reward" ||
+            Plan(elite with { Shop=new(6,6,null,[]) }) is not { Op:"sell", Name:logos })
+            throw new Exception("Logos elite reward");
+    }
+
     private static void TestReverseSteps()
     {
         var permissions = new ReversePermissions(false, false, true, true, true);
@@ -349,6 +389,7 @@ internal static class CurrentRosterTests
         TestSessionData();
         TestReverseSteps();
         TestReverseCycle();
+        TestIncomeHands();
         var state = new RosterState();
         var sync = Sync(4);
         state.Accept(true, 306, sync);

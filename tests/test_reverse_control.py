@@ -71,6 +71,25 @@ class ReverseControlTests(unittest.TestCase):
             control.reverse_request(self.execute)
         self.mouse.post_touch_up.assert_called_once_with()
 
+    @patch.object(control, "_afa_sell")
+    def test_afa_sell_and_discard(self, fast):
+        self.gesture["end"] = (200, 300)
+        for op in ("sell", "discard"):
+            control.reverse_request(dict(self.request, op=op))
+            control.reverse_request(dict(self.execute, keys=[88]))
+            fast.assert_called_with(88, self.gesture, [88])
+        self.mouse.post_swipe.assert_not_called()
+        self.mouse.post_touch_down.assert_not_called()
+
+    @patch.object(control, "sleep")
+    def test_coin_speed(self, delay):
+        self.gesture["end"] = (700, 500)
+        control.reverse_request(dict(self.request, op="equip"))
+        control.reverse_request(dict(self.execute, speed=2))
+        delay.assert_called_with(.10)
+        self.mouse.post_touch_move.assert_called_with(700, 500)
+        self.mouse.post_touch_up.assert_called_once_with()
+
     def test_stale(self):
         with patch.object(control, "monotonic", side_effect=[10, 12]):
             control.reverse_request(self.request)

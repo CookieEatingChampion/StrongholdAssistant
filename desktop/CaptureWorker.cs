@@ -31,8 +31,8 @@ internal sealed class CaptureWorker : IDisposable
             units = roster.Units.Select(u => new { u.Row, u.Col, u.Name, eligible = sale.HasValue ? u.Instance == sale : ReverseSteps.Eligible(op, u) }),
             loose = roster.LoosePositions ?? [] }, 15);
 
-    internal Task<bool> ExecuteReverseAsync(int ticket) =>
-        RequestAsync<bool>(id => new { action = "reverseExecute", id, ticket }, 5);
+    internal Task<bool> ExecuteReverseAsync(int ticket, double speed = 1, int[]? keys = null) =>
+        RequestAsync<bool>(id => new { action = "reverseExecute", id, ticket, speed, keys }, 5);
 
     public Task<CaptureSize> CaptureAsync(string device, string output) =>
         RequestAsync<CaptureSize>(id => new { action = "capture", id, device, pcMethod = PcMethod, output }, 45);
