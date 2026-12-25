@@ -47,16 +47,21 @@ def _item_template(name, size):
     return y[::6] - round(size*.6), x[::6] - size//2, ref[::6]
 
 
-def _equipment_cells(rgb, badges):
-    center = rgb.shape[1]/2
+_PITCH = 77.5
+_CONSUMABLES = {"盟约之币", "随身身份牌"}
+
+
+def _equipment_cells(width, badges):
+    # Markers calibrate row direction only. Never drag from the marker itself.
     cells = {}
     for badge in badges:
         if not (311 <= badge.y <= 353 and badge.score >= .65):
             continue
         x = badge.x + 28
-        column = round((x-center)/77.5 + 5)
-        if 0 <= column <= 9 and abs(x-center-(column-5)*77.5) <= 17:
-            cells[column] = (badge, x, badge.y+43)
+        column = round((x-width/2)/_PITCH + 5)
+        if 4 <= column <= 8 and abs(x-width/2-(column-5)*_PITCH) <= 17:
+            if column not in cells or cells[column].score < badge.score:
+                cells[column] = badge
     return cells
 
 
@@ -65,100 +70,87 @@ def _discard_cell(rgb, badges, loose, slot):
     if not target or target["name"] not in {"谢拉格不融冰", "战栗维式重锤", "加速维式重锤",
                                          "坚固维式重锤", "灼燃维式重锤", "电流维式重锤"}:
         raise ValueError("无效的销毁目标")
-    return _loose_cell(rgb, badges, loose, target, "未定位待销毁装备")
+    return _equipment_cell(rgb, badges, loose, target["name"], slot, discard=True)
 
 
-def _loose_cell(rgb, badges, loose, target, failure):
-    slot = target["col"]
-    # Require the actual icon and tier. A slot alone could point at a different
-    # item after overflow refills or a merge. Never guess between duplicates.
-    copies = sum(i["name"] == target["name"] for i in loose)
-    if copies != 1 and not target.get("give"):
-        raise ValueError("同名装备无法区分，已取消操作")
-    cells = _equipment_cells(rgb, badges)
-    # A character may cover the bottom half. Accept the cell centre only
-    # when the full visible tier layout agrees and the target tier is unique.
-    if len(cells) == len(loose) >= 2 and sum(i.get("tier") == target["tier"] for i in loose) == 1:
-        for origin, step in ((8, -1), (9, -1), (4, 1), (0, 1)):
-            layout = {origin + step*i["col"]: i.get("tier") for i in loose}
-            if layout == {col: cell[0].tier for col, cell in cells.items()}:
-                return cells[origin + step*slot][1:]
-    matches = _matching_items(rgb, cells, target)
-    if not matches or len(matches) > copies:
-        raise ValueError(f"{failure} · {target['name']}")
-    return matches[0]
-
-
-def _matching_items(rgb, cells, target):
-    matches = []
-    for badge, x, y in cells.values():
-        if badge.tier != target["tier"] or not 45 <= x < rgb.shape[1]-45:
+def _matching_columns(rgb, cells, name, tier):
+    # Only needed to break a tie between different items of the same tier.
+    if name == "盟约之币" or not (Path(ASSETS) / "equip" / (name + ".png")).is_file():
+        return set()
+    matches = set()
+    for col, badge in cells.items():
+        x, y = badge.x + 28, badge.y + 43
+        if badge.tier != tier or not 45 <= x < rgb.shape[1]-45:
             continue
         ys, xs = np.mgrid[y+16:y+44, x-10:x+11].reshape(2, -1, 1)
-        best = float("inf")
         for size in (46, 50, 54, 56, 58, 60, 62):
-            dy, dx, ref = _item_template(target["name"], size)
+            dy, dx, ref = _item_template(name, size)
             pixels = rgb[ys+dy, xs+dx]
-            best = min(best, float(np.abs(pixels-ref).mean((1, 2)).min()))
-        if best <= 29:
-            matches.append((x, y))
+            if np.abs(pixels-ref).mean((1, 2)).min() <= 29:
+                matches.add(col)
+                break
     return matches
 
 
-def _consumable_cell(rgb, badges, loose, name):
-    # The five equipment cells occupy columns 4..8 at 720p. Slot zero is
-    # not a direction flag. Refit the row for each frame, including restarts.
+def _equipment_cell(rgb, badges, loose, name, slot=None, *, discard=False):
+    """Project the listener's equipment slots onto the five 720p grid centres."""
     loose = loose or []
     slots = {i["col"]: i for i in loose}
-    targets = {c for c, i in slots.items() if i["name"] == name}
-    failure = "盟约之币尚未同步槽位" if name == "盟约之币" else "未定位待分配装备 · " + name
+    failure = ("盟约之币尚未同步槽位" if name == "盟约之币" else
+               ("未定位待销毁装备 · " if discard else "未定位待分配装备 · ") + name)
+    targets = {c for c, item in slots.items() if item["name"] == name}
     if not targets or len(slots) != len(loose) or not all(0 <= c < 10 for c in slots):
         raise ValueError(failure)
+    if slot is not None and slot not in targets:
+        raise ValueError(failure)
+    # Consumables of either quality can be used in any order. Worn items and
+    # destruction must address the exact instance selected by the planner.
+    if name not in _CONSUMABLES:
+        if slot is None:
+            raise ValueError(failure)
+        targets = {slot}
+    tier = 1 if name in _CONSUMABLES else slots[slot].get("tier")
+    if tier is None:
+        raise ValueError(failure)
     width = rgb.shape[1]
-    cells = _equipment_cells(rgb, badges)
-    anchors = {c: cell[0].tier for c, cell in cells.items() if 4 <= c <= 8}
-    first = {c for c, tier in anchors.items() if tier == 1}
+    cells = _equipment_cells(width, badges)
+    marked = {col for col, badge in cells.items() if badge.tier == tier}
+
     def center(col):
-        return width / 2 + (col - 5) * 77.5, 401
+        return width / 2 + (col - 5) * _PITCH, 401
 
-    # When all tier-I items are targets, either copy is interchangeable. No
-    # need to guess the wire order or look for a possibly obscured icon.
-    if first and len(first) <= len(targets) and all(
-            c in targets or (i.get("tier") or 1) > 1 for c, i in slots.items()):
-        return center(max(first))
+    others = [item for c, item in slots.items() if c not in targets and item.get("tier") in (tier, None)]
+    if marked and not others and len(marked) <= len(targets):
+        return center(max(marked))
 
-    # Mixed tier-I row: identify non-coin neighbours or the badge itself.
-    # Never match coin art, and do not require a visible badge icon for a uniform row.
-    others = [i for c, i in slots.items() if c not in targets and i.get("tier") == 1]
-    if others and len(first) == len(targets) + len(others):
-        if name == "随身身份牌":
-            matches = _matching_items(rgb, cells, slots[min(targets)])
-            if 0 < len(matches) <= len(targets):
-                return center(round((matches[-1][0] - width/2)/77.5 + 5))
-        excluded = set()
-        for item in others:
-            if item["name"] == "盟约之币" or not (Path(ASSETS) / "equip" / (item["name"] + ".png")).is_file():
-                continue
-            for x, _ in _matching_items(rgb, cells, item):
-                excluded.add(round((x - width/2)/77.5 + 5))
-        remaining = first - excluded
-        if len(remaining) == len(targets):
-            return center(max(remaining))
-
+    # Missing markers are allowed. Use any target shared by every compatible
+    # projection, even when its own icon and tier marker are completely hidden.
     layouts = []
     for origin, step in ((8, -1), (9, -1), (4, 1), (0, 1)):
         positions = {origin + step*c: c for c in slots}
         if not all(4 <= col <= 8 for col in positions):
             continue
         if any(col not in positions or
-               (1 if positions[col] in targets else slots[positions[col]].get("tier")) not in (None, tier)
-               for col, tier in anchors.items()):
+               (tier if positions[col] in targets else slots[positions[col]].get("tier")) not in (None, badge.tier)
+               for col, badge in cells.items()):
             continue
         layouts.append({col for col, c in positions.items() if c in targets})
     if layouts:
         common = set.intersection(*layouts)
         if common:
-            return center(max(common & first or common))
+            return center(max(common & marked or common))
+
+    if others and len(marked) == len(targets) + len(others) and all(i["name"] != name for i in others):
+        matches = _matching_columns(rgb, cells, name, tier)
+        excluded = set()
+        for other in {i["name"] for i in others}:
+            excluded.update(_matching_columns(rgb, cells, other, tier))
+        possible = marked - excluded
+        if not matches & excluded:
+            if len(matches) == len(targets):
+                return center(max(matches))
+            if not discard and len(possible) == len(targets):
+                return center(max(possible))
     raise ValueError(failure + " · 装备栏方向不明确")
 
 
@@ -271,13 +263,10 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
             item, = [i for i in loose if i.get("give")]
             if item["name"] not in ("灵巧涡轮手套", "精准狙击镜", "随身身份牌") or column is None:
                 raise ValueError("分配目标无效")
-            if item["name"] == "随身身份牌":
-                start = board(_consumable_cell(rgb, badges, loose, item["name"]))
-            else:
-                start = board(_loose_cell(rgb, badges, loose, item, "未定位待分配装备"))
+            start = board(_equipment_cell(rgb, badges, loose, item["name"], item["col"]))
             end = board(expanded)
         elif op == "equip":
-            start = board(_consumable_cell(rgb, badges, loose, "盟约之币"))
+            start = board(_equipment_cell(rgb, badges, loose, "盟约之币"))
             end = board(expanded)
         else:
             start, end = board(point), shop(92, 111)

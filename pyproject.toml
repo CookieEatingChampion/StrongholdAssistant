@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 [project]
 name = "StrongholdAssistant"
-version = "1.2.14"
+version = "1.2.15"
 description = "卫戍协议·规程 阵容模拟器（PySide6）"
 requires-python = ">=3.10,<3.15"
 dependencies = [

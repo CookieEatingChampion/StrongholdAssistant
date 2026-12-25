@@ -53,7 +53,7 @@ class ReversePointTests(unittest.TestCase):
         right = [Badge(767,333,1,.93,13), Badge(845,333,1,.88,13)]
         left = [Badge(535,333,1,.90,13), Badge(612,333,1,.88,13)]
         def coin_cell(rgb, markers, items):
-            return points._consumable_cell(rgb, markers, items, "盟约之币")
+            return points._equipment_cell(rgb, markers, items, "盟约之币")
 
         coins = [dict(col=i,name="盟约之币",tier=1) for i in [0,1]]
         with patch.object(points, "_item_template", side_effect=AssertionError("coin template")):
@@ -73,7 +73,7 @@ class ReversePointTests(unittest.TestCase):
             coin_cell(rgb,left,[tag])
 
         mixed = [dict(coins[0],col=5),tag]
-        self.assertEqual(points._consumable_cell(rgb,left,mixed,"随身身份牌"),(640,401))
+        self.assertEqual(points._equipment_cell(rgb,left,mixed,"随身身份牌"),(640,401))
 
     def test_obscured_identity_badges_on_each_side_of_recipient(self):
         from weishu_app.infrastructure.scene_geometry import Badge
@@ -100,6 +100,43 @@ class ReversePointTests(unittest.TestCase):
             self.assertEqual(gesture["start"],(872,401))
             self.assertEqual(gesture["end"],(1036,608))
 
+    def test_obscured_gear_uses_centres_without_templates(self):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        import numpy as np
+        rgb = np.zeros((720,1280,3), dtype="uint8")
+        glove = dict(col=0,name="灵巧涡轮手套",tier=2,give=True)
+        scope = dict(col=1,name="精准狙击镜",tier=3,give=True)
+        hammer = dict(col=2,name="战栗维式重锤",tier=2,discard=True)
+        anchors = [Badge(845,333,2,.88,13),Badge(767,333,3,.93,13)]
+        with patch.object(points, "_item_template", side_effect=AssertionError("unexpected template")):
+            for item, x in [(glove,872.5),(scope,795)]:
+                self.assertEqual(points._equipment_cell(rgb,anchors,[item],item["name"],item["col"]),(x,401))
+                self.assertEqual(points._equipment_cell(rgb,anchors,[glove,scope,hammer],item["name"],item["col"]),(x,401))
+            # The hammer's own marker is hidden, the neighbours determine its slot.
+            self.assertEqual(points._discard_cell(rgb,anchors,[glove,scope,hammer],2),(717.5,401))
+            for item, x in [(glove,872),(scope,795)]:
+                with patch.object(points,"scan",return_value=[*anchors,Badge(935,405,3,.9,13)]):
+                    loose = [dict(glove,give=item == glove),dict(scope,give=item == scope)]
+                    gesture = points.locate(self.frame(),"give",0,{0:3},[(-1,0,3)],loose)
+                    self.assertEqual(gesture["start"],(x,401))
+                    self.assertEqual(gesture["end"],(1036,608))
+
+    def test_equipment_instance_safety(self):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        import numpy as np
+        rgb = np.zeros((720,1280,3), dtype="uint8")
+        markers = [Badge(535,333,2,.9,13),Badge(612,333,2,.9,13)]
+        old = dict(col=4,name="战栗维式重锤",tier=2,discard=False)
+        new = dict(old,col=5,discard=True)
+        with self.assertRaises(ValueError):
+            points._discard_cell(rgb,markers,[old,new],5)
+        with self.assertRaises(ValueError):
+            points._discard_cell(rgb,markers,[old,new],4)
+        with self.assertRaises(ValueError):
+            points._discard_cell(rgb,markers,[dict(new,name="灵巧涡轮手套")],5)
+        with self.assertRaises(ValueError):
+            points._equipment_cell(rgb,markers,[old,new],"精准狙击镜",4)
+
     def test_reward_discard(self):
         from weishu_app.infrastructure.scene_geometry import Badge
         import numpy as np
@@ -111,7 +148,7 @@ class ReversePointTests(unittest.TestCase):
             rgb[407+dy, 718+dx] = ref
             loose = [dict(col=0, name=name, tier=tier, discard=True)]
             badges = [Badge(690, 333, tier, .91, 11)]
-            self.assertEqual(points._discard_cell(rgb, badges, loose, 0), (718, 376))
+            self.assertEqual(points._discard_cell(rgb, badges, loose, 0), (717.5, 401))
             with self.assertRaises(ValueError):
                 points._discard_cell(rgb, badges, loose*2, 0)
             with self.assertRaises(ValueError):
@@ -155,7 +192,7 @@ class ReversePointTests(unittest.TestCase):
     def test_field_and_non_swire(self):
         from weishu_app.infrastructure.scene_geometry import Badge
         badges = [Badge(612,164,2,.90,11), Badge(680,164,6,.83,11)]
-        with patch.object(points, "scan", return_value=badges), patch.object(points, "_consumable_cell", return_value=(718,376)):
+        with patch.object(points, "scan", return_value=badges), patch.object(points, "_equipment_cell", return_value=(718,376)):
             gesture = points.locate(self.frame(), "equip", 3, {}, [(1,3,2)], [], {(1,3):2, (1,4):6})
             self.assertEqual(gesture["end"], (640,280))
             with self.assertRaises(ValueError):

@@ -321,9 +321,9 @@ public sealed partial class MainWindow
                 }
                 if (confirmed == null)
                 {
-                    if (op == "equip" || move?.Gear == ReverseCycle.Badge)
+                    if (op is "equip" or "give" or "discard")
                     {
-                        var item = op == "equip" ? ReverseSteps.Coin : ReverseCycle.Badge;
+                        var item = op switch { "equip" => ReverseSteps.Coin, "discard" => name, _ => move!.Gear };
                         var slots = string.Join(",", (before.LoosePositions ?? []).Where(i => i.Name == item).Select(i => i.Col));
                         RecordReverse($"{item}槽位 [{slots}] · {gesture.Width}×{gesture.Height} · 拖动 {target}");
                     }
