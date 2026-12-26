@@ -161,7 +161,8 @@ def reverse_request(request):
             _afa_sell(hwnd, gesture, request["keys"])
             return True
         if direct:
-            reverse_native.send(hwnd, gesture, method, op, request.get("speed", 1), _check_window)
+            reverse_native.send(hwnd, gesture, method, op, request.get("speed", 1), _check_window,
+                                single_click=request.get("singleClick", False))
             return True
         if op in ("equip", "discard", "give", "deploy"):
             speed = max(.5, min(3., float(request.get("speed", 1)))) if op == "equip" else 1
@@ -184,10 +185,10 @@ def reverse_request(request):
                     if not controller.post_click(*confirmation).wait().succeeded:
                         raise RuntimeError("点击确认销毁失败")
             return True
-        if op in ("buy", "reward"):
+        if op in ("buy", "reward") and not request.get("singleClick", False):
             if not controller.post_click(*start).wait().succeeded:
                 raise RuntimeError("Maa 购买第一次点击失败，已取消第二次点击")
-            sleep(.08)
+            sleep(.040)
             _check_window(hwnd, gesture)
         job = controller.post_swipe(*start, *end, 500) if end else controller.post_click(*start)
         if not job.wait().succeeded:

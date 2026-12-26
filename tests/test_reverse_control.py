@@ -115,6 +115,34 @@ class ReverseControlTests(unittest.TestCase):
                 native.send(88, drag, "Seize", "give", 1, self.check)
             self.assertEqual(api.mouse_event.call_args_list, [call(2,0,0,0,0),call(4,0,0,0,0)])
 
+    @patch.object(control.reverse_native, "sleep")
+    def test_direct_single_recovery_and_normal_timing(self, delay):
+        native = control.reverse_native
+        api = Mock()
+        with patch.object(native.ctypes, "WinDLL", create=True, return_value=api):
+            for op in ("buy", "reward"):
+                for single in (False, True):
+                    api.reset_mock()
+                    delay.reset_mock()
+                    control.reverse_request(dict(self.request, action="reverseDirect", op=op,
+                                                 method="PostMessageWithCursorPos", singleClick=single, gesture=self.gesture))
+                    downs = [c.args[3] for c in api.PostMessageW.call_args_list if c.args[1] == 0x201]
+                    self.assertEqual(downs, [(770 << 16) | 936] * (1 if single else 2))
+                    self.assertEqual(delay.call_args_list, [call(.008), call(.020), call(.016)] if single else
+                                     [call(.008), call(.020), call(.040), call(.020), call(.016)])
+        control.locate.assert_not_called()
+
+    @patch.object(control, "sleep")
+    def test_maa_single_recovery_consumes_new_ticket(self, delay):
+        for op in ("buy", "reward"):
+            self.mouse.reset_mock()
+            control.reverse_request(dict(self.request, op=op))
+            control.reverse_request(dict(self.execute, singleClick=True))
+            self.mouse.post_click.assert_called_once_with(936, 770)
+            with self.assertRaises(RuntimeError):
+                control.reverse_request(self.execute)
+        delay.assert_not_called()
+
     def test_once(self):
         self.request.update(op="refresh", slot=0)
         self.assertEqual(control.reverse_request(self.request)["ticket"], 15)
@@ -132,7 +160,7 @@ class ReverseControlTests(unittest.TestCase):
         self.assertEqual(self.mouse.post_click.call_count, 2)
         for click in self.mouse.post_click.call_args_list:
             self.assertEqual(click.args, (936, 770))
-        delay.assert_called_once_with(.08)
+        delay.assert_called_once_with(.04)
 
     @patch.object(control, "sleep")
     def test_lost_focus_between_clicks(self, delay):

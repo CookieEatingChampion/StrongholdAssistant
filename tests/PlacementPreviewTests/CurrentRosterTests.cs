@@ -307,6 +307,45 @@ internal static class CurrentRosterTests
             throw new Exception("Consume merged coin once, retain pair");
     }
 
+    private static void TestPurchaseRecovery()
+    {
+        const string name = "诗怀雅";
+        ShopOffer card = new(4,name,false,3,false);
+        var before = new CurrentRoster(1,14,[],9,new(11,6,null,[card]));
+        var purchase = new ReversePurchase(before,"buy",4,name,1000);
+        if (purchase.Due(before,1199) != 0 || purchase.Due(before with { Time=2 },1200) != 1)
+            throw new Exception("Wait 200ms for first receipt");
+        purchase.Sent(1240);
+        if (purchase.Due(before,1489) != 0 || purchase.Due(before,1490) != 2)
+            throw new Exception("Wait 250ms after single click");
+        purchase.Sent(1600);
+        if (purchase.Deadline != 3100 || purchase.Due(before,2100) != 0)
+            throw new Exception("Purchase retry limit");
+        var added = before with { Units=[new(-1,0,name,false,"",[],10)] };
+        CurrentRoster?[] changed = [null, before with { Round=15 }, before with { Session=10 }, added,
+            before with { Shop=new(8,6,null,[card]) }, before with { Shop=new(11,6,null,[]) },
+            before with { Shop=new(11,6,null,[card with {Name="黍"}]) },
+            before with { Shop=new(11,6,null,[],Rewards:[card]) },
+            before with { Loose=[ReverseSteps.Coin] }];
+        foreach (var partial in changed)
+        {
+            var guard = new ReversePurchase(before,"buy",4,name,0);
+            if (guard.Due(partial,100) != 0 || guard.Due(before,210) != 0)
+                throw new Exception("Partial receipt must permanently disarm purchase retry");
+        }
+        var reward = before with { Shop=new(11,6,null,[],Rewards:[card with {Slot=2,Price=0}]) };
+        var claim = new ReversePurchase(reward,"reward",2,name,0);
+        if (claim.Due(reward,200) != 1 || claim.Due(before,201) != 0 || claim.Due(reward,500) != 0 ||
+            new ReversePurchase(before,"sell",4,name,0).Due(before,220) != 0 ||
+            new ReversePurchase(before,"buy",3,name,0).Due(before,220) != 0)
+            throw new Exception("Only a matching card in the original panel may be retried");
+        var cycle = new ReverseCycle();
+        var buy = new ReverseMove("buy",4,name);
+        if (cycle.Accept(buy,before,added) ||
+            !cycle.Accept(buy,before,added with { Shop=new(11,6,null,[]) }))
+            throw new Exception("Delayed card removal with unchanged gold");
+    }
+
     private static void TestDirectAndMimic()
     {
         const string mimic = ReverseCycle.Mimic;
@@ -616,6 +655,7 @@ internal static class CurrentRosterTests
         TestReverseCycle();
         TestIncomeHands();
         TestDirectAndMimic();
+        TestPurchaseRecovery();
         TestSwireCoins();
         TestGreyy();
         TestTerminal();

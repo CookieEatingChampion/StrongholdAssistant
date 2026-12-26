@@ -31,12 +31,12 @@ internal sealed class CaptureWorker : IDisposable
             units = roster.Units.Select(u => new { u.Row, u.Col, u.Name, u.Equipment, eligible = target.HasValue ? u.Instance == target : sale.HasValue ? u.Instance == sale : ReverseSteps.Eligible(op, u) }),
             loose = roster.LoosePositions ?? [] }, 15);
 
-    internal Task<bool> ExecuteReverseAsync(int ticket, double speed = 1, int[]? keys = null) =>
-        RequestAsync<bool>(id => new { action = "reverseExecute", id, ticket, speed, keys }, 10);
+    internal Task<bool> ExecuteReverseAsync(int ticket, double speed = 1, int[]? keys = null, bool singleClick = false) =>
+        RequestAsync<bool>(id => new { action = "reverseExecute", id, ticket, speed, keys, singleClick }, 10);
 
     internal Task<bool> ExecuteDirectAsync(long hwnd, string op, string method, ReverseGesture gesture,
-        double speed = 1, int[]? keys = null) =>
-        RequestAsync<bool>(id => new { action = "reverseDirect", id, hwnd, op, method, gesture, speed, keys }, 10);
+        double speed = 1, int[]? keys = null, bool singleClick = false) =>
+        RequestAsync<bool>(id => new { action = "reverseDirect", id, hwnd, op, method, gesture, speed, keys, singleClick }, 10);
 
     internal Task<bool> ReleaseReverseAsync() =>
         RequestAsync<bool>(id => new { action = "reverseRelease", id }, 15);

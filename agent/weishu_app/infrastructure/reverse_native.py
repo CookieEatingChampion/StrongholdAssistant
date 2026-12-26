@@ -4,7 +4,7 @@ from ctypes import wintypes
 from time import sleep
 
 
-def send(hwnd, gesture, method, op, speed, check_window):
+def send(hwnd, gesture, method, op, speed, check_window, *, single_click=False):
     user = ctypes.WinDLL("user32", use_last_error=True)
     window = wintypes.HWND(hwnd)
     post = method == "PostMessageWithCursorPos"
@@ -40,16 +40,18 @@ def send(hwnd, gesture, method, op, speed, check_window):
 
     try:
         move(start)
-        sleep(.012)
+        purchase = op in ("buy", "reward")
+        sleep(.008 if purchase else .012)
         if end is None:
-            for index in range(2 if op in ("buy", "reward") else 1):
+            for index in range(2 if purchase and not single_click else 1):
                 if index:
-                    sleep(.055)
+                    sleep(.040)
                 check_window(hwnd, gesture)
                 button(True)
-                sleep(.025)
+                sleep(.020 if purchase else .025)
                 button(False)
-            sleep(.012)
+            if not purchase:
+                sleep(.012)
             return
         check_window(hwnd, gesture)
         button(True)

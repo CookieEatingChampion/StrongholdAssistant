@@ -377,17 +377,41 @@ public sealed partial class MainWindow
                 }
                 CurrentRoster? confirmed = null;
                 long sent = Environment.TickCount64;
+                var purchase = op is "buy" or "reward" ? new ReversePurchase(before, op, slot, name, sent) : null;
                 bool retry = false;
-                while (Environment.TickCount64 - sent < 2500)
+                while (Environment.TickCount64 < (purchase?.Deadline ?? sent + 2500))
                 {
-                    await Task.Delay(IntervalMs(100), run.Token);
-                    if (monitor.PreparationSnapshot()?.Roster is not { } after) continue;
+                    await Task.Delay(purchase == null ? IntervalMs(100) : Math.Min(20, IntervalMs(100)), run.Token);
+                    if (monitor.PreparationSnapshot()?.Roster is not { } after)
+                    {
+                        purchase?.Due(null, Environment.TickCount64);
+                        continue;
+                    }
                     if (after.Round != before.Round || after.Session != before.Session)
                         throw new InvalidOperationException("回合或对局已变化");
                     if (cycle?.Accept(move!, before, after) ?? ReverseSteps.Confirmed(op, before, after))
                     {
                         confirmed = after;
                         break;
+                    }
+                    if (purchase != null)
+                    {
+                        int clicks = purchase.Due(after, Environment.TickCount64);
+                        if (clicks == 0) continue;
+                        // Maa tickets are one-use. Network mode keeps the exact client coordinates.
+                        var repeat = direct ? gesture :
+                            await _capture.LocateReverseAsync(game, op, slot, method, before, reuse: auto).WaitAsync(run.Token);
+                        run.Token.ThrowIfCancellationRequested();
+                        if (_closed || ReverseInput.EscapeHeld || !ReverseInput.Foreground(game) ||
+                            repeat.Width != gesture.Width || repeat.Height != gesture.Height ||
+                            !repeat.Start.SequenceEqual(gesture.Start)) throw new OperationCanceledException();
+                        if (purchase.Due(monitor.PreparationSnapshot()?.Roster, Environment.TickCount64) != clicks)
+                            continue;
+                        if (direct) await _capture.ExecuteDirectAsync(game, op, method, repeat, singleClick: clicks == 1);
+                        else await _capture.ExecuteReverseAsync(repeat.Ticket, singleClick: clicks == 1);
+                        purchase.Sent(Environment.TickCount64);
+                        RecordReverse($"{label} · 原槽位未变化，{(clicks == 1 ? "补点一次" : "最后一次双击")}");
+                        continue;
                     }
                     // A partial receipt (e.g. gold but no inventory update) still gets the full timeout.
                     if (op != "equip" || retries >= 2 || Environment.TickCount64 - sent < 600 ||
