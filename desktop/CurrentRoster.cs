@@ -10,12 +10,14 @@ internal sealed record LiveShop(int Gold, int Level, int? Upgrade, ShopOffer[] O
 
 internal sealed record LoosePosition(int Col, string Name, uint Instance = 0, bool Upgraded = false);
 
-internal sealed record CurrentRoster(long Time, int Round, CurrentPiece[] Units, long Session = 0, LiveShop? Shop = null, string[]? Loose = null, LoosePosition[]? LoosePositions = null, uint[]? EquipmentIds = null, int UpgradedCoins = 0)
+internal sealed record EnemyBatch(string Id, int Index, int Count);
+
+internal sealed record CurrentRoster(long Time, int Round, CurrentPiece[] Units, long Session = 0, LiveShop? Shop = null, string[]? Loose = null, LoosePosition[]? LoosePositions = null, uint[]? EquipmentIds = null, int UpgradedCoins = 0, EnemyBatch[]? Wave = null)
 {
     internal string Turn => Round > 0 ? $"第 {Round} 回合" : "回合待同步";
 
     internal bool Matches(CurrentRoster next) =>
-        UpgradedCoins == next.UpgradedCoins &&
+        UpgradedCoins == next.UpgradedCoins && (Wave ?? []).SequenceEqual(next.Wave ?? []) &&
         (EquipmentIds ?? []).SequenceEqual(next.EquipmentIds ?? []) &&
         (LoosePositions ?? []).SequenceEqual(next.LoosePositions ?? []) &&
         (Loose ?? []).SequenceEqual(next.Loose ?? []) && Session == next.Session && Round == next.Round && Shop?.Level == next.Shop?.Level && Units.Length == next.Units.Length &&

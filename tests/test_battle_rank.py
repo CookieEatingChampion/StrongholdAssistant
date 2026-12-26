@@ -22,6 +22,30 @@ class BattleTests(unittest.TestCase):
         return solve(self.game, "act3autochess_m11", self.units,
                      seconds=1, locked=True, compare_model=compare)
 
+    def test_live_wave(self):
+        from weishu_app.application.battle_rank import resolve_preview
+        data = json.loads((Path(DATA)/"route_v311.json").read_text(encoding="utf8"))
+        self.assertEqual(resolve_preview(data, 8, [])[0], "h01")
+        self.assertEqual(resolve_preview(data, 13, [])[0], "h06")
+        self.assertIsNone(resolve_preview(data, 14, [])[0])
+        entry = dict(index=0, count=2, id="enemy_1422_lrsldr")
+        for bad in ([entry, entry], [dict(entry,index=30)], [dict(entry,id="unknown")],
+                    [dict(entry,id="enemy_1005_yokai")]):
+            self.assertIsNone(resolve_preview(data, 5, bad)[0])
+        key, note = resolve_preview(data, 5, [entry])
+        self.assertEqual(len(data["waves"][key]), 1)
+        self.assertEqual(data["waves"][key][0]["interval"], 7.5)
+        self.assertIn("地面 2 / 飞行 0", note)
+        def plan(flexible):
+            return solve(self.game, "act3autochess_m11", self.units, seconds=1,
+                         live_wave=[entry], flexible=flexible, priority="远见")
+        strict, balanced = plan(False), plan(True)
+        self.assertEqual(strict["priorityScore"], balanced["priorityScore"])
+        self.assertGreaterEqual(balanced["score"], .95 * strict["score"])
+        board = {(m["row"], m["col"]): Placement(self.units[m["fromCol"]-3].charId,
+                 m["row"], m["col"], elite=True, dir=m["direction"]) for m in balanced["moves"]}
+        self.assertEqual(turn_stack_upper_bound(self.game, board)["total"], balanced["score"])
+
     def test_routes(self):
         data = json.loads((Path(DATA) / "route_v311.json").read_text(encoding="utf8"))
         self.assertEqual((len(data["maps"]), len(data["waves"])), (10, 13))

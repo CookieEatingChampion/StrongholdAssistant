@@ -665,6 +665,12 @@ internal static class CurrentRosterTests
 
     internal static void Run(SimulatorViewModel sim, Action<Func<bool>> until)
     {
+        byte[] waveHeader = [0, 0, 17, .. "enemy_1422_lrsldr"u8, 0, 3, 5, 0];
+        if (!RosterState.ReadPreview(waveHeader, 5).SequenceEqual([new EnemyBatch("enemy_1422_lrsldr", 0, 3)]) ||
+            RosterState.ReadPreview(waveHeader, 4).Length != 0 ||
+            RosterState.ReadPreview(waveHeader.AsSpan(0, waveHeader.Length - 1), 5).Length != 0 ||
+            RosterState.ReadPreview([..waveHeader, ..waveHeader], 5).Length != 0)
+            throw new Exception("Invalid current wave waveHeader");
         if (Environment.GetEnvironmentVariable("SA_TEST_LISTENER") == "1")
         {
             using var probe = new RosterMonitor();
@@ -737,6 +743,14 @@ internal static class CurrentRosterTests
         sync.CopyTo(phase,16);
         state.Accept(true, 302, phase);
         if (!state.Read().Matches(expected)) throw new Exception("Round sync");
+        byte[] withEnemies = [..phase[..12], ..waveHeader[..^2], 4, 0, ..phase[12..]];
+        state.Accept(true, 302, withEnemies);
+        if (state.Read().Wave is not [{ Count: 3, Index: 0 }]) throw new Exception("Missing prep enemies");
+        state.Accept(true, 306, sync);
+        if (state.Read().Wave is not [{ Count: 3 }]) throw new Exception("Shop update lost enemies");
+        state.Accept(true, 306, Sync(5));
+        if (state.Read().Wave is not []) throw new Exception("Leaked previous wave");
+        state.Accept(true, 302, phase);
         var reconnect = Convert.FromHexString("00066D6F64655F310011616374336175746F63686573735F6D30310000000000000000000001000541536869700001000541536869700000");
         using var resumed = new RosterMonitor();
         resumed.Feed(Packet(reconnect.Concat(phase).ToArray(),300));
@@ -768,6 +782,12 @@ internal static class CurrentRosterTests
         var planned = plan.GetAwaiter().GetResult();
         if (planned.Score == null || planned.Units.Count(u => u.Name=="摆渡人") != 2 ||
             !planned.Units.Any(u=>u.Row >= 0 && u.Name == "慕斯" && u.Elite==true)) throw new Exception("Plan copies");
+        var liveWave = roster with { Round = 5, Wave = RosterState.ReadPreview(waveHeader, 5) };
+        if (liveWave.Matches(liveWave with { Wave = [] })) throw new Exception("Stale enemy preview");
+        var check = SceneView.PlanAsync(sim.Catalog,map,liveWave,new(),CancellationToken.None);
+        until(() => check.IsCompleted);
+        if (!check.GetAwaiter().GetResult().Summary.Contains("地面 3 / 飞行 0"))
+            throw new Exception("Wave not received by solver");
         sim.ApplyOpening(new HashSet<string>(),null);
         var window = new MainWindow(sim, false);
         window.Show();

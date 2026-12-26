@@ -58,6 +58,8 @@
 
 用户要求以后较大更新完成后自动发版。新增主要功能、核心流程重构、识别或策略能力大幅调整时，验证通过后将桌面项目、assets/interface.json 和 pyproject.toml 的版本同步提升到下一个未使用的稳定版本，提交并推送 main，跟踪 install 工作流直至核对正式 Release 和更新清单。无需再询问发版。小修、文档和纯测试调整默认不提升版本。用户另有要求时以当次要求为准。
 
+实况推荐由 SceneView.Planning.cs 传递当前休整期敌人预览和投资人层数。不要解析未来出怪计划。liveWave 缺省用于模拟器，空数组代表实况无预览。修改时联测 tests.test_battle_rank、tests.test_stack_solver 和 PlacementPreviewTests --current-roster。
+
 ## 修改与验证流程
 
 1. 在仓库根目录运行 `git status --short`，确定本次改动边界；阅读相关模块与现有测试。

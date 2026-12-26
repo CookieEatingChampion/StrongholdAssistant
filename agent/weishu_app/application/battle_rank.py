@@ -1,4 +1,4 @@
-"""同分站位的路线与触发机会估计。只比较求解器已验证的同层数候选。"""
+"""复核叠层条件，按本回合路线和触发机会比较候选站位。"""
 from collections import Counter
 import json
 import math
@@ -28,9 +28,40 @@ def footprint(op, r, c, face, skill_cells=None):
     return {(r + dr*x + dc*y, c + dc*x - dr*y) for y,x in cells}
 
 
+def resolve_preview(data, turn, actions):
+    """Match current-round action indices to the ordinary v3.1.1 spawn table."""
+    if not 1 <= turn <= 13:
+        return None, "非普通回合，仅比较叠层"
+    key = f"{turn:02}" if turn <= 7 else f"h{turn-7:02}"
+    template = data["waves"][key]
+    if not actions:
+        return key, f"敌情未同步 · 普通波次 {key} 模板估算"
+    rows, seen, names = [], set(), Counter()
+    for action in actions:
+        index, count, enemy = action["index"], action["count"], action["id"]
+        if (index in seen or not 0 <= index < len(template) or not 1 <= count <= 60 or
+                enemy not in data["enemies"]):
+            return None, "敌情与模板不匹配，仅比较叠层"
+        seen.add(index)
+        name, motion, speed = data["enemies"][enemy]
+        src = template[index]
+        if motion != src["motion"]:
+            return None, "敌人路线不匹配，仅比较叠层"
+        window = src["count"] * src["interval"]
+        rows.append(dict(src, key=enemy, count=count, speed=speed,
+                         interval=max(window/count, .05*window) if count > 1 else 0))
+        names[name] += count
+    data["waves"]["current"] = rows
+    air = sum(row["count"] for row in rows if row["motion"] == "FLY")
+    detail = "、".join(f"{name}×{n}" for name,n in names.items())
+    return "current", f"本回合预览 · 地面 {sum(names.values())-air} / 飞行 {air} · {detail}"
+
+
 class Battle:
     def __init__(self, problem, data, stage, wave):
         self.problem = problem
+        self.minimum = problem.value[1]
+        self.totals = {}
         self.actors = data["actors"]
         self.spawns = data["waves"][wave]
         self.routes = []
@@ -235,10 +266,11 @@ class Battle:
             return
         report = turn_stack_upper_bound(p.game, board, bench, buff, p.context)
         totals = report["totals"]
-        if (report["total"] != p.value[1] or
+        if (not self.minimum <= report["total"] <= p.value[1] or
                 (p.target and totals.get(p.target, 0) != (p.value[0][1] if p.priority else p.value[0])) or
                 (p.priority and totals.get(p.priority, 0) != p.value[0][0])):
             return
+        self.totals[state] = report["total"]
         info = {(e[1], e[2]): self.exposure(e) for e in state}
         heals, pressure = set(), set()
         damage, blocks = Counter(), Counter()
@@ -392,15 +424,49 @@ def model_score(problem, stage, battle, state):
     return value
 
 
-def rank(problem, stage, wave, compare_model):
+def adjustments(problem, state):
+    field = {i: (r,c,d) for i,r,c,d,_ in state}
+    swaps = len(problem.old ^ field.keys())
+    moved = turned = 0
+    for i in problem.old & field.keys():
+        unit = problem.units[i]
+        r,c,d = field[i]
+        if (unit.row, unit.col) != (r,c):
+            moved += 1
+        elif unit.dir != d:
+            turned += 1
+    return swaps, moved, turned
+
+
+def rank(problem, stage, wave, compare_model, live_wave=None, flexible=False):
     data = json.loads((Path(DATA)/"route_v311.json").read_text(encoding="utf8"))
+    note = ""
+    if live_wave is not None:
+        wave, note = resolve_preview(data, problem.context.turn, live_wave)
+        if wave is None:
+            return dict(problem.result(), battleNote=note)
     if stage not in data["maps"]:
         return dict(problem.result(), battleNote="此地图无路线数据，仅比较理论层数")
     if wave not in data["waves"]:
         raise ValueError("未知波次模板")
     battle = Battle(problem, data, stage, wave)
     pool = {}
-    for state in problem.ties:
+    balanced = live_wave is not None and flexible
+    seeds = list(problem.ties)
+    if balanced:
+        battle.minimum = math.ceil(problem.value[1] * .95)
+        # Keep distinct field lineups even when the first 64 exact ties are similar.
+        lineups = set()
+        for state, value in sorted(problem.cache.items(), key=lambda pair: pair[1], reverse=True):
+            if value[1] < battle.minimum:
+                continue
+            ids = tuple(m[0] for m in state)
+            if ids not in lineups:
+                seeds.append(state)
+                lineups.add(ids)
+                if len(lineups) >= 24:
+                    break
+    for state in seeds:
         score = battle.evaluate(state)
         if score:
             pool[state] = score
@@ -409,6 +475,11 @@ def rank(problem, stage, wave, compare_model):
     seen = set(pool)
     def order(state):
         estimate, coverage, _, risk = pool[state]
+        if balanced:
+            swaps, moved, turned = adjustments(problem, state)
+            utility = (70 * estimate / max(1, problem.value[1]) + .30 * coverage
+                       - swaps - .5 * moved - .15 * turned)
+            return (*risk[:2], -utility, *risk[2:], -battle.totals[state])
         return (*risk, -estimate, -coverage)
 
     for _ in range(7):
@@ -429,6 +500,10 @@ def rank(problem, stage, wave, compare_model):
         return dict(problem.result(state), estimate=estimate, fight=fight, battleHint=hint,
                     candidates=len(pool), total=problem.value[1])
     best = pack(ranked[0])
+    if live_wave is not None:
+        swaps, moved, turned = adjustments(problem, ranked[0])
+        best.update(total=battle.totals[ranked[0]],
+                    battleNote=f"{note}\n上下场 {swaps} 人 · 移动 {moved} 人 · 仅转向 {turned} 人")
     if not compare_model:
         return best
     # 尽量让模型看到不同的落点，避免前五名全是同一布局的细微转向。

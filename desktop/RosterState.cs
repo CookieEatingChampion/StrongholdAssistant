@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace StrongholdAssistant.Desktop;
 
-// Only the current player's roster, positions and shop are kept. Never decode the spawn plan.
+// Only the current round preview is read. Never decode the future spawn plan.
 internal sealed partial class RosterState
 {
     private sealed record Definition(string Name, bool Elite, bool Item);
@@ -18,6 +18,31 @@ internal sealed partial class RosterState
     private Dictionary<uint, Owned> pieces = [];
     private Dictionary<uint, Definition> equipment = [];
     private int seat, round, viewing;
+    private EnemyBatch[] wave = [];
+
+    // Read only the current preparation header, before the first player section.
+    internal static EnemyBatch[] ReadPreview(ReadOnlySpan<byte> header, int turn)
+    {
+        var result = new List<EnemyBatch>();
+        while (header.Length >= 13)
+        {
+            int at = header.IndexOf("enemy_"u8);
+            if (at < 0) break;
+            int n = at >= 2 ? BinaryPrimitives.ReadUInt16BigEndian(header[(at-2)..]) : 0;
+            var rest = header[at..];
+            header = rest[6..];
+            if (at < 2 || header.IsEmpty || header[0] is < (byte)'0' or > (byte)'9') continue;
+            if (n is < 7 or > 96 || rest.Length < n + 4 || rest[n+2] != turn ||
+                rest[n+1] is 0 or > 60 || rest[n] >= 64) continue;
+            if (rest[..n].IndexOfAnyExcept("abcdefghijklmnopqrstuvwxyz0123456789_"u8) >= 0) continue;
+            int index = rest[n];
+            if (result.Any(x => x.Index == index)) return [];
+            result.Add(new(System.Text.Encoding.ASCII.GetString(rest[..n]), rest[n], rest[n+1]));
+            header = rest[(n+4)..];
+        }
+        return result.ToArray();
+    }
+
     private bool outsidePrep;
     internal MatchPhase? Phase { get; private set; }
     internal bool Terminal { get; private set; }
@@ -57,6 +82,7 @@ internal sealed partial class RosterState
         Terminal = false;
         session++;
         seat = round = viewing = 0;
+        wave = [];
         outsidePrep = receivedOpening = loggedFirstRound = false;
         activity = 0;
         syncIssue = null;
@@ -134,6 +160,19 @@ internal sealed partial class RosterState
             Clear("等待本人阵容同步");
             outsidePrep = body[1] is not (2 or 3 or 101 or 102 or 103);
             round = body[2];
+            wave = [];
+            if (body[1] == 3 && round <= 13)
+            {
+                int end = body.Length;
+                for (int i = 16; i + 8 <= body.Length; i++)
+                {
+                    var h = body[(i-16)..i];
+                    if (h[0] == 0 && h[1] == 0 && h[2] == 0 && h[4] is >= 1 and <= 4 &&
+                        h[5] == 0 && h[6] <= 50 && h[7] == round && h[8] is >= 1 and <= 6)
+                    { end = i - 16; break; }
+                }
+                wave = ReadPreview(body[..end], round);
+            }
             ReportFirstRound();
             Phase = body[1] switch
             {
@@ -167,6 +206,7 @@ internal sealed partial class RosterState
         if (player[3] == 1 && round > 1) { Reset("新局同步"); activity = Now; }
         outsidePrep = false;
         seat = player[0];
+        if (round != player[3]) wave = [];
         round = player[3];
         ReportFirstRound();
         syncIssue = "阵容同步格式不匹配";
@@ -401,7 +441,7 @@ internal sealed partial class RosterState
         current = new(Now, round, units.OrderBy(u => u.Row).ThenBy(u => u.Col).ToArray(), session, shop, loose,
             looseCells.Where(p => !worn.Contains(p.Id)).OrderBy(p => p.Col)
                 .Select(p => new LoosePosition(p.Col, equipment[p.Id].Name, p.Id, equipment[p.Id].Elite)).ToArray(), equipment.Keys.Order().ToArray(),
-            looseItems.Count(item => item.Elite && item.Name == ReverseSteps.Coin));
+            looseItems.Count(item => item.Elite && item.Name == ReverseSteps.Coin), wave);
         status = units.Any(u => u.Elite == null) ? (syncIssue ?? (round == 0 ? "仅收到站位，未收到本人阵容同步" : "站位已更新，部分身份待同步")) :
             $"{current.Turn} · 场上 {units.Count(u => u.Row >= 0)} 人 · 备战 {units.Count(u => u.Row < 0)} 人";
     }

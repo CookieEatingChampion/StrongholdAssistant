@@ -32,7 +32,9 @@ def export():
         key = actor["charId"] + ("+" if actor["isGolden"] else "")
         stats = actor["stats"]
         actors[key] = [actor["canHitFly"], stats["blockCnt"], stats["bat"], stats["atk"]]
-    return dict(maps=maps, waves=waves, actors=actors)
+    return dict(maps=maps, waves=waves, actors=actors,
+                enemies={key: [e["name"], e["stats"]["motion"], e["stats"]["moveSpeed"]]
+                         for key, e in enemies.items()})
 
 
 if __name__ == "__main__":

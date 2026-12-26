@@ -11,8 +11,13 @@ public sealed partial class SceneView
         planning = null;
     }
 
-    internal static async Task<(ReviewedUnit[] Units, int? Score)> PlanAsync(
-        GameCatalog catalog, MapData map, CurrentRoster live, RoundContext conditions, CancellationToken token, string? priority = null)
+    private RoundContext LiveConditions => _simulator!.Conditions with
+    {
+        Investor = lastBonds.FirstOrDefault(b => b.Name == "投资人")?.Stacks ?? 0
+    };
+
+    internal static async Task<(ReviewedUnit[] Units, int? Score, string Summary, string? Detail)> PlanAsync(
+        GameCatalog catalog, MapData map, CurrentRoster live, RoundContext conditions, CancellationToken token, string? priority = null, bool flexible = true)
     {
         var units = new List<PlacementData>();
         var origins = new Dictionary<(int,int), CurrentPiece>();
@@ -37,7 +42,7 @@ public sealed partial class SceneView
         {
             action = "alphaPlacement", mode = "stack", priority, stage = map.Id, units, locked = false,
             context = conditions with { Turn = live.Round, Level = live.Shop?.Level ?? conditions.Level }, personnel = fielded == 9,
-            seconds = 1, compareModel = false, wave = "05"
+            seconds = 1, compareModel = false, liveWave = live.Wave ?? [], flexible
         }, 28, token);
         if (!string.IsNullOrEmpty(result.Error)) throw new InvalidDataException(result.Error);
         var target = new HashSet<(int,int)>();
@@ -58,7 +63,8 @@ public sealed partial class SceneView
                 throw new InvalidDataException("备战区没有足够空位");
             output.Add(new(-1,piece.Row < 0 ? piece.Col : freeBench.Dequeue(),piece.Name,piece.Elite,"",piece.Equipment));
         }
-        return (output.ToArray(),result.Score);
+        var metrics = result.Candidates > 0 ? $" · 预计 {result.Estimate:0.#} 层 · 覆盖 {result.Fight:0.#} 分" : "";
+        return (output.ToArray(), result.Score, $"{result.BattleNote}\n推荐叠层上限 {result.Score}{metrics}", result.BattleHint);
     }
 
     private async Task SuggestAsync(CurrentRoster live, Button compare, TextBlock info, Action<ReviewedUnit[]> ready)
@@ -78,14 +84,16 @@ public sealed partial class SceneView
         using var source = planning = new CancellationTokenSource();
         try
         {
+            ToolTip.SetTip(info, null);
             info.Text = "正在计算叠层 · 纳入场上和备战区";
             await Task.Delay(600, source.Token);
             var preference = priorityIndex == 0 ? null : PlacementPreview.Priorities[priorityIndex][..^2];
-            var plan = await PlanAsync(catalog,map,live,_simulator.Conditions,source.Token,preference);
+            var plan = await PlanAsync(catalog,map,live,LiveConditions,source.Token,preference,flexiblePlanning);
             if (source.IsCancellationRequested || _simulator.SessionMap != map ||
                 Monitor.Snapshot().Roster is not { } latest || !live.Matches(latest)) return;
             ready(plan.Units);
-            info.Text = $"推荐叠层上限 {plan.Score} · 含备战区 · 波次 05 示例";
+            info.Text = plan.Summary;
+            ToolTip.SetTip(info, plan.Detail);
             compare.IsVisible = true;
         }
         catch (OperationCanceledException) when (source.IsCancellationRequested) { }

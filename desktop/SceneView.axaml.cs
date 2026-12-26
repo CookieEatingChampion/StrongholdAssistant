@@ -54,6 +54,7 @@ public sealed partial class SceneView : UserControl, IDisposable
 
     internal bool Listening { get => ListenRoster.IsChecked == true; set => ListenRoster.IsChecked = value; }
     private int priorityIndex;
+    private bool flexiblePlanning = true;
     internal void MapChanged()
     {
         if (displayedRoster != null && !PlanningPaused && !ResumeRoster.IsVisible && Monitor.Snapshot().Roster != null)
@@ -165,7 +166,9 @@ public sealed partial class SceneView : UserControl, IDisposable
     internal void RefreshRoster()
     {
         var (current, status) = Monitor.Snapshot();
+        var previousInvestor = lastBonds.FirstOrDefault(b => b.Name == "投资人")?.Stacks;
         RefreshBonds(Monitor.Progress.Bonds);
+        var investorChanged = previousInvestor != lastBonds.FirstOrDefault(b => b.Name == "投资人")?.Stacks;
         if (advisedRoster != null && current != null && !advisedRoster.SameAdvice(current))
         {
             advisedRoster = null;
@@ -190,7 +193,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         }
         if (_capturing || !Actions.IsEnabled || _simulator?.Catalog == null ||
             TopLevel.GetTopLevel(this) is not Window) return;
-        if (ReferenceEquals(current, displayedRoster) || displayedRoster?.Matches(current) == true) return;
+        if (!investorChanged && (ReferenceEquals(current, displayedRoster) || displayedRoster?.Matches(current) == true)) return;
         displayedRoster = current;
         ShowResult(null, null, current.Review(), current);
         Feedback.Text = current.Units.Any(u => u.Elite == null)
@@ -328,6 +331,8 @@ public sealed partial class SceneView : UserControl, IDisposable
         var controls = new WrapPanel();
         var priority = new ComboBox { Name = "LivePriority", ItemsSource = PlacementPreview.Priorities,
             SelectedIndex = priorityIndex, IsVisible = live != null, MinWidth = 145 };
+        var flexible = new CheckBox { Content = "智能均衡", IsChecked = flexiblePlanning, IsVisible = live != null };
+        ToolTip.SetTip(flexible, "保留优先盟约收益和至少 95% 的搜索最高总层数，兼顾防漏、预计叠层和调整人数。取消后使用极限叠层。");
         var learn = new Button { Content = "保存勾选样本", IsVisible = result.Ready && live == null };
         var add = new Button { Content = "补录干员", IsVisible = result.Ready && live == null };
         var editors = new List<(Func<ReviewedUnit> Read, CheckBox Save, SceneSpot? Spot)>();
@@ -449,7 +454,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             summary.Children.Add(info);
             refreshPlanning = () =>
             {
-                priority.IsEnabled = !PlanningPaused;
+                flexible.IsEnabled = priority.IsEnabled = !PlanningPaused;
                 if (PlanningPaused)
                 {
                     compare.IsEnabled = false;
@@ -460,6 +465,14 @@ public sealed partial class SceneView : UserControl, IDisposable
                     _ = SuggestAsync(live, compare, info, plan => suggestion = plan);
             };
             refreshPlanning();
+            flexible.IsCheckedChanged += (_,_) =>
+            {
+                flexiblePlanning = flexible.IsChecked == true;
+                if (comparing) RefreshBoard();
+                suggestion = null;
+                compare.IsVisible = false;
+                refreshPlanning?.Invoke();
+            };
             priority.SelectionChanged += (_,_) =>
             {
                 if (priority.SelectedIndex < 0 || priorityIndex == priority.SelectedIndex) return;
@@ -512,7 +525,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             catch (Exception error) { message.Text = error.Message; }
             finally { learn.IsEnabled = true; }
         };
-        foreach (var control in new Control[] { compare, priority, add, learn }) controls.Children.Add(control);
+        foreach (var control in new Control[] { compare, priority, flexible, add, learn }) controls.Children.Add(control);
         controls.ItemSpacing = 8;
         var footer = new WrapPanel { Margin = new Thickness(6,3), ItemSpacing = 8, Children = { controls, message } };
         message.IsVisible = live == null;
