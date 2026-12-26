@@ -1,8 +1,9 @@
-"""Two-phase PC input: only a freshly located action may be committed once."""
+"""Direct listener gestures and optional two-phase image positioning."""
 import ctypes
 from ctypes import wintypes
 from time import monotonic, sleep
 
+from . import reverse_native
 from .capture_devices import _CAPTURE_LOCK, _connect_pc, _wait_for_pc_window
 from .reverse_points import BenchNotReady, ShopNotReady, locate, replacement_confirmation_point, replacement_point
 from .window_capture import client_size
@@ -135,12 +136,22 @@ def reverse_request(request):
             _pending = (request["id"], monotonic(), hwnd, reader, gesture, request["op"], worn)
             return dict(gesture, ticket=request["id"])
 
-        if request["action"] != "reverseExecute" or not pending or pending[0] != request["ticket"]:
-            raise RuntimeError("定位已失效，请重新执行")
-        _, created, hwnd, reader, gesture, op, worn = pending
-        controller = reader.input_controller
-        if monotonic() - created > 1.5:
-            raise RuntimeError("定位已过期，未发送输入")
+        direct = request["action"] == "reverseDirect"
+        if direct:
+            hwnd, method = request["hwnd"], request["method"]
+            gesture, op = request["gesture"], request["op"]
+            if method not in ("Seize", "PostMessageWithCursorPos") or op not in (
+                    "refresh", "sell", "buy", "equip", "discard", "give", "deploy", "reward"):
+                raise ValueError("未知控制方式或动作")
+            if (gesture["end"] is None) != (op in ("refresh", "buy", "reward")):
+                raise ValueError("动作与坐标不匹配")
+        else:
+            if request["action"] != "reverseExecute" or not pending or pending[0] != request["ticket"]:
+                raise RuntimeError("定位已失效，请重新执行")
+            _, created, hwnd, reader, gesture, op, worn = pending
+            controller = reader.input_controller
+            if monotonic() - created > 1.5:
+                raise RuntimeError("定位已过期，未发送输入")
         _check_window(hwnd, gesture)
         start, end = gesture["start"], gesture["end"]
         for x, y in (start, end) if end else (start,):
@@ -148,6 +159,9 @@ def reverse_request(request):
                 raise ValueError("目标超出游戏客户区")
         if op in ("sell", "discard") and request.get("keys"):
             _afa_sell(hwnd, gesture, request["keys"])
+            return True
+        if direct:
+            reverse_native.send(hwnd, gesture, method, op, request.get("speed", 1), _check_window)
             return True
         if op in ("equip", "discard", "give", "deploy"):
             speed = max(.5, min(3., float(request.get("speed", 1)))) if op == "equip" else 1

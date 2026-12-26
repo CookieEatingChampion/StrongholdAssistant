@@ -116,7 +116,7 @@ def handle_runtime(game, request: dict):
             return CAPTURE_SESSION.capture_scene(CaptureDevice(request["device"]),
                                                  request["output"], opening=True, active=request["active"],
                                                  panel_only=request.get("panelOnly", False))
-        case "reverseLocate" | "reverseExecute" | "reverseRelease":
+        case "reverseLocate" | "reverseExecute" | "reverseRelease" | "reverseDirect":
             from weishu_app.infrastructure.reverse_control import reverse_request
             if request["action"] == "reverseLocate" and request["op"] in ("equip", "discard", "give"):
                 item_tiers = {item.name: item.tier for item in game.equips}

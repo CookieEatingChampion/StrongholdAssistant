@@ -317,7 +317,7 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None, de
             start, end = board(point), board(_deploy(rgb.shape[1], destination, badges, field))
         elif op == "give":
             item, = [i for i in loose if i.get("give")]
-            if item["name"] not in ("灵巧涡轮手套", "精准狙击镜", "随身身份牌") or column is None:
+            if item["name"] not in ("灵巧涡轮手套", "精准狙击镜", "随身身份牌", "拟态物质") or column is None:
                 raise ValueError("分配目标无效")
             start = board(_equipment_cell(rgb, badges, loose, item["name"], item["col"]))
             end = board(expanded)

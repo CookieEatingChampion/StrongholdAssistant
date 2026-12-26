@@ -112,6 +112,13 @@ public sealed partial class MainWindow
     private OperatorData[] ReverseCandidates(MatchProgress progress) =>
         ReverseCycle.Candidates(_simulator.Catalog?.Operators ?? [], progress.Bonds, ReverseBans(progress), SelectedBonds(), CatchGreyy.IsChecked == true);
 
+    private ReverseGeometry CurrentGeometry() => new ReverseGeometry(ReverseScale.SelectedIndex switch { 0 => .9, 1 => 1, _ => SettingsPage.ShopScale / 100d },
+        ReverseScale.SelectedIndex == 2 ? SettingsPage.ShopOffsetX : 0,
+        ReverseScale.SelectedIndex == 2 ? SettingsPage.ShopOffsetY : 0,
+        ReverseBench.SelectedIndex == 0, ReverseGear.SelectedIndex,
+        ReverseField.SelectedIndex switch { 1 => 3.5, 2 => 5, 3 => 5.5, _ => 3 },
+        ReverseHalf.IsChecked == true ? 5.5 : 5);
+
     private void BindReverse()
     {
         foreach (var name in ReverseCycle.TargetBonds)
@@ -147,6 +154,8 @@ public sealed partial class MainWindow
                 SaleStatus.Text = ReverseAfa.Read(SaleMethod.SelectedIndex).Status;
                 ReverseElevate.IsVisible = access.CanRestart;
             }
+            ReverseLayout.IsVisible = ReverseMode.SelectedIndex == 0;
+            ReverseLayout.Header = $"网络坐标　·　{(ReverseScale.SelectedIndex switch { 0 => 90, 1 => 100, _ => SettingsPage.ShopScale })}%　·　备战{(ReverseBench.SelectedIndex == 0 ? "右" : "左")}起　·　装备{(ReverseGear.SelectedIndex is 0 or 2 ? "右" : "左")}起";
             var monitor = ScenePage.Monitor;
             var progress = monitor.Progress;
             var selected = SelectedBonds();
@@ -163,9 +172,11 @@ public sealed partial class MainWindow
             if (!cards.SequenceEqual(portraits)) ReversePool.ItemsSource = portraits = cards;
             if (monitor.PreparationSnapshot() is not { } data)
             {
+                ReverseGridPreview.Text = "等待休整期同步";
                 ReverseLive.Text = ScenePage.Listening ? monitor.Status : "监听未开启 · 请先到「局内辅助」启动进程";
                 return;
             }
+            if (ReverseLayout.IsExpanded) ReverseGridPreview.Text = CurrentGeometry().Preview(data.Roster);
             if (plan.Length > 0)
             {
                 var missing = ReverseCycle.Missing(plan, data.Roster).Where(p => p.Value > 0).ToArray();
@@ -207,7 +218,7 @@ public sealed partial class MainWindow
             RecordReverse("小队规划器为空，请先设置终端阵容");
             return;
         }
-        if (mode == "loop" && selected.Count == 0 && goals.Length == 0 && CatchMimic.IsChecked != true)
+        if (mode == "loop" && selected.Count == 0 && goals.Length == 0)
         {
             RecordReverse("请至少勾选一个倒转盟约");
             return;
@@ -216,7 +227,7 @@ public sealed partial class MainWindow
         bool auto = mode == "auto" || cycle != null;
         using var run = new CancellationTokenSource();
         reverseRun = run;
-        ReverseTargets.IsEnabled = ReverseActions.IsEnabled = ReverseElevate.IsEnabled = ReverseMethod.IsEnabled = false;
+        ReverseMode.IsEnabled = ReverseLayout.IsEnabled = ReverseTargets.IsEnabled = ReverseActions.IsEnabled = ReverseElevate.IsEnabled = ReverseMethod.IsEnabled = false;
         ReverseLoop.IsEnabled = cycle != null;
         ReverseAuto.IsEnabled = mode == "auto";
         if (cycle != null) ReverseLoop.Content = "停止倒转  ·  Esc";
@@ -231,17 +242,21 @@ public sealed partial class MainWindow
         try
         {
             string method = ReverseMethod.SelectedIndex == 1 ? "PostMessageWithCursorPos" : "Seize";
+            bool direct = ReverseMode.SelectedIndex == 0;
+            var layout = CurrentGeometry();
             nint game = 0;
             int steps = 0;
             if (cycle != null)
             {
                 if (!ScenePage.Listening) throw new InvalidOperationException("请先启动局内监听");
                 game = await ReverseInput.FocusAsync();
-                var first = await _capture.LocateReverseAsync(game, "refresh", 0, method, new(0, 0, []), reuse: true).WaitAsync(run.Token);
+                var first = direct ? ReverseInput.Calculate(game, layout, new(0, 0, []), "refresh", 0, null) :
+                    await _capture.LocateReverseAsync(game, "refresh", 0, method, new(0, 0, []), reuse: true).WaitAsync(run.Token);
                 run.Token.ThrowIfCancellationRequested();
                 if (ReverseInput.EscapeHeld || !ReverseInput.Foreground(game)) throw new OperationCanceledException();
-                await _capture.ExecuteReverseAsync(first.Ticket);
-                RecordReverse("启动倒转 · 读取局内数据");
+                if (direct) await _capture.ExecuteDirectAsync(game, "refresh", method, first);
+                else await _capture.ExecuteReverseAsync(first.Ticket);
+                RecordReverse(direct ? "网络极速 · 读取局内数据" : "图像兼容 · 读取局内数据");
                 await Task.Delay(IntervalMs(350), run.Token);
                 for (int i = 0; i < 35 && monitor.PreparationSnapshot() == null; i++)
                     await Task.Delay(100, run.Token);
@@ -288,21 +303,25 @@ public sealed partial class MainWindow
                 var name = move?.Name ?? ReverseSteps.Name;
                 string label = op switch { "deploy" => "上场" + name, "buy" => "购买" + name, "reward" => "领取奖励 · " + name,
                     "give" => $"{move!.Gear} → {name}", "discard" => "销毁" + name, "equip" => "消耗盟约之币", "sell" => "售出" + name, _ => "刷新" };
+                if (move is { Op: "give", Gear: ReverseCycle.Mimic }) label = $"拟态三合一 · {name}";
                 if (move?.Receiver == true) label = "购买身份牌目标 · " + name;
                 if (move?.Gear == ReverseCycle.Badge && _simulator.Catalog?.Operators.FirstOrDefault(o => o.Name == name) is { } recipient)
                     label += " · " + string.Join("、", data.Progress.Bonds.Where(b => b.Stacks < 999 && (selected == null || selected.Contains(b.Name)) && recipient.Bonds.Contains(b.Name))
                         .Select(b => $"{b.Name} {b.Stacks}"));
                 if (game == 0)
                 {
-                    RecordReverse($"Maa · {method} · 正在定位游戏");
+                    RecordReverse($"{(direct ? "Win32" : "Maa")} · {method} · 正在定位游戏");
                     game = await ReverseInput.FocusAsync();
                 }
                 if (!ReverseInput.Foreground(game)) throw new InvalidOperationException("游戏失去焦点");
                 run.Token.ThrowIfCancellationRequested();
+                // The reward panel accepts input slightly later than its network notification.
+                if (direct && op == "reward") await Task.Delay(180, run.Token);
                 ReverseGesture gesture;
                 try
                 {
-                    gesture = await _capture.LocateReverseAsync(game, op, slot, method, before, move?.Sale, move?.Discard, move?.Item, move?.Target, reuse: auto, row: move?.Row ?? -1, col: move?.Col ?? -1).WaitAsync(run.Token);
+                    gesture = direct ? ReverseInput.Calculate(game, layout, before, op, slot, move) :
+                        await _capture.LocateReverseAsync(game, op, slot, method, before, move?.Sale, move?.Discard, move?.Item, move?.Target, reuse: auto, row: move?.Row ?? -1, col: move?.Col ?? -1).WaitAsync(run.Token);
                     missing = 0;
                 }
                 catch (InvalidOperationException ex) when (op is "equip" or "discard" or "give" &&
@@ -344,7 +363,9 @@ public sealed partial class MainWindow
                 }
                 var afa = op is "sell" or "discard" ? ReverseAfa.Read(SaleMethod.SelectedIndex) : null;
                 if (afa != null) label += $" · {afa.Status}";
-                await _capture.ExecuteReverseAsync(gesture.Ticket, retries > 0 ? Math.Min(CoinSpeed.Value, 1.5) : CoinSpeed.Value, afa?.Keys);
+                double speed = retries > 0 ? Math.Min(CoinSpeed.Value, 1.5) : CoinSpeed.Value;
+                if (direct) await _capture.ExecuteDirectAsync(game, op, method, gesture, speed, afa?.Keys);
+                else await _capture.ExecuteReverseAsync(gesture.Ticket, speed, afa?.Keys);
                 if (op == "refresh")
                 {
                     steps++;
@@ -408,7 +429,7 @@ public sealed partial class MainWindow
         finally
         {
             cancel.Stop();
-            if (auto && !_closed && _capture.WorkerId != null)
+            if (!_closed && _capture.WorkerId != null)
             {
                 try { await _capture.ReleaseReverseAsync(); }
                 catch (Exception ex) { if (!_closed) RecordReverse($"释放倒转连接失败 · {ex.Message}"); }
@@ -417,7 +438,7 @@ public sealed partial class MainWindow
             ReverseLoop.IsEnabled = true;
             ReverseLoop.Content = "启动倒转";
             ReverseAuto.Content = "一键赚钱到 50 金";
-            ReverseTargets.IsEnabled = ReverseActions.IsEnabled = ReverseElevate.IsEnabled = ReverseMethod.IsEnabled = ReverseAuto.IsEnabled = true;
+            ReverseMode.IsEnabled = ReverseLayout.IsEnabled = ReverseTargets.IsEnabled = ReverseActions.IsEnabled = ReverseElevate.IsEnabled = ReverseMethod.IsEnabled = ReverseAuto.IsEnabled = true;
         }
     }
 }

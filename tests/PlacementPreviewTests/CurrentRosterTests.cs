@@ -223,7 +223,9 @@ internal static class CurrentRosterTests
         var mimic = new ReverseCycle(mimic:true);
         var item = mimic.Next(seed,active,[]);
         if (regular.Next(seed,active,[]).Op != "refresh" || item.Gear != ReverseCycle.Mimic ||
-            !mimic.Accept(item,seed,seed with { Shop=new(16,6,null,[]) })) throw new Exception("Mimic item receipt");
+            mimic.Accept(item,seed,seed with { Shop=new(16,6,null,[]) }) ||
+            !mimic.Accept(item,seed,seed with { Shop=new(16,6,null,[]), EquipmentIds=[40],
+                LoosePositions=[new(0,ReverseCycle.Mimic,40)] })) throw new Exception("Mimic item receipt");
         var gear = seed with { EquipmentIds=[31], LoosePositions=[new(0,ReverseCycle.Scope,31)] };
         if (regular.Next(gear,active,[],[op]) is not { Op:"discard", Discard:31 } ||
             new ReverseCycle().Next(gear,active,[],[op]).Op == "discard") throw new Exception("Discard new gear only");
@@ -305,6 +307,57 @@ internal static class CurrentRosterTests
             throw new Exception("Consume merged coin once, retain pair");
     }
 
+    private static void TestDirectAndMimic()
+    {
+        const string mimic = ReverseCycle.Mimic;
+        LiveBond[] bonds = [new("投资人",100,2,true),new("奇迹",329,2,true),new("远见",998,2,true)];
+        var geometry = new ReverseGeometry(.9,0,0,true,0,3,5);
+        var basic = new CurrentPiece(-1,0,"诗怀雅",false,"",[],11);
+        var roster = new CurrentRoster(1,2,[basic],1,new(8,6,null,[]),[mimic],[new(0,mimic,90)],[90]);
+        var sale = new ReverseMove("sell",0,basic.Name,Sale:11);
+        if (geometry.Locate(1280,720,roster,"sell",0,sale).Start is not [966,461] ||
+            (geometry with { RightFirst=false }).Locate(1280,720,roster,"sell",0,sale).Start is not [240,461] ||
+            geometry.Locate(1600,900,roster,"refresh",0,null).Start is not [1508,608] ||
+            geometry.Locate(1280,720,roster,"reward",2,null).Start is not [895,616])
+            throw new Exception("Direct client coordinates");
+        foreach (var name in new[] {"诗怀雅","黍","逻各斯"})
+        {
+            var cycle = new ReverseCycle(mimic:true);
+            var pair = roster with { Units=[basic with { Name=name }, basic with { Name=name,Instance=12,Col=2 }] };
+            var move = cycle.Next(pair,bonds,[]);
+            var drag = geometry.Locate(1280,720,pair,"give",0,move);
+            var merged = pair with { Units=[pair.Units[0] with {Elite=true}],Loose=[],LoosePositions=[],EquipmentIds=[],
+                Shop=new(8,6,null,[],Rewards:[new(1,"乙",false,0,false)]) };
+            var rewarded = merged with { Units=[..merged.Units,basic with {Name="乙",Instance=15,Col=1}], Shop=roster.Shop };
+            if (move is not {Op:"give", Gear:mimic, Target:11, Item:90} || drag.Start is not [872,401] ||
+                drag.End is not [1036,608] || cycle.Accept(move,pair,merged with {EquipmentIds=[90]}) ||
+                !cycle.Accept(move,pair,merged) || cycle.Next(merged,bonds,[]).Op != "reward" ||
+                !cycle.Accept(cycle.Next(merged,bonds,[]),merged,rewarded) ||
+                cycle.Next(rewarded,bonds,[]) is not {Op:"sell",Sale:11})
+                throw new Exception("Mimic did not merge and queue elite " + name);
+            var sold = rewarded with { Units=[rewarded.Units[1]], Shop=new(9,6,null,[]) };
+            if (!cycle.Accept(cycle.Next(rewarded,bonds,[]),rewarded,sold) || cycle.Next(sold,bonds,[]).Sale != 15)
+                throw new Exception("Mimic reward sale");
+            var offered = pair with { Loose=[],LoosePositions=[],EquipmentIds=[], Shop=new(6,6,null,[new(1,mimic,true,4,false)]) };
+            if (new ReverseCycle(mimic:true).Next(offered,bonds,[]) is not {Op:"buy",Gear:mimic})
+                throw new Exception("Affordable mimic for existing pair");
+        }
+        var tight = new ReverseCycle(mimic:true);
+        var oneFree = roster with { Units=[..Enumerable.Range(1,8).Select(i =>
+            new CurrentPiece(-1,i,"其他",false,"",[],(uint)i)),basic with {Name="黍"}],
+            Shop=new(8,6,null,[new(1,"黍",false,2,false)]) };
+        var full = oneFree with { Units=[..oneFree.Units,basic with {Name="黍",Col=9,Instance=12}], Shop=new(6,6,null,[]) };
+        OperatorData[] eligible = [new("id","黍",5,["远见"],"",[],[],true,"","",[])];
+        var buy = tight.Next(oneFree,bonds,eligible);
+        if (!buy.Hold || !tight.Accept(buy,oneFree,full) ||
+            tight.Next(full,bonds,eligible) is not { Op:"give", Gear:mimic, Name:"黍" })
+            throw new Exception("Last slot with a spare mimic must merge immediately");
+        var capped = roster with { Units=[basic with {Name="黍"},basic with {Name="黍",Instance=12,Col=1}] };
+        if (new ReverseCycle(mimic:true).Next(capped,[bonds[0],bonds[1],bonds[2] with {Stacks=999}],[]).Op == "give" ||
+            new ReverseCycle().Next(capped,bonds,[]).Op == "give")
+            throw new Exception("Mimic cap or disabled");
+    }
+
     private static void TestIncomeHands()
     {
         if (ReverseAfa.Parse("x") is not [88] || ReverseAfa.Parse("^F2") is not [17,113] ||
@@ -324,16 +377,19 @@ internal static class CurrentRosterTests
         }
         Plan(Hand(5,[])); // Complete startup before testing retained hands.
         var five = Hand(5,[swire,swire,logos,shu],logos);
-        if (Plan(five) is not { Op:"sell", Name:shu } ||
+        if (Plan(five) is not { Op:"buy", Name:logos, Hold:false } ||
             Plan(Hand(5,[logos,logos,shu,shu],swire)) is not { Op:"buy", Hold:false } ||
-            Plan(Hand(5,[shu,shu,logos,swire],swire)) is not { Op:"sell", Name:logos } ||
+            Plan(Hand(5,[shu,shu,logos,swire],swire)) is not { Op:"buy", Name:swire, Hold:false } ||
             Plan(Hand(7,[swire,swire,logos,logos,shu],shu)) is not { Op:"buy", Name:shu, Hold:true } ||
             Plan(Hand(5,[shu,shu,logos,logos],logos,shu,swire)).Name != logos ||
             Plan(Hand(5,[],shu,logos,swire)).Name != swire ||
             Plan(Hand(2,[],swire)) is not { Op:"buy", Hold:false } ||
-            Plan(Hand(2,[swire],swire)).Op != "sell" ||
+            Plan(Hand(2,[swire],swire)) is not { Op:"buy", Hold:false } ||
             Plan(Hand(5,[],"灰喉")).Op != "refresh" ||
             Plan(Hand(5,[],shu,logos),999).Op != "refresh") throw new Exception("Vision hand ranking");
+        var rich = Hand(1,[],"灰喉") with { Shop=new(15,6,null,[new(1,"灰喉",false,3,false)]) };
+        if (Plan(rich) is not { Op:"buy", Name:"灰喉", Hold:false })
+            throw new Exception("Last slot must also trade non-income candidates");
         const string grey = ReverseCycle.Greyy;
         var stuck = Hand(3,[grey,grey],swire);
         eligible = [..eligible, eligible[0] with { Name=grey }];
@@ -559,6 +615,7 @@ internal static class CurrentRosterTests
         TestReverseSteps();
         TestReverseCycle();
         TestIncomeHands();
+        TestDirectAndMimic();
         TestSwireCoins();
         TestGreyy();
         TestTerminal();
@@ -651,7 +708,7 @@ internal static class CurrentRosterTests
         var speed = window.FindControl<Slider>("CycleSpeed")!;
         var coin = window.FindControl<Slider>("CoinSpeed")!;
         var intervals = window.FindControl<TextBlock>("CycleIntervals")!;
-        if (coin.Value != 3 || speed.Value != 1.5 || !speed.IsEffectivelyVisible ||
+        if (window.FindControl<ComboBox>("ReverseMode")!.SelectedIndex != 0 || coin.Value != 3 || speed.Value != 1.5 || !speed.IsEffectivelyVisible ||
             intervals.Text != "刷新 233 · 动作 280 ms") throw new Exception("Default cycle speed");
         speed.Value = speed.Maximum;
         if (intervals.Text != "刷新 17 · 动作 17 ms" || window.FindControl<ComboBox>("ReverseMethod")!.SelectedIndex != 1)

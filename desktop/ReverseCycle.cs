@@ -49,10 +49,8 @@ internal sealed partial class ReverseCycle
         if (holdings.FirstOrDefault(u => !Accumulate(u.Name)) is { } finished) return Release(finished);
         var weakest = holdings.FirstOrDefault();
         if (free <= 0) return weakest != null ? Release(weakest) : throw new InvalidOperationException("备战区已满");
-        // With just two usable cells one must stay empty, so never park a singleton.
+        bool assisted = mimic && ReadyMimic(roster) != null;
         bool canPair = free + holdings.Length >= 3;
-        if (!canPair && weakest != null) return Release(weakest);
-
         bool CompleteGreyy(ShopOffer o) => o.Name == Greyy && Copies(roster, Greyy) == 2;
         var offers = shop.Offers.Where(o => !o.Item && !Planned(o.Name) && o.Price <= shop.Gold &&
                 (o.Name == Swire && UseSwire || candidates.Any(c => c.Name == o.Name) &&
@@ -63,7 +61,7 @@ internal sealed partial class ReverseCycle
             .ThenBy(o => Priority(o.Name));
         foreach (var offer in offers)
         {
-            bool hold = canPair && Accumulate(offer.Name);
+            bool hold = Accumulate(offer.Name) && (canPair || assisted && CanMimic(offer.Name, bonds));
             int copies = Copies(roster, offer.Name);
             bool protectedCopy = roster.Units.Any(u => u.Name == offer.Name && u.Elite == false &&
                 (u.Row >= 0 || u.Equipment.Length != 0));
@@ -75,17 +73,8 @@ internal sealed partial class ReverseCycle
             }
             else if (free == 1)
             {
-                // Make room only if the resulting hand outranks what we already keep.
-                if (hold && holdings.FirstOrDefault(u => u.Name != offer.Name) is { } other)
-                {
-                    int low = Copies(roster, other.Name);
-                    if (copies + 1 > low || copies + 1 == low && Priority(offer.Name) < Priority(other.Name))
-                        return Release(other);
-                }
-                // Borrow the reserved cell for one trade, then sell only the new instance.
-                if (offer.Name == Swire || shop.Gold < 10 && Accumulate(offer.Name))
-                    return new("buy", offer.Slot, offer.Name);
-                continue;
+                // Use the last cell only for an immediate merge or a sale of the new ID.
+                hold = !protectedCopy && copies == 1 && assisted && CanMimic(offer.Name, bonds);
             }
             return new("buy", offer.Slot, offer.Name, Hold: hold);
         }
@@ -93,8 +82,6 @@ internal sealed partial class ReverseCycle
         if (shop.Gold < (vision ? 2 : 3)) throw new InvalidOperationException("资金不足，无法购买收益干员");
         if (!UseSwire && shop.Gold < 10 && !(vision && candidates.Any(o => o.Name is "逻各斯" or "黍")))
             throw new InvalidOperationException("低于 10 金且所选盟约无收益干员，请勾选炎或先赚钱");
-        if (!UseSwire && free == 1 && weakest == null && !vision)
-            throw new InvalidOperationException("仅余一个空位，请腾出备战区");
         return new("refresh", 0);
     }
 
@@ -139,7 +126,7 @@ internal sealed partial class ReverseCycle
             return new("reward", choice.Slot, choice.Name,
                 Terminal: Planned(choice.Name) && Missing(goals, roster)[choice.Name] > 0);
         }
-        if (!Initialized && goals.Length == 0 && !mimic && selected != null && selected.All(name => bonds.Any(b => b.Name == name && b.Stacks >= 999)))
+        if (!Initialized && goals.Length == 0 && selected != null && selected.All(name => bonds.Any(b => b.Name == name && b.Stacks >= 999)))
             return new("done", 0);
         // Preserve pre-existing items (including worn and overflow gear) and never discard by tier alone.
         var drop = roster.LoosePositions?.FirstOrDefault(p => p.Instance != 0 && !originalItems.Contains(p.Instance)
@@ -175,6 +162,7 @@ internal sealed partial class ReverseCycle
             if (refreshedForCoins) throw new InvalidOperationException("同步后仍未定位盟约之币，请检查装备区是否已满");
             return new("refresh", 0);
         }
+        if (PlanMimic(roster, shop, bonds) is { } assist) return assist;
         if (goals.Length > 0 && Deploy(roster, catalog ?? []) is { } deploy) return deploy;
         if (!Initialized)
         {
@@ -188,7 +176,7 @@ internal sealed partial class ReverseCycle
         if (allocation is { Op: "discard" or "give" }) return allocation;
         if (Collect(roster, shop, bonds) is { } purchase) return purchase;
         if (allocation != null) return allocation;
-        if (!mimic && !Missing(goals, roster).Values.Any(n => n > 0) && selected != null && (selected.All(name => targets.Any(b => b.Name == name && b.Stacks >= 999)) ||
+        if (!Missing(goals, roster).Values.Any(n => n > 0) && selected != null && (selected.All(name => targets.Any(b => b.Name == name && b.Stacks >= 999)) ||
             candidates.Length == 0 && !UseSwire))
             return new("done", 0);
         return Trade(roster, shop, bonds, candidates);
@@ -210,8 +198,15 @@ internal sealed partial class ReverseCycle
             return after.Units.Any(u => u.Instance == move.Target && u.Name == move.Name && u.Row == move.Row && u.Col == move.Col);
         if (move.Op == "buy" && move.Gear == Mimic)
             return !shop.Offers.Any(o => o.Slot == move.Slot && o.Name == Mimic) &&
-                (shop.Gold < old.Gold || (after.Loose?.Count(n => n == Mimic) ?? 0) > (before.Loose?.Count(n => n == Mimic) ?? 0));
-        if (move.Op == "give") return Given(move, before, after);
+                ReadyMimic(after) is { } received && before.EquipmentIds?.Contains(received.Instance) != true;
+        if (move.Op == "give")
+        {
+            if (move.Gear != Mimic) return Given(move, before, after);
+            // Both the exact item and the original pair must disappear before processing rewards.
+            if (move.Item is not uint item || after.EquipmentIds == null || after.EquipmentIds.Contains(item) ||
+                !before.Units.Any(u => u.Instance == move.Target && u.Name == move.Name && u.Elite == false) ||
+                Copies(before, move.Name) != 2 || Copies(after, move.Name) != 0) return false;
+        }
         if (move.Op == "discard")
             return move.Discard is uint id && before.LoosePositions?.Any(p => p.Instance == id && p.Name == move.Name) == true &&
                 after.EquipmentIds is { } ids && !ids.Contains(id);

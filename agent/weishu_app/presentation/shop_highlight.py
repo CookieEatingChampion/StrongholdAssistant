@@ -128,6 +128,7 @@ class ShopHighlight(QObject):
         self._purchases = set()
         self._fast = False
         self.preview = False
+        self.reverse_direct = False
         self.geometry = (1., 0, 0)
         self._offers = None
         self._collapsed = False
@@ -369,7 +370,7 @@ class ShopHighlight(QObject):
         return self.device() == capture_devices.CaptureDevice.PC or self.game_in_foreground()
 
     def _capture(self) -> None:
-        if not self.running or self.direct or self._working:
+        if self.reverse_direct or not self.running or self.direct or self._working:
             return
         if not self.target_ids():
             self._result = None

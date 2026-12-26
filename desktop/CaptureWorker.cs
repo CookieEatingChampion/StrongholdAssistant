@@ -34,6 +34,10 @@ internal sealed class CaptureWorker : IDisposable
     internal Task<bool> ExecuteReverseAsync(int ticket, double speed = 1, int[]? keys = null) =>
         RequestAsync<bool>(id => new { action = "reverseExecute", id, ticket, speed, keys }, 10);
 
+    internal Task<bool> ExecuteDirectAsync(long hwnd, string op, string method, ReverseGesture gesture,
+        double speed = 1, int[]? keys = null) =>
+        RequestAsync<bool>(id => new { action = "reverseDirect", id, hwnd, op, method, gesture, speed, keys }, 10);
+
     internal Task<bool> ReleaseReverseAsync() =>
         RequestAsync<bool>(id => new { action = "reverseRelease", id }, 15);
 

@@ -54,8 +54,6 @@ internal sealed partial class ReverseCycle
                 .OrderByDescending(o => Copies(roster, o.Name)).FirstOrDefault();
             if (offer != null) return new("buy", offer.Slot, offer.Name, Hold: true, Terminal: true);
         }
-        if (mimic && shop.Gold >= 10 && shop.Offers.FirstOrDefault(o => o.Item && o.Name == Mimic && o.Price <= shop.Gold) is { } item)
-            return new("buy", item.Slot, item.Name, Gear: Mimic);
         return null;
     }
 }

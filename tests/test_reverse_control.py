@@ -84,6 +84,37 @@ class ReverseControlTests(unittest.TestCase):
             control.reverse_request(self.execute)
         self.mouse.post_swipe.assert_not_called()
 
+    @patch.object(control.reverse_native, "send")
+    def test_direct_never_reads_images(self, send):
+        request = dict(self.request, action="reverseDirect", gesture=self.gesture, op="refresh")
+        control.reverse_request(request)
+        control.reverse_request(dict(request, op="give", gesture=dict(self.gesture, end=(840,608))))
+        self.connect.assert_not_called()
+        self.reader.assert_not_called()
+        control.locate.assert_not_called()
+        self.assertEqual(send.call_count, 2)
+        with self.assertRaises(ValueError):
+            control.reverse_request(dict(request, op="sell"))
+        with self.assertRaises(ValueError):
+            control.reverse_request(dict(request, gesture=dict(self.gesture, start=(1600,0))))
+        self.assertEqual(send.call_count, 2)
+
+    @patch.object(control.reverse_native, "sleep")
+    def test_direct_client_coordinates_and_cleanup(self, delay):
+        native = control.reverse_native
+        api = Mock()
+        with patch.object(native.ctypes, "WinDLL", create=True, return_value=api):
+            native.send(88, self.gesture, "PostMessageWithCursorPos", "buy", 1, self.check)
+            clicks = [args.args[3] for args in api.PostMessageW.call_args_list if args.args[1] == 0x201]
+            self.assertEqual(clicks, [(770 << 16) | 936] * 2)
+            drag = dict(self.gesture, end=(840,608))
+            native.send(88, drag, "PostMessageWithCursorPos", "give", 1, self.check)
+            self.assertEqual(api.PostMessageW.call_args.args[1:], (0x202, 0, (608 << 16) | 840))
+            self.check.side_effect = [None, None, RuntimeError("cancelled")]
+            with self.assertRaises(RuntimeError):
+                native.send(88, drag, "Seize", "give", 1, self.check)
+            self.assertEqual(api.mouse_event.call_args_list, [call(2,0,0,0,0),call(4,0,0,0,0)])
+
     def test_once(self):
         self.request.update(op="refresh", slot=0)
         self.assertEqual(control.reverse_request(self.request)["ticket"], 15)

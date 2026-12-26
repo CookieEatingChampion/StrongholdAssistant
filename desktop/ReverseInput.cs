@@ -13,6 +13,16 @@ internal static class ReverseInput
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetClientRect(nint hwnd, out Rect rect);
+    internal static ReverseGesture Calculate(nint hwnd, ReverseGeometry geometry, CurrentRoster roster,
+        string op, int slot, ReverseMove? move)
+    {
+        if (!GetClientRect(hwnd, out var rect)) throw new InvalidOperationException("无法获取游戏客户区");
+        return geometry.Locate(rect.Right, rect.Bottom, roster, op, slot, move);
+    }
+
     internal static bool Foreground(nint game) => GetForegroundWindow() == game;
     internal static bool EscapeHeld => GetAsyncKeyState(27) < 0;
 

@@ -61,7 +61,7 @@ def main(game) -> None:
             self.latest_frame = frame
 
         def poll_round(self):
-            if self.overlay.preview or self.round_busy or self.captures.activeThreadCount():
+            if self.overlay.reverse_direct or self.overlay.preview or self.round_busy or self.captures.activeThreadCount():
                 return
             device = self.device
             frame, self.latest_frame = self.latest_frame, None
@@ -98,6 +98,8 @@ def main(game) -> None:
         @Slot(str)
         def receive(self, line: str) -> None:
             request = json.loads(line)
+            if request.get("action") in ("reverseDirect", "reverseRelease", "reverseLocate"):
+                self.overlay.reverse_direct = request["action"] == "reverseDirect"
             if request.get("action") == "shopChanged":
                 self.overlay.sync_offers(request["offers"])
                 return
@@ -119,7 +121,7 @@ def main(game) -> None:
             if request.get("action") == "warmup" and request.get("connect"):
                 self.device = CaptureDevice(request["device"])
                 self.round_timer.start()
-            if request.get("action") in ("capture", "reverseLocate", "reverseExecute", "reverseRelease", "sceneCapture", "openingCapture", "recognize", "warmup"):
+            if request.get("action") in ("capture", "reverseLocate", "reverseExecute", "reverseRelease", "reverseDirect", "sceneCapture", "openingCapture", "recognize", "warmup"):
                 self.captures.start(lambda: self.capture(request))
                 return
 

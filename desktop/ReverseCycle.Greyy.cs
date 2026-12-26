@@ -58,12 +58,7 @@ internal sealed partial class ReverseCycle
             .ThenByDescending(x => x.Value).ThenBy(x => x.Offer.Price);
         if (offers.FirstOrDefault().Offer is not { } best) return null;
         var bench = roster.Units.Where(u => u.Row < 0).ToArray();
-        if (bench.Length >= 9)
-        {
-            var spare = bench.Where(u => retained.Contains(u.Instance) && u.Equipment.Length == 0)
-                .OrderBy(u => Copies(roster, u.Name)).ThenByDescending(u => Priority(u.Name)).FirstOrDefault();
-            return spare == null ? null : Release(spare);
-        }
+        if (bench.Length >= 9) return null;
         return new("buy", best.Slot, best.Name, Receiver: true);
     }
 

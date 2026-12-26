@@ -551,20 +551,55 @@
                   <Border Height="1" Background="#308294AE"/>
                   <WrapPanel ItemSpacing="24">
                     <CheckBox Name="CatchGreyy" Content="抓取承曦格雷伊" ToolTip.Tip="手套和狙击镜优先给常驻备战干员，满栏时销毁新装备。"/>
-                    <CheckBox Name="CatchMimic" Content="抓取拟态物质" ToolTip.Tip="此操作可能导致装备溢出"/>
+                    <CheckBox Name="CatchMimic" Content="拟态物质 · 自动三合一" ToolTip.Tip="对子优先使用，空闲时最多预留一件。此操作可能导致装备溢出"/>
                     <CheckBox Name="CatchTerminal" Content="抓取终端" ToolTip.Tip="读取小队规划器的上场及备战名单，按全精锐补齐。"/>
                   </WrapPanel>
-                  <TextBlock IsVisible="{Binding IsChecked, ElementName=CatchMimic}" Text="此操作可能导致装备溢出" Foreground="#C67709"/>
+                  <TextBlock IsVisible="{Binding IsChecked, ElementName=CatchMimic}" Text="此操作可能导致装备溢出。自动用于诗怀雅、逻各斯、黍的对子。" Foreground="#C67709"/>
                   <TextBlock Name="TerminalStatus" TextWrapping="Wrap" IsVisible="{Binding IsChecked, ElementName=CatchTerminal}"/>
                 </StackPanel>
               </Border>
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <TextBlock Text="Maa 鼠标控制" VerticalAlignment="Center"/>
+              <WrapPanel ItemSpacing="12" LineSpacing="4">
+                <TextBlock Text="定位方式" VerticalAlignment="Center"/>
+                <ComboBox Name="ReverseMode" SelectedIndex="0" MinWidth="190">
+                  <ComboBoxItem Content="网络极速 · Win32"/>
+                  <ComboBoxItem Content="图像兼容 · Maa"/>
+                </ComboBox>
+                <TextBlock Text="鼠标控制" VerticalAlignment="Center"/>
                 <ComboBox Name="ReverseMethod" SelectedIndex="1" MinWidth="320">
                   <ComboBoxItem Content="Seize · 前台鼠标"/>
                   <ComboBoxItem Content="PostMessageWithCursorPos · 默认"/>
                 </ComboBox>
-              </StackPanel>
+              </WrapPanel>
+              <Expander Name="ReverseLayout" Header="网络坐标设置" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="按游戏窗口选择排列。备战区与装备栏分别设置，网络模式不识别画面。先确认商店展开、方向及缩放，避免误买误卖。" TextWrapping="Wrap"/>
+                  <WrapPanel ItemSpacing="12" LineSpacing="6">
+                    <ComboBox Name="ReverseScale" SelectedIndex="0">
+                      <ComboBoxItem Content="商店 90%"/>
+                      <ComboBoxItem Content="商店 100%"/>
+                      <ComboBoxItem Content="沿用高亮缩放和偏移"/>
+                    </ComboBox>
+                    <ComboBox Name="ReverseBench" SelectedIndex="0">
+                      <ComboBoxItem Content="备战区 · 右起"/>
+                      <ComboBoxItem Content="备战区 · 左起"/>
+                    </ComboBox>
+                    <ComboBox Name="ReverseGear" SelectedIndex="0">
+                      <ComboBoxItem Content="装备 · 右起 0–4"/>
+                      <ComboBoxItem Content="装备 · 左起 0–4"/>
+                      <ComboBoxItem Content="装备 · 右起 1–5"/>
+                      <ComboBoxItem Content="装备 · 左起 4–8"/>
+                    </ComboBox>
+                    <ComboBox Name="ReverseField" SelectedIndex="0">
+                      <ComboBoxItem Content="场地中心 · 第 3 列"/>
+                      <ComboBoxItem Content="场地中心 · 第 3.5 列"/>
+                      <ComboBoxItem Content="场地中心 · 第 5 列"/>
+                      <ComboBoxItem Content="场地中心 · 第 5.5 列"/>
+                    </ComboBox>
+                    <CheckBox Name="ReverseHalf" Content="备战区左偏半格"/>
+                  </WrapPanel>
+                  <TextBlock Name="ReverseGridPreview" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Expander>
               <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="4">
                 <TextBlock Grid.Row="1" Text="整体速度" VerticalAlignment="Center"/>
                 <Slider Grid.Row="1" Grid.Column="1" Name="CycleSpeed" Minimum="1" Maximum="25" Value="1.5"
