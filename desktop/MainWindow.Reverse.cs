@@ -79,7 +79,7 @@ internal static class ReverseSteps
 
 public sealed partial class MainWindow
 {
-    private readonly Queue<string> reverseHistory = new();
+
     private bool restartingElevated;
     private void RestartReverseElevated(object? sender, RoutedEventArgs e)
     {
@@ -93,26 +93,29 @@ public sealed partial class MainWindow
         }
         catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
         {
-            ReverseHistory.Text = "已取消管理员授权，当前助手继续运行。";
+            RecordReverse("已取消管理员授权，当前助手继续运行。");
         }
-        catch (Exception error) { ReverseHistory.Text = $"重启失败 · {error.Message}"; }
+        catch (Exception error) { RecordReverse($"重启失败 · {error.Message}"); }
     }
 
     private LiveBans? ReverseBans(MatchProgress progress) =>
         progress.Bans ?? (OpeningPage.SelectedBonds is { Length: > 0 } selected ? new(selected, null) : null);
 
-    private HashSet<string>? SelectedBonds()
-    {
-        var boxes = ReverseChecks.Children.OfType<CheckBox>().ToArray();
-        return boxes.All(b => b.IsChecked == true) ? null :
-            boxes.Where(b => b.IsChecked == true).Select(b => (string)b.Content!).ToHashSet();
-    }
+    private HashSet<string> SelectedBonds() => ReverseChecks.Children.OfType<CheckBox>()
+        .Where(b => b.IsChecked == true).Select(b => (string)b.Content!).ToHashSet();
+
+    private TerminalGoal[] TerminalGoals(string? mapId) => CatchTerminal.IsChecked != true ? [] :
+        _simulator.Slots.Concat(_simulator.Bench).Where(s => s.Unit != null)
+            .Select(s => new TerminalGoal(s.Unit!.Operator.Name,
+                !s.Bench && _simulator.Board.Id == mapId ? s.Index : -1)).ToArray();
 
     private OperatorData[] ReverseCandidates(MatchProgress progress) =>
-        ReverseCycle.Candidates(_simulator.Catalog?.Operators ?? [], progress.Bonds, ReverseBans(progress), SelectedBonds());
+        ReverseCycle.Candidates(_simulator.Catalog?.Operators ?? [], progress.Bonds, ReverseBans(progress), SelectedBonds(), CatchGreyy.IsChecked == true);
 
     private void BindReverse()
     {
+        foreach (var name in ReverseCycle.TargetBonds)
+            ReverseChecks.Children.Add(new CheckBox { Content = name, IsChecked = true });
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         long nextCheck = 0;
         void ShowSpeed()
@@ -146,20 +149,30 @@ public sealed partial class MainWindow
             }
             var monitor = ScenePage.Monitor;
             var progress = monitor.Progress;
-            if (ReverseChecks.Children.Count == 0 && _simulator.Catalog is { } catalog)
-                foreach (var bond in catalog.Bonds)
-                    ReverseChecks.Children.Add(new CheckBox { Content = bond.Name, IsChecked = true, MinWidth = 94 });
             var selected = SelectedBonds();
-            ReverseTargets.Header = selected == null ? "倒转盟约　·　全部" :
-                $"倒转盟约　·　已选 {selected.Count} 项　{string.Join("、", selected.Take(6))}{(selected.Count > 6 ? "…" : "")}";
+            TargetSummary.Text = $"倒转盟约　{selected.Count} / {ReverseCycle.TargetBonds.Length}";
+            var plan = TerminalGoals(progress.MapId);
+            TerminalStatus.Text = plan.Length == 0 ? "请先在小队规划器放入目标干员" :
+                $"小队规划器 · {plan.Length} 名精锐目标，等待同步";
             var pool = ReverseCandidates(progress);
-            ReversePoolTitle.Text = $"获得时干员 · {pool.Length} 名　{(ReverseBans(progress) == null ? "未同步禁用" : "已过滤禁用")} · 已按目标盟约筛选";
+            if (selected.Contains("炎") && !plan.Any(g => g.Name == ReverseSteps.Name) &&
+                _simulator.Catalog?.Operators.FirstOrDefault(o => o.Name == ReverseSteps.Name) is { } swire &&
+                !pool.Contains(swire)) pool = [swire, ..pool];
+            ReversePoolTitle.Text = $"倒转候选 · {pool.Length} 名　{(ReverseBans(progress) == null ? "未同步禁用" : "已过滤禁用")} · 已按目标盟约筛选";
             var cards = pool.Select(o => _simulator.FindOperator(o.Id)).OfType<OperatorCard>().ToArray();
             if (!cards.SequenceEqual(portraits)) ReversePool.ItemsSource = portraits = cards;
             if (monitor.PreparationSnapshot() is not { } data)
             {
                 ReverseLive.Text = ScenePage.Listening ? monitor.Status : "监听未开启 · 请先到「局内辅助」启动进程";
                 return;
+            }
+            if (plan.Length > 0)
+            {
+                var missing = ReverseCycle.Missing(plan, data.Roster).Where(p => p.Value > 0).ToArray();
+                var detail = string.Join("　", missing.Select(p => $"{p.Key} ×{p.Value}"));
+                TerminalStatus.Text = $"全精锐 · 还需 {missing.Sum(p => p.Value)} 张　{detail}" +
+                    (progress.MapId == null ? "　地图未同步，暂留备战区" :
+                    data.Roster.Units.Count(u => u.Row >= 0) is 0 or >= 8 ? "　暂无可确认的上场位，暂留备战区" : "");
             }
             var layers = string.Join("　", data.Progress.Bonds.Where(b => b.Stacks > 100).OrderByDescending(b => b.Stacks)
                 .Select(b => $"{b.Name} {b.Stacks}{(b.Active ? "" : "（未激活）")}"));
@@ -177,14 +190,7 @@ public sealed partial class MainWindow
     // Only scale pacing. Gesture timing, cancellation and receipt timeouts are independent.
     private int IntervalMs(int baseline) => Math.Max(17, (int)Math.Round(baseline / CycleSpeed.Value));
 
-    private void RecordReverse(string text)
-    {
-        var line = $"{DateTime.Now:HH:mm:ss}　{text}";
-        reverseHistory.Enqueue(line);
-        if (reverseHistory.Count > 10) reverseHistory.Dequeue();
-        ReverseHistory.Text = string.Join("\n", reverseHistory.Reverse());
-        AppendLog("电表倒转", text);
-    }
+    private void RecordReverse(string text) => AppendLog("电表倒转", text);
 
     private async void ReverseStep(object? sender, RoutedEventArgs e)
     {
@@ -195,12 +201,18 @@ public sealed partial class MainWindow
             return;
         }
         var selected = SelectedBonds();
-        if (mode == "loop" && selected is { Count: 0 })
+        var goals = TerminalGoals(ScenePage.Monitor.Progress.MapId);
+        if (mode == "loop" && CatchTerminal.IsChecked == true && goals.Length == 0)
+        {
+            RecordReverse("小队规划器为空，请先设置终端阵容");
+            return;
+        }
+        if (mode == "loop" && selected.Count == 0 && goals.Length == 0 && CatchMimic.IsChecked != true)
         {
             RecordReverse("请至少勾选一个倒转盟约");
             return;
         }
-        var cycle = mode == "loop" ? new ReverseCycle(selected) : null;
+        var cycle = mode == "loop" ? new ReverseCycle(selected, CatchMimic.IsChecked == true, goals) : null;
         bool auto = mode == "auto" || cycle != null;
         using var run = new CancellationTokenSource();
         reverseRun = run;
@@ -229,7 +241,7 @@ public sealed partial class MainWindow
                 run.Token.ThrowIfCancellationRequested();
                 if (ReverseInput.EscapeHeld || !ReverseInput.Foreground(game)) throw new OperationCanceledException();
                 await _capture.ExecuteReverseAsync(first.Ticket);
-                RecordReverse("启动倒转 · 已刷新，读取局内数据");
+                RecordReverse("启动倒转 · 读取局内数据");
                 await Task.Delay(IntervalMs(350), run.Token);
                 for (int i = 0; i < 35 && monitor.PreparationSnapshot() == null; i++)
                     await Task.Delay(100, run.Token);
@@ -252,6 +264,8 @@ public sealed partial class MainWindow
                     retryCoin = null;
                     retries = 0;
                 }
+                if (cycle != null && goals.Length > 0)
+                    cycle.Map = _simulator.Catalog?.Maps.FirstOrDefault(m => m.Id == data.Progress.MapId);
                 var move = cycle?.Next(before, data.Progress.Bonds, ReverseCandidates(data.Progress), _simulator.Catalog?.Operators, ReverseBans(data.Progress));
                 if (auto && !deferred && ReverseSteps.Coins(before) > 0 &&
                     !before.Units.Any(u => ReverseSteps.Eligible("equip", u)))
@@ -272,7 +286,7 @@ public sealed partial class MainWindow
                 }
                 int slot = move?.Slot ?? ReverseSteps.Slot(op, before);
                 var name = move?.Name ?? ReverseSteps.Name;
-                string label = op switch { "buy" => "购买" + name, "reward" => "领取奖励 · " + name,
+                string label = op switch { "deploy" => "上场" + name, "buy" => "购买" + name, "reward" => "领取奖励 · " + name,
                     "give" => $"{move!.Gear} → {name}", "discard" => "销毁" + name, "equip" => "消耗盟约之币", "sell" => "售出" + name, _ => "刷新" };
                 if (move?.Receiver == true) label = "购买身份牌目标 · " + name;
                 if (move?.Gear == ReverseCycle.Badge && _simulator.Catalog?.Operators.FirstOrDefault(o => o.Name == name) is { } recipient)
@@ -288,7 +302,7 @@ public sealed partial class MainWindow
                 ReverseGesture gesture;
                 try
                 {
-                    gesture = await _capture.LocateReverseAsync(game, op, slot, method, before, move?.Sale, move?.Discard, move?.Item, move?.Target, reuse: auto).WaitAsync(run.Token);
+                    gesture = await _capture.LocateReverseAsync(game, op, slot, method, before, move?.Sale, move?.Discard, move?.Item, move?.Target, reuse: auto, row: move?.Row ?? -1, col: move?.Col ?? -1).WaitAsync(run.Token);
                     missing = 0;
                 }
                 catch (InvalidOperationException ex) when (op is "equip" or "discard" or "give" &&
@@ -335,7 +349,7 @@ public sealed partial class MainWindow
                 {
                     steps++;
                     cycle?.Refreshed();
-                    RecordReverse($"刷新已执行 · 金币 {data.Shop.Gold} · 盟约之币 {ReverseSteps.Coins(before)}");
+                    AppendLog("倒转刷新", $"刷新已执行 · 金币 {data.Shop.Gold} · 盟约之币 {ReverseSteps.Coins(before)}");
                     if (!auto) break;
                     await Task.Delay(IntervalMs(350), run.Token);
                     continue;

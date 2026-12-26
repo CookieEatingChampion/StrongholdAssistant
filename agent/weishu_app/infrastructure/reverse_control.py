@@ -116,7 +116,8 @@ def reverse_request(request):
             for attempt in range(4):
                 try:
                     gesture = locate(frame, request["op"], request["slot"], request.get("benchTiers"),
-                                     request.get("targets"), request.get("loose"), request.get("fieldTiers"))
+                                     request.get("targets"), request.get("loose"), request.get("fieldTiers"),
+                                     request.get("destination"))
                     break
                 except ShopNotReady:
                     if attempt == 3:
@@ -146,7 +147,7 @@ def reverse_request(request):
         if op in ("sell", "discard") and request.get("keys"):
             _afa_sell(hwnd, gesture, request["keys"])
             return True
-        if op in ("equip", "discard", "give"):
+        if op in ("equip", "discard", "give", "deploy"):
             speed = max(.5, min(3., float(request.get("speed", 1)))) if op == "equip" else 1
             _drag_coin(controller, hwnd, gesture, speed)
             if op == "give" and len(worn) == 2:

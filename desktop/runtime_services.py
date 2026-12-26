@@ -124,7 +124,7 @@ def handle_runtime(game, request: dict):
                     item["tier"] = item_tiers.get(item["name"])
                     item["give"] = bool(request.get("item") and item["instance"] == request["item"])
                     item["discard"] = bool(request.get("discard") and item["instance"] == request["discard"])
-            if request["action"] == "reverseLocate" and request["op"] in ("equip", "sell", "give"):
+            if request["action"] == "reverseLocate" and request["op"] in ("equip", "sell", "give", "deploy"):
                 tiers = {op.name: op.tier for op in game.operators.values()}
                 units = request["units"]
                 if request["op"] == "give":

@@ -203,6 +203,27 @@ class ReversePointTests(unittest.TestCase):
         self.assertIsNone(points.replacement_confirmation_point(frame, right))
         self.assertEqual(points.replacement_confirmation_point(frame.scaled(1600,900), (1126,714)), (1126,714))
 
+    def test_deploy_reserve_to_empty_field(self):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        badges = [Badge(612,164,2,.90,11), Badge(680,164,6,.83,11), Badge(208,405,5,.92,11)]
+        field = {(1,3):2, (1,4):6}
+        with patch.object(points, "scan", return_value=badges):
+            gesture = points.locate(self.frame(), "deploy", 0, {0:5}, [(-1,0,5)], [], field, [2,4])
+            self.assertEqual(gesture["start"], (239,462))
+            self.assertEqual(gesture["end"], (726,341))
+            for dest in ([1,3], [4,1], None):
+                with self.assertRaises(ValueError):
+                    points.locate(self.frame(), "deploy", 0, {0:5}, [(-1,0,5)], [], field, dest)
+        with self.assertRaises(ValueError):
+            points._deploy(1280, [1,2], [], field)
+
+    def test_discard_new_greyy_gear(self):
+        import numpy as np
+        from weishu_app.infrastructure.scene_geometry import Badge
+        for name, tier in [("灵巧涡轮手套",2),("精准狙击镜",3)]:
+            gear = [dict(col=0, name=name, tier=tier, discard=True)]
+            self.assertEqual(points._discard_cell(np.zeros((720,1280,3)), [Badge(845,333,tier,.9,11)], gear, 0), (872.5,401))
+
     def test_field_and_non_swire(self):
         from weishu_app.infrastructure.scene_geometry import Badge
         badges = [Badge(612,164,2,.90,11), Badge(680,164,6,.83,11)]

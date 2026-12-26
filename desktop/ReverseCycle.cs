@@ -1,13 +1,18 @@
 namespace StrongholdAssistant.Desktop;
 
 internal sealed record ReverseMove(string Op, int Slot, string Name = "", uint? Sale = null, uint? Discard = null, bool Hold = false,
-    bool Receiver = false, uint? Item = null, uint? Target = null, string Gear = "");
+    bool Receiver = false, uint? Item = null, uint? Target = null, string Gear = "", bool Terminal = false, int Row = -1, int Col = -1);
 
 internal sealed partial class ReverseCycle
 {
     private readonly HashSet<string>? selected;
-    internal ReverseCycle(HashSet<string>? selected = null) => this.selected = selected;
-    private bool UseSwire => selected == null || selected.Contains("炎");
+    internal ReverseCycle(HashSet<string>? selected = null, bool mimic = false, TerminalGoal[]? goals = null)
+    {
+        this.selected = selected;
+        this.mimic = mimic;
+        this.goals = goals ?? [];
+    }
+    private bool UseSwire => !Planned(Swire) && (selected == null || selected.Contains("炎"));
     private readonly Queue<(uint Id, string Name)> sales = new();
     private HashSet<uint>? originalItems;
     private CurrentRoster? waitingCoins;
@@ -31,14 +36,14 @@ internal sealed partial class ReverseCycle
 
     private ReverseMove Trade(CurrentRoster roster, LiveShop shop, LiveBond[] bonds, OperatorData[] candidates)
     {
-        bool vision = (selected == null || selected.Contains("远见")) && bonds.Any(b => b.Name == "远见" && b.Stacks < 999);
+        bool vision = (!Planned("黍") || !Planned("逻各斯")) && (selected == null || selected.Contains("远见")) && bonds.Any(b => b.Name == "远见" && b.Stacks < 999);
         bool needBadges = candidates.Any(o => o.Name == Greyy);
         bool Accumulate(string name) => name == Swire && UseSwire || name == Greyy && needBadges || vision && name is "逻各斯" or "黍";
         bool waitingBadge = recipient == null && roster.Loose?.Contains(Badge) == true;
         var bench = roster.Units.Where(u => u.Row < 0).ToArray();
         int free = 10 - bench.Length;
         var holdings = bench.Where(u => u.Instance != 0 && u.Elite == false && u.Equipment.Length == 0 &&
-                Priority(u.Name) >= 0 && (Accumulate(u.Name) || retained.Contains(u.Instance)))
+                !Planned(u.Name) && Priority(u.Name) >= 0 && (Accumulate(u.Name) || retained.Contains(u.Instance)))
             .OrderBy(u => Copies(roster, u.Name)).ThenByDescending(u => Priority(u.Name)).ToArray();
         // Sell off our outstanding income cards when the last purchase reaches the cap.
         if (holdings.FirstOrDefault(u => !Accumulate(u.Name)) is { } finished) return Release(finished);
@@ -49,7 +54,7 @@ internal sealed partial class ReverseCycle
         if (!canPair && weakest != null) return Release(weakest);
 
         bool CompleteGreyy(ShopOffer o) => o.Name == Greyy && Copies(roster, Greyy) == 2;
-        var offers = shop.Offers.Where(o => !o.Item && o.Price <= shop.Gold &&
+        var offers = shop.Offers.Where(o => !o.Item && !Planned(o.Name) && o.Price <= shop.Gold &&
                 (o.Name == Swire && UseSwire || candidates.Any(c => c.Name == o.Name) &&
                 (shop.Gold >= 10 || CompleteGreyy(o) || o.Name != Greyy && Accumulate(o.Name)) &&
                 !(o.Name == Greyy && waitingBadge && !CompleteGreyy(o)) &&
@@ -93,13 +98,15 @@ internal sealed partial class ReverseCycle
         return new("refresh", 0);
     }
 
-    internal static OperatorData[] Candidates(OperatorData[] operators, LiveBond[] bonds, LiveBans? bans, HashSet<string>? selected = null)
+    internal static OperatorData[] Candidates(OperatorData[] operators, LiveBond[] bonds, LiveBans? bans, HashSet<string>? selected = null, bool greyy = false)
     {
         var capped = bonds.Where(b => b.Stacks >= 999).Select(b => b.Name).ToHashSet();
         var targets = selected == null ? bonds : bonds.Where(b => selected.Contains(b.Name)).ToArray();
         bool needBadges = bonds.Length == 0 || operators.Any(o => Allowed(o, bans) && CanReceive(o) && Gain(o, targets, 3) > 0);
         bool Included(OperatorData o) => selected == null || o.Bonds.Any(selected.Contains);
-        return operators.Where(o => Allowed(o, bans) && (o.Name == Greyy ? Included(o) && needBadges :
+        bool skipAosta = bonds.Any(b => b.Name == "奇迹" && b.Stacks > 328);
+        return operators.Where(o => Allowed(o, bans) && !(skipAosta && o.Name == "奥斯塔") &&
+            (o.Name == Greyy ? greyy && needBadges :
             o.GainBonds is { } gains && (gains.Length == 0 ? Included(o) :
                 gains.Any(b => !capped.Contains(b) && (selected == null || selected.Contains(b)))))).ToArray();
     }
@@ -126,11 +133,13 @@ internal sealed partial class ReverseCycle
         {
             var choice = choices.Where(o => !o.Item && o.Name is not ("缪尔赛思" or "缪尔赛斯" or "待确认")
                     && Copies(roster, o.Name) < 2)
-                .OrderBy(o => roster.Units.Any(u => u.Name == o.Name)).FirstOrDefault()
+                .OrderBy(o => Planned(o.Name)).ThenBy(o => o.Name == Greyy)
+                .ThenBy(o => roster.Units.Any(u => u.Name == o.Name)).FirstOrDefault()
                 ?? throw new InvalidOperationException("没有可单独领取的奖励干员，请手动选择");
-            return new("reward", choice.Slot, choice.Name);
+            return new("reward", choice.Slot, choice.Name,
+                Terminal: Planned(choice.Name) && Missing(goals, roster)[choice.Name] > 0);
         }
-        if (!Initialized && selected != null && selected.All(name => bonds.Any(b => b.Name == name && b.Stacks >= 999)))
+        if (!Initialized && goals.Length == 0 && !mimic && selected != null && selected.All(name => bonds.Any(b => b.Name == name && b.Stacks >= 999)))
             return new("done", 0);
         // Preserve pre-existing items (including worn and overflow gear) and never discard by tier alone.
         var drop = roster.LoosePositions?.FirstOrDefault(p => p.Instance != 0 && !originalItems.Contains(p.Instance)
@@ -166,6 +175,7 @@ internal sealed partial class ReverseCycle
             if (refreshedForCoins) throw new InvalidOperationException("同步后仍未定位盟约之币，请检查装备区是否已满");
             return new("refresh", 0);
         }
+        if (goals.Length > 0 && Deploy(roster, catalog ?? []) is { } deploy) return deploy;
         if (!Initialized)
         {
             // Clear every starting copy, including deployed, geared and elite units.
@@ -174,9 +184,11 @@ internal sealed partial class ReverseCycle
             Initialized = true;
         }
         var targets = selected == null ? bonds : bonds.Where(b => selected.Contains(b.Name)).ToArray();
-        var allocation = Allocate(roster, targets, catalog ?? [], bans);
+        var allocation = Allocate(roster, targets, catalog ?? [], bans, bonds.Any(b => b.Name == "奇迹" && b.Stacks > 328));
+        if (allocation is { Op: "discard" or "give" }) return allocation;
+        if (Collect(roster, shop, bonds) is { } purchase) return purchase;
         if (allocation != null) return allocation;
-        if (selected != null && (selected.All(name => targets.Any(b => b.Name == name && b.Stacks >= 999)) ||
+        if (!mimic && !Missing(goals, roster).Values.Any(n => n > 0) && selected != null && (selected.All(name => targets.Any(b => b.Name == name && b.Stacks >= 999)) ||
             candidates.Length == 0 && !UseSwire))
             return new("done", 0);
         return Trade(roster, shop, bonds, candidates);
@@ -194,6 +206,11 @@ internal sealed partial class ReverseCycle
     {
         if (before.Session != after.Session || before.Round != after.Round ||
             before.Shop is not { } old || after.Shop is not { } shop) return false;
+        if (move.Op == "deploy")
+            return after.Units.Any(u => u.Instance == move.Target && u.Name == move.Name && u.Row == move.Row && u.Col == move.Col);
+        if (move.Op == "buy" && move.Gear == Mimic)
+            return !shop.Offers.Any(o => o.Slot == move.Slot && o.Name == Mimic) &&
+                (shop.Gold < old.Gold || (after.Loose?.Count(n => n == Mimic) ?? 0) > (before.Loose?.Count(n => n == Mimic) ?? 0));
         if (move.Op == "give") return Given(move, before, after);
         if (move.Op == "discard")
             return move.Discard is uint id && before.LoosePositions?.Any(p => p.Instance == id && p.Name == move.Name) == true &&
@@ -220,6 +237,7 @@ internal sealed partial class ReverseCycle
             !before.Units.Any(b => b.Instance == u.Instance && b.Elite == u.Elite)).ToArray();
         if (added.Length != 1) return false;
         retained.RemoveWhere(id => !after.Units.Any(u => u.Instance == id));
+        if (move.Terminal) return true;
         if (move.Receiver) recipient = added[0].Instance;
         else if (!move.Hold || merge) sales.Enqueue((added[0].Instance, move.Name));
         else retained.Add(added[0].Instance);

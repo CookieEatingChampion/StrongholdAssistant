@@ -169,9 +169,9 @@ internal static class CurrentRosterTests
         ReverseMove Plan(CurrentRoster r, LiveBond[]? progress = null)
         {
             var bonds = progress ?? active;
-            return cycle.Next(r,bonds,ReverseCycle.Candidates(catalog,bonds,null),catalog);
+            return cycle.Next(r,bonds,ReverseCycle.Candidates(catalog,bonds,null,greyy:true),catalog);
         }
-        var resident = new CurrentPiece(-1,1,"常驻",false,"",[glove,"维式重锤"],1);
+        var resident = new CurrentPiece(-1,1,"常驻",false,"",[glove],1);
         var other = new CurrentPiece(-1,0,"其他",false,"",[],2);
         var initial = new CurrentRoster(1,1,[resident,other],1,new(20,6,null,[new(1,greyy,false,2,false)]));
         if (Plan(initial) is not { Name:greyy, Hold:true } ||
@@ -204,8 +204,48 @@ internal static class CurrentRosterTests
         if (!cycle.Accept(Plan(chosen),chosen,consumed) || Plan(consumed).Op != "refresh" ||
             Plan(consumed,active.Select(b => b.Name is "炎" or "精准" ? b with { Stacks=999 } : b).ToArray())
                 is not { Op:"sell",Sale:5 }) throw new Exception("Keep one recipient until capped");
-        if (ReverseCycle.Candidates(catalog,active.Select(b => b with { Stacks=999 }).ToArray(),null).Length != 0)
+        if (ReverseCycle.Candidates(catalog,active.Select(b => b with { Stacks=999 }).ToArray(),null,greyy:true).Length != 0)
             throw new Exception("Stop buying Greyy when capped");
+    }
+
+    private static void TestTerminal()
+    {
+        LiveBond[] active = [new("投资人",100,2,true),new("奇迹",328,2,true),new("精准",200,2,true)];
+        OperatorData op = new("id","甲",2,["精准"],"",[],[],true,"","",[]);
+        var grey = op with { Name=ReverseCycle.Greyy };
+        var aosta = op with { Name="奥斯塔",GainBonds=[] };
+        if (ReverseCycle.Candidates([op,grey,aosta],active,null) is not [{ Name:"奥斯塔" }] ||
+            ReverseCycle.Candidates([op,grey,aosta],[active[0],active[1] with { Stacks=329 },active[2]],null,greyy:true)
+                is not [{ Name:ReverseCycle.Greyy }]) throw new Exception("Opt-in Greyy / miracle boundary");
+        var resident = new CurrentPiece(-1,2,"常驻",false,"",["一","二"],12);
+        var seed = new CurrentRoster(1,1,[resident],1,new(20,6,null,[new(1,ReverseCycle.Mimic,true,4,false)]));
+        var regular = new ReverseCycle();
+        var mimic = new ReverseCycle(mimic:true);
+        var item = mimic.Next(seed,active,[]);
+        if (regular.Next(seed,active,[]).Op != "refresh" || item.Gear != ReverseCycle.Mimic ||
+            !mimic.Accept(item,seed,seed with { Shop=new(16,6,null,[]) })) throw new Exception("Mimic item receipt");
+        var gear = seed with { EquipmentIds=[31], LoosePositions=[new(0,ReverseCycle.Scope,31)] };
+        if (regular.Next(gear,active,[],[op]) is not { Op:"discard", Discard:31 } ||
+            new ReverseCycle().Next(gear,active,[],[op]).Op == "discard") throw new Exception("Discard new gear only");
+        TerminalGoal[] goals = [new("甲",12)];
+        var plan = new ReverseCycle(goals:goals) { Map=new("map","",9,
+            Enumerable.Range(0,36).Select(i => new TileData(i/9,i%9,"","",false,true,"")).ToArray(),"") };
+        var board = new CurrentPiece(0,3,"场上",false,"",[],13);
+        var first = new CurrentPiece(-1,3,"甲",false,"",[],22);
+        var start = seed with { Units=[board], Shop=new(18,6,null,[new(1,"甲",false,3,false)]) };
+        var one = seed with { Units=[board,first],Shop=new(15,6,null,[]) };
+        var deployed = one with { Units=[board,first with {Row=1}] };
+        var pair = start with { Units=[..deployed.Units,first with {Instance=23}] };
+        var merged = deployed with { Units=[board,first with {Row=1,Elite=true}],
+            Shop=new(12,6,null,[],Rewards:[new(1,"乙",false,0,false)]) };
+        var reward = merged with { Units=[..merged.Units, first with {Name="乙",Instance=24}], Shop=new(12,6,null,[]) };
+        ReverseMove Step(CurrentRoster r) => plan.Next(r,active,[],[op]);
+        if (ReverseCycle.Missing(goals,pair)["甲"] != 1 || ReverseCycle.Missing(goals,merged)["甲"] != 0 ||
+            !plan.Accept(Step(start),start,one) || Step(one) is not {Op:"deploy",Row:1,Col:3} ||
+            !plan.Accept(Step(one),one,deployed) || Step(pair) is not {Terminal:true} ||
+            !plan.Accept(Step(pair),pair,merged) || Step(merged).Op != "reward" ||
+            !plan.Accept(Step(merged),merged,reward) || Step(reward) is not {Op:"sell",Sale:24})
+            throw new Exception("Terminal deployment, merge and reward-only sale");
     }
 
     private static void TestSwireCoins()
@@ -521,6 +561,7 @@ internal static class CurrentRosterTests
         TestIncomeHands();
         TestSwireCoins();
         TestGreyy();
+        TestTerminal();
         var state = new RosterState();
         var sync = Sync(4);
         state.Accept(true, 306, sync);
@@ -601,7 +642,10 @@ internal static class CurrentRosterTests
         window.Show();
         window.FindControl<TabControl>("WorkspaceTabs")!.SelectedItem = window.FindControl<TabItem>("ToolsTab");
         Dispatcher.UIThread.RunJobs();
-        foreach (var name in new[] { "ReverseLoop", "ReverseAuto", "ReverseRefresh", "ReverseBuy", "ReverseEquip", "ReverseSell" })
+        if (window.FindControl<Panel>("ReverseChecks")!.Children.OfType<CheckBox>().Count(b => b.IsChecked == true) != 10 ||
+            new[] { "CatchGreyy", "CatchMimic", "CatchTerminal" }.Any(n => window.FindControl<CheckBox>(n)!.IsChecked == true))
+            throw new Exception("Reverse defaults");
+        foreach (var name in new[] { "ReverseLoop", "ReverseAuto" })
             if (window.FindControl<Button>(name) is not { IsEffectivelyVisible:true, Tag: string, Bounds.Width: > 200 })
                 throw new Exception("Missing step " + name);
         var speed = window.FindControl<Slider>("CycleSpeed")!;

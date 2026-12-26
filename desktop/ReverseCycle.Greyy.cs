@@ -9,7 +9,6 @@ internal sealed partial class ReverseCycle
     private HashSet<uint>? residents;
     private uint? recipient;
     private static bool KeepGear(string name) => name is Gloves or Scope;
-    private static bool Replaceable(string name) => !KeepGear(name) && name != "未识别装备";
     private static bool Stackable(LiveBond bond) => bond.Stacks < 999 &&
         bond.Name is not ("独行" or "调和" or "协防干员" or "绝技");
 
@@ -22,7 +21,7 @@ internal sealed partial class ReverseCycle
     private static ReverseMove Give(LoosePosition item, CurrentPiece target) =>
         new("give", target.Col, target.Name, Item: item.Instance, Target: target.Instance, Gear: item.Name);
 
-    private ReverseMove? Allocate(CurrentRoster roster, LiveBond[] bonds, OperatorData[] catalog, LiveBans? bans)
+    private ReverseMove? Allocate(CurrentRoster roster, LiveBond[] bonds, OperatorData[] catalog, LiveBans? bans, bool skipAosta)
     {
         if (catalog.Length == 0) return null;
         var loose = roster.LoosePositions ?? [];
@@ -30,12 +29,14 @@ internal sealed partial class ReverseCycle
         foreach (var accessory in loose.Where(i => KeepGear(i.Name)))
         {
             var resident = roster.Units.Where(u => u.Row < 0 && residents!.Contains(u.Instance) &&
-                    (selected == null || Data(u.Name)?.Bonds.Any(selected.Contains) == true) &&
-                    u.Equipment.Length <= 2 && !u.Equipment.Contains(accessory.Name) &&
-                    (u.Equipment.Length < 2 || u.Equipment.Any(Replaceable)))
+                    u.Equipment.Length < 2 && !u.Equipment.Contains(accessory.Name))
                 .OrderByDescending(u => Data(u.Name)?.Bonds.Any(b => b is "投资人" or "远见" or "奇迹") == true)
                 .ThenBy(u => u.Equipment.Length).ThenBy(u => u.Col).FirstOrDefault();
             if (resident != null) return Give(accessory, resident);
+            if (accessory.Instance != 0 && originalItems?.Contains(accessory.Instance) == false &&
+                roster.EquipmentIds?.Contains(accessory.Instance) == true &&
+                !roster.Units.Any(u => u.Row < 0 && residents!.Contains(u.Instance) && u.Equipment.Length < 2))
+                return new("discard", accessory.Col, accessory.Name, Discard: accessory.Instance);
         }
 
         var badge = loose.FirstOrDefault(i => i.Name == Badge);
@@ -47,7 +48,7 @@ internal sealed partial class ReverseCycle
             return badge == null ? null : Give(badge, unit);
         }
         if (badge == null || roster.Shop!.Gold < 10) return null;
-        var offers = roster.Shop.Offers.Where(o => !o.Item && o.Price <= roster.Shop.Gold &&
+        var offers = roster.Shop.Offers.Where(o => !o.Item && !Planned(o.Name) && !(skipAosta && o.Name == "奥斯塔") && o.Price <= roster.Shop.Gold &&
                 !roster.Units.Any(u => u.Name == o.Name))
             .Select(o => (Offer: o, Data: Data(o.Name)))
             .Where(x => x.Data != null && Allowed(x.Data, bans) && CanReceive(x.Data))

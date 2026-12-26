@@ -70,7 +70,7 @@ def _equipment_cells(width, badges):
 
 def _discard_cell(rgb, badges, loose, slot):
     target = next((i for i in loose if i.get("discard") and i["col"] == slot), None)
-    if not target or target["name"] not in {"谢拉格不融冰", "战栗维式重锤", "加速维式重锤",
+    if not target or target["name"] not in {"灵巧涡轮手套", "精准狙击镜", "谢拉格不融冰", "战栗维式重锤", "加速维式重锤",
                                          "坚固维式重锤", "灼燃维式重锤", "电流维式重锤"}:
         raise ValueError("无效的销毁目标")
     return _equipment_cell(rgb, badges, loose, target["name"], slot, discard=True)
@@ -200,7 +200,7 @@ def _bench(rgb, slot, tiers, badges=None, eligible=()):
     return col, (hit.x+31, hit.y+57)
 
 
-def _field(width, row, col, tier, badges, field):
+def _layouts(width, badges, field):
     # Fit the camera against all deployed tiers, not just the requested unit.
     from .scene_geometry import ROWS
     center = width/2
@@ -214,10 +214,32 @@ def _field(width, row, col, tier, badges, field):
                     and abs(b.y-top) <= 20 and abs(b.x+28-x) < 17]
             if len(hits) == 1:
                 matched[r, c] = hits[0]
-        layouts.append(matched)
-    support = max(map(len, layouts))
-    hits = {m.get((row, col)) for m in layouts if len(m) == support}
-    if not support or None in hits or len(hits) != 1:
+        layouts.append((offset, matched))
+    support = max(len(m) for _, m in layouts)
+    return [(offset, m) for offset, m in layouts if support and len(m) == support]
+
+
+def _deploy(width, destination, badges, field):
+    from .scene_geometry import ROWS
+    if not destination or len(destination) != 2 or not field:
+        raise ValueError("缺少上场目标或场上定位参照")
+    row, col = destination
+    if not 0 <= row < 4 or not 1 <= col <= 7 or (row, col) in field:
+        raise ValueError("上场格不可用")
+    layouts = _layouts(width, badges, field)
+    if len(layouts) != 1:
+        raise ValueError("无法确认场上视角，未移动干员")
+    offset, _ = layouts[0]
+    top, pitch = ROWS[True][row]
+    return width/2 + (col-offset)*pitch, top+62
+
+
+def _field(width, row, col, tier, badges, field):
+    from .scene_geometry import ROWS
+    center = width/2
+    layouts = _layouts(width, badges, field)
+    hits = {m.get((row, col)) for _, m in layouts}
+    if None in hits or len(hits) != 1:
         raise ValueError(f"场上第 {row+1} 排第 {col} 格无法唯一定位")
     b = hits.pop()
     top, pitch = ROWS[False][row]
@@ -226,7 +248,7 @@ def _field(width, row, col, tier, badges, field):
     return (x, b.y+53), (center+(x-center)*zoom_pitch/pitch, zoom_top+(b.y-top)+62)
 
 
-def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
+def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None, destination=None):
     w, h = image.width(), image.height()
     if h < 450 or w/h < 1.5:
         raise ValueError("请使用横屏 PC 游戏窗口")
@@ -248,7 +270,7 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
         badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)
         start = board(_discard_cell(rgb, badges, loose or [], slot))
         end = shop(92, 111)
-    elif op in ("equip", "sell", "give") and 0 <= slot < 10:
+    elif op in ("equip", "sell", "give", "deploy") and 0 <= slot < 10:
         rgb = _load_rgb(image.scaledToHeight(720, Qt.SmoothTransformation))
         badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)
         if targets is None:
@@ -267,7 +289,11 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None):
                 errors.append(str(exc))
         else:
             raise ValueError(errors[0] if errors else "没有可定位的干员")
-        if op == "give":
+        if op == "deploy":
+            if column is None:
+                raise ValueError("上场干员必须位于备战区")
+            start, end = board(point), board(_deploy(rgb.shape[1], destination, badges, field))
+        elif op == "give":
             item, = [i for i in loose if i.get("give")]
             if item["name"] not in ("灵巧涡轮手套", "精准狙击镜", "随身身份牌") or column is None:
                 raise ValueError("分配目标无效")

@@ -540,16 +540,24 @@
                   <TextBlock Name="ReverseLive" TextWrapping="Wrap" Text="等待局内数据"/>
                 </StackPanel>
               </Border>
-              <Expander Name="ReverseTargets" Header="倒转盟约 · 全选" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                <StackPanel Spacing="6">
-                  <WrapPanel ItemSpacing="10">
-                    <Button Name="SelectAllBonds" Content="全选"/>
-                    <Button Name="ClearBonds" Content="清空"/>
-                    <TextBlock VerticalAlignment="Center" Text="勾选炎启用诗怀雅赚钱。仅限制启动倒转，单步和 50 金模式独立。"/>
+              <Border Name="ReverseTargets" CornerRadius="10" BorderThickness="1" BorderBrush="#408294AE" Padding="14,8">
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                    <TextBlock Name="TargetSummary" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                    <Button Grid.Column="1" Name="SelectAllBonds" Content="全选"/>
+                    <Button Grid.Column="2" Name="ClearBonds" Content="清空"/>
+                  </Grid>
+                  <UniformGrid Name="ReverseChecks" Columns="5"/>
+                  <Border Height="1" Background="#308294AE"/>
+                  <WrapPanel ItemSpacing="24">
+                    <CheckBox Name="CatchGreyy" Content="抓取承曦格雷伊" ToolTip.Tip="手套和狙击镜优先给常驻备战干员，满栏时销毁新装备。"/>
+                    <CheckBox Name="CatchMimic" Content="抓取拟态物质" ToolTip.Tip="此操作可能导致装备溢出"/>
+                    <CheckBox Name="CatchTerminal" Content="抓取终端" ToolTip.Tip="读取小队规划器的上场及备战名单，按全精锐补齐。"/>
                   </WrapPanel>
-                  <WrapPanel Name="ReverseChecks" ItemSpacing="8"/>
+                  <TextBlock IsVisible="{Binding IsChecked, ElementName=CatchMimic}" Text="此操作可能导致装备溢出" Foreground="#C67709"/>
+                  <TextBlock Name="TerminalStatus" TextWrapping="Wrap" IsVisible="{Binding IsChecked, ElementName=CatchTerminal}"/>
                 </StackPanel>
-              </Expander>
+              </Border>
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <TextBlock Text="Maa 鼠标控制" VerticalAlignment="Center"/>
                 <ComboBox Name="ReverseMethod" SelectedIndex="1" MinWidth="320">
@@ -585,9 +593,6 @@
                 <Button Name="ReverseLoop" Tag="loop" Click="ReverseStep" Content="启动倒转" Height="46" HorizontalAlignment="Stretch" Background="#195FC5" Foreground="White"/>
                 <Button Grid.Column="1" Name="ReverseAuto" Tag="auto" Click="ReverseStep" Content="一键赚钱到 50 金" Height="46" HorizontalAlignment="Stretch"/>
               </Grid>
-              <Expander Header="操作说明与自动出售范围" HorizontalAlignment="Stretch">
-                <TextBlock Text="先在局内辅助启动监听。操作期间请勿移动鼠标。启动后先刷新，清币并出售勾选炎时已有的全部诗怀雅（含场上、带装备和精锐）。首枚普通币可留待合成。低于 10 金优先赚钱，也可补齐格雷伊对子。仅剩一格时可临时买卖诗怀雅。手套和狙击镜可能替换常驻干员的其他装备。自动销毁新增的特殊维式重锤和谢拉格不融冰。刷新不检查费用。" TextWrapping="Wrap"/>
-              </Expander>
               <Border Background="{DynamicResource AssistantTile}" CornerRadius="10" Padding="14">
                 <StackPanel Spacing="6">
                   <TextBlock Name="ReversePoolTitle" FontWeight="SemiBold"/>
@@ -604,16 +609,17 @@
                   </ItemsControl>
                 </StackPanel>
               </Border>
-              <TextBlock Text="50 金模式仍会卖出全部诗怀雅，包括场上、精锐和带装备的干员。" TextWrapping="Wrap"/>
+              <Expander Header="操作说明与单步测试" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <StackPanel Spacing="8">
+                  <TextBlock TextWrapping="Wrap" Text="先启动局内监听。勾选炎时会清理已有诗怀雅，含场上、带装备和精锐。终端名单内的干员受保护。50 金模式单独运行，会出售全部诗怀雅。勾选远见时未满 999 层也会抓逻各斯、黍赚钱。奇迹超过 328 层跳过奥斯塔。"/>
               <Grid Name="ReverseActions" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
-                <Button Name="ReverseRefresh" Tag="refresh" Click="ReverseStep" Content="01　执行刷新" Height="56" HorizontalAlignment="Stretch"/>
-                <Button Grid.Column="1" Name="ReverseBuy" Tag="buy" Click="ReverseStep" Content="02　双击购买诗怀雅" Height="56" HorizontalAlignment="Stretch"/>
-                <Button Grid.Row="1" Name="ReverseEquip" Tag="equip" Click="ReverseStep" Content="03　消耗一枚盟约之币" Height="56" HorizontalAlignment="Stretch"/>
-                <Button Grid.Row="1" Grid.Column="1" Name="ReverseSell" Tag="sell" Click="ReverseStep" Content="04　售出诗怀雅" Height="56" HorizontalAlignment="Stretch"/>
+                <Button Name="ReverseRefresh" Tag="refresh" Click="ReverseStep" Content="01　执行刷新" Height="36" HorizontalAlignment="Stretch"/>
+                <Button Grid.Column="1" Name="ReverseBuy" Tag="buy" Click="ReverseStep" Content="02　双击购买诗怀雅" Height="36" HorizontalAlignment="Stretch"/>
+                <Button Grid.Row="1" Name="ReverseEquip" Tag="equip" Click="ReverseStep" Content="03　消耗一枚盟约之币" Height="36" HorizontalAlignment="Stretch"/>
+                <Button Grid.Row="1" Grid.Column="1" Name="ReverseSell" Tag="sell" Click="ReverseStep" Content="04　售出诗怀雅" Height="36" HorizontalAlignment="Stretch"/>
               </Grid>
-              <TextBlock Text="单步操作每次处理一个目标。优先使用备战区空装备栏，也可使用场上干员。" TextWrapping="Wrap"/>
-              <TextBlock Text="操作记录" FontWeight="SemiBold"/>
-              <SelectableTextBlock Name="ReverseHistory" TextWrapping="Wrap" Text="尚未执行操作"/>
+                </StackPanel>
+              </Expander>
             </StackPanel>
           </ScrollViewer>
         </TabItem>
