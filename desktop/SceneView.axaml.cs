@@ -332,7 +332,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         var priority = new ComboBox { Name = "LivePriority", ItemsSource = PlacementPreview.Priorities,
             SelectedIndex = priorityIndex, IsVisible = live != null, MinWidth = 145 };
         var flexible = new CheckBox { Content = "智能均衡", IsChecked = flexiblePlanning, IsVisible = live != null };
-        ToolTip.SetTip(flexible, "保留优先盟约收益和至少 95% 的搜索最高总层数，兼顾防漏、预计叠层和调整人数。取消后使用极限叠层。");
+        ToolTip.SetTip(flexible, "保留优先盟约收益，通常保留 95% 总层数。华法琳受益者仅转向且预计收益更高时可放宽至 90%。取消后使用极限叠层。");
         var learn = new Button { Content = "保存勾选样本", IsVisible = result.Ready && live == null };
         var add = new Button { Content = "补录干员", IsVisible = result.Ready && live == null };
         var editors = new List<(Func<ReviewedUnit> Read, CheckBox Save, SceneSpot? Spot)>();
@@ -452,8 +452,44 @@ public sealed partial class SceneView : UserControl, IDisposable
         if (live != null)
         {
             summary.Children.Add(info);
+            var variants = new WrapPanel { ItemSpacing = 5 };
+            var route = new SelectableTextBlock();
+            var steps = new Expander { Content = new ScrollViewer { Content = route, MaxHeight = 140 }, IsVisible = false };
+            summary.Children.Add(variants);
+            summary.Children.Add(steps);
+            void Present(LivePlan first)
+            {
+                void Select(LivePlan plan, bool show)
+                {
+                    suggestion = plan.Units;
+                    info.Text = plan.Summary;
+                    ToolTip.SetTip(info, plan.Detail);
+                    steps.Header = $"{plan.Title} · 最少 {plan.Steps.Length} 步";
+                    steps.IsVisible = true;
+                    route.Text = "拖动含选向或交换计一步，原地转向计一步，忽略备战顺序。行列从左上角起。\n" +
+                        string.Join("\n",plan.Steps.Select((s,i) => $"{i+1}. {s}"));
+                    if (!show) return;
+                    comparing = true;
+                    compare.Content = "返回实况";
+                    board.Content = RosterBoard(plan.Units);
+                    _ = UpdateStackStatsAsync(plan.Units, live.Round, true);
+                }
+                foreach (var plan in first.Options.Prepend(first))
+                {
+                    var button = new Button { Content = $"{plan.Title} · {plan.Steps.Length}步" };
+                    button.Click += (_,_) =>
+                    {
+                        if (!PlanningPaused && !ResumeRoster.IsVisible && Monitor.Snapshot().Roster is { } current && live.Matches(current))
+                            Select(plan,true);
+                    };
+                    variants.Children.Add(button);
+                }
+                Select(first,false);
+            }
             refreshPlanning = () =>
             {
+                variants.Children.Clear();
+                steps.IsVisible = false;
                 flexible.IsEnabled = priority.IsEnabled = !PlanningPaused;
                 if (PlanningPaused)
                 {
@@ -462,7 +498,7 @@ public sealed partial class SceneView : UserControl, IDisposable
                 }
                 compare.IsEnabled = true;
                 if (Monitor.Snapshot().Roster is { } latest && live.Matches(latest) && !ResumeRoster.IsVisible)
-                    _ = SuggestAsync(live, compare, info, plan => suggestion = plan);
+                    _ = SuggestAsync(live, compare, info, Present);
             };
             refreshPlanning();
             flexible.IsCheckedChanged += (_,_) =>

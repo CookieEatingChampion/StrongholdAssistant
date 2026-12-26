@@ -1,5 +1,6 @@
 """复核叠层条件，按本回合路线和触发机会比较候选站位。"""
 from collections import Counter
+from itertools import chain
 import json
 import math
 from pathlib import Path
@@ -66,6 +67,7 @@ class Battle:
         self.spawns = data["waves"][wave]
         self.routes = []
         self.cache = {}
+        self.strike_cache = {}
         for row in self.spawns:
             path = path_cells(row, data["maps"][stage])
             self.routes.append((row, path, row["motion"] == "FLY"))
@@ -102,6 +104,44 @@ class Battle:
         field = problem.game.fields[stage, 1]
         self.safe = {cell for cell, high in problem.cells.items()
                      if high or field.view[cell[0]-field.row0][cell[1]-field.col0] == "f"}
+
+    def first_contact(self, state, info):
+        """Check interception in traversal order. Fences allow ranged units to stand safely."""
+        p = self.problem
+        occupants = {(r,c): i for i,r,c,_,_ in state}
+        exposed = missing = 0
+        labels = []
+        for j, lane in enumerate(self.lanes):
+            side = "下路" if j == 0 else "上路"
+            if self.active[j]:
+                first = "无阻挡"
+                for cell in lane[1:-1]:
+                    if cell not in occupants or cell in self.safe:
+                        continue
+                    i = occupants[cell]
+                    op = p.ops[i]
+                    key = (op.form_id or op.charId) + ("+" if p.units[i].elite else "")
+                    block = self.actors.get(key, [False, int(op.is_melee)])[1]
+                    if not block:
+                        continue
+                    first = op.name
+                    if not op.is_melee:
+                        exposed += 1
+                        first += "（远程在前）"
+                    break
+                labels.append(side + "首接 " + first)
+            flyers = [(k, path) for k,(_,path,fly) in enumerate(self.routes) if fly and path[0] == lane[0]]
+            if flyers:
+                covered = 0
+                for k, path in flyers:
+                    # A flyer crossing the other lane must not count as early coverage of its origin.
+                    early = {cell for cell in path[:max(2, (len(path)+1)//2)]
+                             if abs(cell[0] - lane[0][0]) <= 1}
+                    if any(power[k] > 0 and reach & early for reach, power, *_ in info.values()):
+                        covered += 1
+                missing += len(flyers) - covered
+                labels.append(f"{side}前段对空 {covered}/{len(flyers)} 批")
+        return (exposed, missing), " · ".join(labels)
 
     def formation(self, state, info, report):
         p = self.problem
@@ -256,7 +296,54 @@ class Battle:
             end = max(end,b)
         return coverage, stops, visible, nearby, seconds / max(.1, interval)
 
-    def evaluate(self, state):
+    def strike_opportunities(self, entry, info):
+        """Count opportunities before the front line, without assuming every enemy leaks."""
+        i,r,c,face,_ = entry
+        p = self.problem
+        op, unit = p.ops[i], p.units[i]
+        actor = (op.form_id or op.charId) + ("+" if unit.elite else "")
+        air, _, interval, _ = self.actors.get(actor, [not op.is_melee, 0, 1, 0])
+        stops = {cell for cell, values in info.items() if cell not in self.safe and any(values[2])}
+        limits = tuple(next((j for j,cell in enumerate(path) if cell in stops), len(path))
+                       for path in self.lanes)
+        key = entry[:4], limits
+        if key in self.strike_cache:
+            return self.strike_cache[key]
+        reach = footprint(op, r, c, face)
+        windows = []
+        for row, path, flying in self.routes:
+            if flying and not air:
+                continue
+            # For flyers, only credit the first half of the route as reliable contact.
+            end = (len(path)-1)//2 if flying else limits[int(path[0] == self.lanes[1][0])]
+            speed = max(.1, row["speed"])
+            for j,cell in enumerate(path[:end+1]):
+                if cell not in reach:
+                    continue
+                duration = 1/speed + (2 if not flying and j == end else 0)
+                for k in range(row["count"]):
+                    start = row["time"] + k * row["interval"] + j/speed
+                    windows.append((start, start + duration))
+        skill = op.power_strike(unit.elite)
+        skills = op.attack_skills.get("elite" if unit.elite else "base", [])
+        recovery, cost = next(((s[1],s[2]) for s in skills if s[0] == skill), ("", 5))
+        if recovery == "INCREASE_WITH_TIME":
+            # A charged skill can wait for a target, but cannot bank multiple casts.
+            ready, chance = cost, 0
+            for start, finish in sorted(windows):
+                while max(ready, start) < finish:
+                    ready = max(ready, start) + cost
+                    chance += 1
+        else:
+            seconds = last = 0
+            for start, finish in sorted(windows):
+                seconds += max(0, finish - max(start,last))
+                last = max(last, finish)
+            chance = math.floor(seconds / max(.1,interval) / max(1,cost))
+        self.strike_cache[key] = chance
+        return chance
+
+    def evaluate(self, state, *, minimum=None):
         p = self.problem
         in_range = p.friendly_fire(state)
         if in_range < 0:
@@ -266,7 +353,7 @@ class Battle:
             return
         report = turn_stack_upper_bound(p.game, board, bench, buff, p.context)
         totals = report["totals"]
-        if (not self.minimum <= report["total"] <= p.value[1] or
+        if (not (self.minimum if minimum is None else minimum) <= report["total"] <= p.value[1] or
                 (p.target and totals.get(p.target, 0) != (p.value[0][1] if p.priority else p.value[0])) or
                 (p.priority and totals.get(p.priority, 0) != p.value[0][0])):
             return
@@ -294,6 +381,8 @@ class Battle:
         sustain = len(heals.intersection(board)) + 2 * len(heals & pressure)
         fight = (55 * offense / self.count + 25 * defense / max(1,ground)
                  + 20 * sustain / (len(board) + 2 * len(pressure)))
+        entries = {entry[1:3]: entry for entry in state}
+        grants = {}
         estimate, notes = report["total"], []
         for e in report["details"]:
             if e["phase"] != "战斗中" or e["owner"] not in info:
@@ -305,10 +394,9 @@ class Battle:
             _, _, _, visible, nearby, attacks = info[cell]
             need = e["trigger_count"]
             if e["source"].startswith("华法琳") or ("开启技能" in trait and op.power_strike(unit.elite)):
-                skill = op.power_strike(unit.elite)
-                costs = op.attack_skills.get("elite" if unit.elite else "base", [])
-                cost = next((s[2] for s in costs if s[0] == skill), 5)
-                chance = math.floor(attacks / max(1,cost))
+                chance = self.strike_opportunities(entries[cell], info)
+                if e["source"].startswith("华法琳"):
+                    grants[cell] = f"华法琳 → {op.name} · 预计触发 {min(chance,need)}/{need} 次"
             elif "部署时" in trait:
                 # 未模拟撤退及再部署，默认仅一次。
                 chance = 1
@@ -324,13 +412,16 @@ class Battle:
             if loss:
                 estimate -= loss
                 notes.append(f"{e['source']} · {e['bond']} 机会 {chance}/{need}")
+        notes[:0] = grants.values()
         hint = f"输出覆盖 {offense/self.count:.0%} · 地面阻挡 {defense/max(ground,1):.0%} · 治疗覆盖 {len(heals.intersection(board))} 人"
         risk, formation, label = self.formation(state, info, report)
         preference = p.indomitable_preference(report, in_range)
         if preference:
             label += f" · 大丑正前方 {preference} 名不屈叠层干员"
         coverage = round(.45*fight + 55*formation, 1)
-        return round(estimate,1), coverage, label + "\n" + hint + ("\n" + "\n".join(notes) if notes else ""), (*risk, -preference)
+        contact, detail = self.first_contact(state, info)
+        label += "\n" + detail
+        return round(estimate,1), coverage, label + "\n" + hint + ("\n" + "\n".join(notes) if notes else ""), (risk[0], *contact, *risk[1:], -preference)
 
 
 def relocate(problem, state, index, dest, faces):
@@ -424,6 +515,69 @@ def model_score(problem, stage, battle, state):
     return value
 
 
+def reorient(problem, state):
+    """Move a complete linked formation without breaking its relative facing constraints."""
+    directions = {v: k for k,v in DELTAS.items()}
+    for swap in (False, True):
+        for sy in (-1, 1):
+            for sx in (-1, 1):
+                def transform(y, x):
+                    return (sy*x, sx*y) if swap else (sy*y, sx*x)
+                offsets = [(i, *transform(r,c), directions[transform(*DELTAS[d])], t)
+                           for i,r,c,d,t in state]
+                anchor, y, x, _, _ = min(offsets, key=lambda a: len(problem.allowed[a[0]]))
+                for row,col in problem.allowed[anchor]:
+                    shifted = tuple((i,r+row-y,c+col-x,d,t) for i,r,c,d,t in offsets)
+                    invalid = [k for k,(i,r,c,_,_) in enumerate(shifted) if (r,c) not in problem.allowed[i]]
+                    if not invalid:
+                        yield shifted
+                    elif len(invalid) == 1:
+                        # Keep a linked core intact when a peripheral unit lands on an obstacle.
+                        k = invalid[0]
+                        i,r,c,d,t = shifted[k]
+                        free = set(problem.allowed[i]) - {m[1:3] for m in shifted}
+                        for a,b in sorted(free, key=lambda a: (abs(a[0]-r)+abs(a[1]-c), a))[:3]:
+                            yield shifted[:k] + ((i,a,b,d,t),) + shifted[k+1:]
+
+
+def retarget(problem, state):
+    """Move a facing-dependent supporter and turn it in the same step."""
+    index = {(r,c): j for j,(_,r,c,_,_) in enumerate(state)}
+    for j,(i,r,c,face,_) in enumerate(state):
+        front, back, _ = problem.deps[i]
+        if not (front or back):
+            continue
+        for target in index:
+            if target == (r,c):
+                continue
+            for d,(dr,dc) in DELTAS.items():
+                for step in ([1] if front else []) + ([-1] if back else []):
+                    dest = target[0]-step*dr, target[1]-step*dc
+                    if dest in index or dest not in problem.allowed[i]:
+                        continue
+                    yield from relocate(problem, state, index, {j: dest}, {j:d})
+
+
+def grant_variants(problem, state):
+    """Compare the recipient's facing and alternative Warfarin grants together."""
+    for j,(i,r,c,face,item) in enumerate(state):
+        if problem.ops[i].name != "华法琳":
+            continue
+        for k,(target,y,x,d,t) in enumerate(state):
+            if not problem.ops[target].power_strike(problem.units[target].elite):
+                continue
+            for toward,(dr,dc) in DELTAS.items():
+                dest = (y-dr, x-dc)
+                unchanged = dest == (r,c) and toward == face
+                if dest != (r,c) and any(m[1:3] == dest for m in state):
+                    continue
+                for direction in DELTAS:
+                    if unchanged and direction == d:
+                        continue
+                    for variant in relocate(problem, state, {}, {j:dest}, {j:toward,k:direction}):
+                        yield variant, unchanged
+
+
 def adjustments(problem, state):
     field = {i: (r,c,d) for i,r,c,d,_ in state}
     swaps = len(problem.old ^ field.keys())
@@ -438,20 +592,33 @@ def adjustments(problem, state):
     return swaps, moved, turned
 
 
-def rank(problem, stage, wave, compare_model, live_wave=None, flexible=False):
+def rank(problem, stage, wave, compare_model, live_wave=None, flexible=False, deep=False):
     data = json.loads((Path(DATA)/"route_v311.json").read_text(encoding="utf8"))
     note = ""
+    def describe(state, name, plan):
+        from .placement_steps import shortest
+        instructions, positions = shortest(problem,state)
+        reserve = {c:i for (r,c),i in positions.items() if r < 0}
+        for move in plan["moves"]:
+            u = problem.units[positions[move["row"],move["col"]]]
+            move.update(fromRow=-1 if u.bench else u.row, fromCol=u.slot if u.bench else u.col)
+        plan.update(strategy=name, steps=instructions, reserve=[
+            dict(slot=slot, fromRow=-1 if u.bench else u.row, fromCol=u.slot if u.bench else u.col)
+            for slot,i in sorted(reserve.items()) for u in [problem.units[i]]])
+        return plan
+
     if live_wave is not None:
         wave, note = resolve_preview(data, problem.context.turn, live_wave)
         if wave is None:
-            return dict(problem.result(), battleNote=note)
+            return describe(problem.best,"叠层",dict(problem.result(), battleNote=note))
     if stage not in data["maps"]:
-        return dict(problem.result(), battleNote="此地图无路线数据，仅比较理论层数")
+        result = dict(problem.result(), battleNote="此地图无路线数据，仅比较理论层数")
+        return describe(problem.best,"叠层",result) if live_wave is not None else result
     if wave not in data["waves"]:
         raise ValueError("未知波次模板")
     battle = Battle(problem, data, stage, wave)
     pool = {}
-    balanced = live_wave is not None and flexible
+    balanced = flexible and not problem.target
     seeds = list(problem.ties)
     if balanced:
         battle.minimum = math.ceil(problem.value[1] * .95)
@@ -477,33 +644,109 @@ def rank(problem, stage, wave, compare_model, live_wave=None, flexible=False):
         estimate, coverage, _, risk = pool[state]
         if balanced:
             swaps, moved, turned = adjustments(problem, state)
-            utility = (70 * estimate / max(1, problem.value[1]) + .30 * coverage
-                       - swaps - .5 * moved - .15 * turned)
-            return (*risk[:2], -utility, *risk[2:], -battle.totals[state])
+            utility = 70 * estimate / max(1, problem.value[1]) + .30 * coverage
+            if live_wave is not None:
+                utility -= swaps + .5 * moved + .15 * turned
+            return (*risk[:4], -utility, *risk[4:], -battle.totals[state])
         return (*risk, -estimate, -coverage)
 
+    if deep or flexible and live_wave is None:
+        # Seed several orientations before local changes, including reflected linked groups.
+        for seed in sorted(pool, key=order)[:6]:
+            for state in reorient(problem, seed):
+                if state in seen:
+                    continue
+                seen.add(state)
+                score = battle.evaluate(state)
+                if score:
+                    pool[state] = score
+
+    # Explore several distinct positions, including a high-stack branch. A single
+    # local optimum can put the healer in front even when a rotation fixes both lanes.
+    expanded = set()
     for _ in range(7):
-        leader = min(pool, key=order)
-        for state in neighbors(problem, leader):
+        ordered = sorted(pool, key=order)
+        leader = ordered[0]
+        branches = [leader]
+        if deep:
+            poses = set()
+            for candidate in [max(ordered, key=battle.totals.get), *ordered]:
+                pose = tuple((i,r,c) for i,r,c,_,_ in candidate)
+                if candidate in expanded or pose in poses:
+                    continue
+                poses.add(pose)
+                if candidate != leader:
+                    branches.append(candidate)
+                if len(branches) >= 4:
+                    break
+        candidates = (chain(neighbors(problem,b), retarget(problem,b) if deep else ())
+                      for b in branches if b not in expanded)
+        for state in chain.from_iterable(candidates):
             if state in seen:
                 continue
             seen.add(state)
             score = battle.evaluate(state)
             if score:
                 pool[state] = score
-        if leader == min(pool, key=order):
+        expanded.update(branches)
+        if leader == min(pool, key=order) and len(branches) == 1:
             break
+    if balanced:
+        # A turn alone can trade a guaranteed prep bonus for more attack-trigger stacks.
+        # Compare it directly with the same layout, never compound the allowance.
+        for seed in sorted(pool, key=order)[:12]:
+            base, _, _, risk = pool[seed]
+            for state, turn_only in grant_variants(problem, seed):
+                if state in pool:
+                    continue
+                floor = math.ceil(problem.value[1] * .90) if turn_only else battle.minimum
+                score = battle.evaluate(state, minimum=floor)
+                if score is None:
+                    continue
+                if battle.totals[state] < battle.minimum and (score[0] <= base or score[3] != risk):
+                    continue
+                pool[state] = score
     ranked = sorted(pool, key=order)
-    ranked = [s for s in ranked if pool[s][3] == pool[ranked[0]][3]]
+    ranked = [s for s in ranked if pool[s][3] == pool[ranked[0]][3]
+              and battle.totals[s] == battle.totals[ranked[0]]]
     def pack(state):
         estimate, fight, hint, _ = pool[state]
         return dict(problem.result(state), estimate=estimate, fight=fight, battleHint=hint,
-                    candidates=len(pool), total=problem.value[1])
+                    candidates=len(pool), total=battle.totals[state])
     best = pack(ranked[0])
     if live_wave is not None:
-        swaps, moved, turned = adjustments(problem, ranked[0])
-        best.update(total=battle.totals[ranked[0]],
-                    battleNote=f"{note}\n上下场 {swaps} 人 · 移动 {moved} 人 · 仅转向 {turned} 人")
+        from .placement_steps import identity
+        def layout(s):
+            return tuple(sorted((r,c,d,identity(problem.units[i])) for i,r,c,d,_ in s))
+        options = {}
+        def option(s, label):
+            key = layout(s)
+            if key not in options:
+                plan = describe(s,label,pack(s))
+                plan.update(score=battle.totals[s], battleNote=note)
+                options[key] = plan
+            return options[key]
+        first = option(ranked[0], "实战优先" if balanced else "极限叠层")
+        strict = min(pool,key=lambda s: (-battle.totals[s], *pool[s][3], -pool[s][0], -pool[s][1]))
+        option(strict, "极限叠层")
+        # Prefer minimal manipulation among comparable defensive candidates.
+        short = sorted(pool,key=lambda s: (pool[s][3][:4], sum(adjustments(problem,s)), order(s)))[:24]
+        for s in short:
+            option(s,"少移动")
+        others = [v for v in options.values() if v is not first]
+        extra = [v for v in others if v["strategy"] == "极限叠层"]
+        rest = [v for v in others if v["strategy"] != "极限叠层"]
+        if rest:
+            extra.append(min(rest,key=lambda v:(len(v["steps"]),-v["estimate"])))
+        for s in sorted(pool,key=lambda s:(pool[s][3][:4],-pool[s][1],-pool[s][0])):
+            if len(extra) >= 2:
+                break
+            plan = option(s,"覆盖优先")
+            if plan is not first and plan not in extra:
+                plan["strategy"] = "覆盖优先"
+                extra.append(plan)
+        first["options"] = extra
+        return first
     if not compare_model:
         return best
     # 尽量让模型看到不同的落点，避免前五名全是同一布局的细微转向。

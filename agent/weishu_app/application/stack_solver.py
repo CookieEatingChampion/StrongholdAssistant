@@ -337,8 +337,8 @@ def solve(game, stage, units, cap=8, inventory=None, buff=None, target=None,
             method = "CP-SAT"
 
     from .battle_rank import rank
-    if live_wave is not None and (locked or pin or target or inventory or compare_model or seconds != 1):
-        raise ValueError("实况站位只支持快速搜索")
+    if live_wave is not None and (locked or pin or target or inventory or compare_model):
+        raise ValueError("实况站位不支持固定位置或重分装备")
     if live_wave is not None and flexible:
         original = tuple((i,u.row,u.col,u.dir,None) for i,u in enumerate(problem.units) if not u.bench)
         if (0 < len(original) <= problem.cap and
@@ -346,13 +346,16 @@ def solve(game, stage, units, cap=8, inventory=None, buff=None, target=None,
             problem.score(original)
             if original in problem.cache:
                 problem.ties[original] = None  # rechecked against the final floor by Battle
-    result = rank(problem, stage, wave, compare_model, live_wave, flexible)
+    result = rank(problem, stage, wave, compare_model, live_wave, flexible, deep=seconds >= 10)
     score = problem.value[0]
     if priority:
         result["priorityScore"], score = score
         bound = bound[1] if bound and bound[0] == result["priorityScore"] else None
-    if live_wave is not None:
-        score = result.get("total", score)
+    if flexible and not target and result.get("total", score) != score:
+        proof = False
+        result["battleNote"] = "实战取舍，上限最高找到 " + str(score) + " 层" + (
+            " · " + result["battleNote"] if result.get("battleNote") else "")
+        score = result["total"]
     result.update(score=score, bound=bound, optimal=proof, method=method,
                   trials=problem.trials, elapsed=round(monotonic()-start, 2))
     return result

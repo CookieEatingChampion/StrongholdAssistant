@@ -60,6 +60,8 @@
 
 实况推荐由 SceneView.Planning.cs 传递当前休整期敌人预览和投资人层数。不要解析未来出怪计划。liveWave 缺省用于模拟器，空数组代表实况无预览。修改时联测 tests.test_battle_rank、tests.test_stack_solver 和 PlacementPreviewTests --current-roster。
 
+站位预览默认使用深度实战优先，极限叠层保留原目标。双路首接与分路对空的回归样本见 test_m02_h03_first_contact。AlphaArkService 在程序启动时复用本地服务或启动已安装的模型，退出只清理自身子进程。运行 PlacementPreviewTests 可验证启动和模型复选。
+
 ## 修改与验证流程
 
 1. 在仓库根目录运行 `git status --short`，确定本次改动边界；阅读相关模块与现有测试。
@@ -71,3 +73,5 @@
 4. 用 `git diff --check` 和定向 diff 复核内容。按任务要求提交或推送，只纳入本次任务文件；构建产物、个人配置和其他未提交改动留在本地。
 
 进一步背景参见 `README.md`、`desktop/README.md`、`docs/maa.md` 和 `docs/data.md`。这些说明可能包含旧赛季数量或旧版界面描述，涉及具体规则和数据时以当前代码及 `assets/data/` 为准。
+
+局内站位使用深度预算。变更移动规则时同步运行 tests.test_placement_steps 穷举校验，保留 liveWave 和过期检查。

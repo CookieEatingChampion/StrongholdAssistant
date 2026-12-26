@@ -36,12 +36,12 @@ public sealed partial class PlacementPreview : UserControl
         Transfers.ItemsSource = simulator.VisibleTransfers;
         Priority.ItemsSource = Priorities;
         Priority.SelectedIndex = 0;
-        Mode.ItemsSource = new[] { "AlphaArk", "极限叠层", "均衡站位" };
-        Mode.SelectedIndex = 1;
+        Mode.ItemsSource = new[] { "AlphaArk", "极限叠层", "均衡站位", "实战优先" };
+        Mode.SelectedIndex = 3;
         Wave.ItemsSource = Waves.Select(id => "波次 " + id).ToArray();
         Wave.SelectedIndex = 4;
         Budget.ItemsSource = new[] { "快速", "标准", "深度", "极限" };
-        Budget.SelectedIndex = 1;
+        Budget.SelectedIndex = 2;
         TargetBond.ItemsSource = new[] { "全部盟约" }.Concat(simulator.Catalog!.Bonds
             .Select(b => b.Name).Where(n => n is not ("独行" or "协防" or "协防干员" or "调和"))).ToArray();
         TargetBond.SelectedIndex = 0;
@@ -91,11 +91,13 @@ public sealed partial class PlacementPreview : UserControl
         Compare.IsChecked = false;
         Compare.IsEnabled = false;
         Run.Content = "生成站位";
-        SearchBar.IsVisible = Mode.SelectedIndex == 1;
+        SearchBar.IsVisible = Mode.SelectedIndex is 1 or 3;
         Wave.IsVisible = SearchBar.IsVisible;
         ModelBar.IsVisible = !SearchBar.IsVisible || CompareModel.IsChecked == true;
         Summons.IsVisible = !SearchBar.IsVisible;
         Status.Text = SearchBar.IsVisible ? "优先叠层上限，同分时比较预计叠层和战斗覆盖。波次模板与回合独立。" : Assumptions;
+        if (Mode.SelectedIndex == 3)
+            Status.Text = "优先近战首接和分路对空。通常保留 95% 总层数，华法琳受益者仅转向且预计收益更高时可放宽至 90%。指定盟约时保持最高目标和总层数。";
         if (Investor.Value >= 100)
         {
             if (Priority.SelectedIndex == 1) Priority.SelectedIndex = 0;
@@ -138,8 +140,11 @@ public sealed partial class PlacementPreview : UserControl
             SwitchPlan.Content = local ? "查看模型复选" : "查看本地方案";
             MapTitle.Text = simulator.Board.Name + (local ? " · 本地方案" : " · 模型复选");
             Battle.Text = $"理论 {result.Total} · 预计 {result.Estimate:0.#} 层 · 覆盖 {result.Fight:0.#}/100" +
-                (CompareModel.IsChecked == true && _local!.Result.BattleNote?.StartsWith("模型复选 ") == true
-                    ? $" · 模型 {result.Rating:0.00}" : "") + $" · 同分 {result.Candidates} 组";
+                (CompareModel.IsChecked == true && _local!.Result.BattleNote?.Contains("模型复选 ") == true
+                    ? $" · 模型 {result.Rating:0.00}" : "") + $" · 候选 {result.Candidates} 组";
+            if (result.BattleHint?.Split('\n') is [_, var front, ..] && front.Contains("路")) Battle.Text += "\n" + front;
+            var grant = result.BattleHint?.Split('\n').FirstOrDefault(line => line.StartsWith("华法琳 → "));
+            if (grant != null) Battle.Text += " · " + grant;
             ToolTip.SetTip(Battle, result.BattleHint + "\n按接敌机会估算，未模拟完整战斗。");
         }
         Apply.IsEnabled = proposed;
@@ -155,15 +160,40 @@ public sealed partial class PlacementPreview : UserControl
         _running = running;
         try
         {
-            bool stack = Mode.SelectedIndex == 1;
+            bool stack = Mode.SelectedIndex is 1 or 3;
             var search = new SearchOptions(stack ? "stack" : Mode.SelectedIndex == 2 ? "balanced" : "alpha",
                 new[] { 1, 3, 10, 60 }[Budget.SelectedIndex],
                 stack && TargetBond.SelectedIndex > 0 ? TargetBond.SelectedItem as string : null,
                 stack && LockTeam.IsChecked == true, stack && PinUnit.IsChecked == true ? simulator.Inspected : null,
                 !stack || Reassign.IsChecked == true,
                 stack && Priority.SelectedIndex > 0 ? ((string)Priority.SelectedItem!)[..^2] : null,
-                Waves[Wave.SelectedIndex], stack && CompareModel.IsChecked == true);
-            _plan = await simulator.GeneratePlacementAsync(Personnel.IsChecked == true, !stack && Summons.IsChecked == true, search, running.Token);
+                Waves[Wave.SelectedIndex], stack && CompareModel.IsChecked == true, Mode.SelectedIndex == 3);
+            bool fallback = false;
+            if (!stack || search.CompareModel)
+            {
+                Status.Text = "正在连接本地站位模型…";
+                fallback = !await AlphaArkService.EnsureAsync().WaitAsync(running.Token);
+            }
+            if (!fallback)
+            {
+                try
+                {
+                    _plan = await simulator.GeneratePlacementAsync(Personnel.IsChecked == true,
+                        !stack && Summons.IsChecked == true, search, running.Token);
+                }
+                catch (InvalidOperationException error) when (!stack && error.Message == "AlphaArk 暂时无法连接")
+                {
+                    fallback = true;
+                }
+            }
+            if (fallback)
+            {
+                Status.Text = "模型未就绪，正在使用本地站位规则…";
+                search = search with { Mode = "stack", CompareModel = false, Flexible = !stack || search.Flexible };
+                stack = true;
+                _plan = await simulator.GeneratePlacementAsync(Personnel.IsChecked == true, false, search, running.Token);
+            }
+            if (_plan == null) return;
             Compare.IsEnabled = true;
             Run.Content = "重新生成";
             Status.Text = Summons.IsChecked == true
@@ -181,6 +211,7 @@ public sealed partial class PlacementPreview : UserControl
             }
             else if (r.Method == "均衡")
                 Status.Text = $"均衡 · 叠层 {r.Score} · 模型评分 {r.Rating} · {r.Trials} 个候选 · {Assumptions}";
+            if (fallback) Status.Text = "本地方案（模型未就绪） · " + Status.Text;
             ShowBoard();
         }
         catch (Exception ex) { Status.Text = ex.Message; }

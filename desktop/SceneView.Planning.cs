@@ -16,11 +16,14 @@ public sealed partial class SceneView
         Investor = lastBonds.FirstOrDefault(b => b.Name == "投资人")?.Stacks ?? 0
     };
 
-    internal static async Task<(ReviewedUnit[] Units, int? Score, string Summary, string? Detail)> PlanAsync(
+    internal sealed record LivePlan(ReviewedUnit[] Units, int? Score, string Summary, string? Detail,
+        string Title, string[] Steps, LivePlan[] Options);
+
+    internal static async Task<LivePlan> PlanAsync(
         GameCatalog catalog, MapData map, CurrentRoster live, RoundContext conditions, CancellationToken token, string? priority = null, bool flexible = true)
     {
         var units = new List<PlacementData>();
-        var origins = new Dictionary<(int,int), CurrentPiece>();
+        var sources = new Dictionary<(int,int), CurrentPiece>();
         var cells = map.Tiles.Select((t,i) => (t,i)).ToDictionary(p => (p.t.Row,p.t.Col));
         foreach (var piece in live.Units)
         {
@@ -33,7 +36,7 @@ public sealed partial class SceneView
                 throw new InvalidDataException("请核对地图、干员身份和装备后再计算");
             int row = tile?.Row ?? -1;
             int col = tile?.Col ?? piece.Col;
-            origins.Add((row,col),piece);
+            sources.Add((row,col),piece);
             units.Add(new(op.Id,row,col,bench,index,piece.Elite.Value,piece.Direction,piece.Equipment,null));
         }
         int fielded = units.Count(u => !u.Bench);
@@ -42,32 +45,38 @@ public sealed partial class SceneView
         {
             action = "alphaPlacement", mode = "stack", priority, stage = map.Id, units, locked = false,
             context = conditions with { Turn = live.Round, Level = live.Shop?.Level ?? conditions.Level }, personnel = fielded == 9,
-            seconds = 1, compareModel = false, liveWave = live.Wave ?? [], flexible
-        }, 28, token);
+            seconds = 10, compareModel = false, liveWave = live.Wave ?? [], flexible
+        }, 80, token);
         if (!string.IsNullOrEmpty(result.Error)) throw new InvalidDataException(result.Error);
-        var target = new HashSet<(int,int)>();
-        var output = new List<ReviewedUnit>();
-        foreach (var move in result.Moves)
+        return Decode(result) with { Options = (result.Options ?? []).Select(Decode).ToArray() };
+
+        LivePlan Decode(AlphaResponse result)
         {
-            if (!origins.Remove((move.FromRow,move.FromCol),out var piece) ||
-                !cells.TryGetValue((move.Row,move.Col),out var dest) || !dest.t.Deployable ||
-                !target.Add((move.Row,move.Col))) throw new InvalidDataException("建议与地图不匹配");
-            output.Add(new(dest.i / map.Columns,dest.i % map.Columns,piece.Name,piece.Elite,move.Direction,piece.Equipment));
+            var origins = new Dictionary<(int,int),CurrentPiece>(sources);
+            var target = new HashSet<(int,int)>();
+            var output = new List<ReviewedUnit>();
+            foreach (var move in result.Moves)
+            {
+                if (!origins.Remove((move.FromRow,move.FromCol),out var piece) ||
+                    !cells.TryGetValue((move.Row,move.Col),out var dest) || !dest.t.Deployable ||
+                    !target.Add((move.Row,move.Col))) throw new InvalidDataException("建议与地图不匹配");
+                output.Add(new(dest.i / map.Columns,dest.i % map.Columns,piece.Name,piece.Elite,move.Direction,piece.Equipment));
+            }
+            foreach (var slot in result.Reserve ?? [])
+            {
+                if (slot.Slot is < 0 or >= 10 || !target.Add((-1,slot.Slot)) ||
+                    !origins.Remove((slot.FromRow,slot.FromCol),out var piece))
+                    throw new InvalidDataException("备战区不匹配");
+                output.Add(new(-1,slot.Slot,piece.Name,piece.Elite,"",piece.Equipment));
+            }
+            if (origins.Count != 0 || result.Steps == null) throw new InvalidDataException("缺少移动方案");
+            var metrics = result.Candidates > 0 ? $" · 预计 {result.Estimate:0.#} 层 · 覆盖 {result.Fight:0.#} 分" : "";
+            return new(output.ToArray(), result.Score, $"{result.BattleNote}\n推荐叠层上限 {result.Score}{metrics}", result.BattleHint,
+                result.Strategy ?? "推荐", result.Steps, []);
         }
-        var remaining = origins.Values.ToArray();
-        var occupiedBench = remaining.Where(u => u.Row < 0).Select(u => u.Col).ToHashSet();
-        var freeBench = new Queue<int>(Enumerable.Range(0,10).Where(col => !occupiedBench.Contains(col)));
-        foreach (var piece in remaining)
-        {
-            if (piece.Row >= 0 && freeBench.Count == 0)
-                throw new InvalidDataException("备战区没有足够空位");
-            output.Add(new(-1,piece.Row < 0 ? piece.Col : freeBench.Dequeue(),piece.Name,piece.Elite,"",piece.Equipment));
-        }
-        var metrics = result.Candidates > 0 ? $" · 预计 {result.Estimate:0.#} 层 · 覆盖 {result.Fight:0.#} 分" : "";
-        return (output.ToArray(), result.Score, $"{result.BattleNote}\n推荐叠层上限 {result.Score}{metrics}", result.BattleHint);
     }
 
-    private async Task SuggestAsync(CurrentRoster live, Button compare, TextBlock info, Action<ReviewedUnit[]> ready)
+    private async Task SuggestAsync(CurrentRoster live, Button compare, TextBlock info, Action<LivePlan> ready)
     {
         CancelPlan();
         if (_simulator?.Catalog is not { } catalog || live.Units.Length == 0) return;
@@ -91,7 +100,7 @@ public sealed partial class SceneView
             var plan = await PlanAsync(catalog,map,live,LiveConditions,source.Token,preference,flexiblePlanning);
             if (source.IsCancellationRequested || _simulator.SessionMap != map ||
                 Monitor.Snapshot().Roster is not { } latest || !live.Matches(latest)) return;
-            ready(plan.Units);
+            ready(plan);
             info.Text = plan.Summary;
             ToolTip.SetTip(info, plan.Detail);
             compare.IsVisible = true;

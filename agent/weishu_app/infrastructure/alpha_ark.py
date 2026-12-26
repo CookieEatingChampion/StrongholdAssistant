@@ -39,7 +39,7 @@ def resolve_piece(game, chess, items, p):
 
 
 def query(state, alternatives=False, rating=False):
-    client = http.client.HTTPConnection("127.0.0.1", 8850, timeout=4)
+    client = http.client.HTTPConnection("127.0.0.1", 8850, timeout=18 if not rating else 6)
     try:
         body = json.dumps(dict(state=state, mode="a", K=0 if rating else 16, seed=42, plans=alternatives)).encode()
         client.request("POST", "/", body, {"Content-Type": "application/json"})
@@ -48,7 +48,7 @@ def query(state, alternatives=False, rating=False):
             raise ValueError("站位服务没有接受当前局面")
         result = json.loads(response.read(65536))
     except (OSError, http.client.HTTPException) as exc:
-        raise ValueError("请先运行 tools\\AlphaArk.cmd 启动本地服务，或切换到离线极限叠层") from exc
+        raise ValueError("AlphaArk 暂时无法连接") from exc
     finally:
         client.close()
     if not isinstance(result, dict) or result.get("fallback") or result.get("error"):

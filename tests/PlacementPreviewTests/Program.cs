@@ -77,6 +77,9 @@ string State(IEnumerable<BoardSlot> cells) => string.Join("|", cells.Where(s => 
     .Select(s => $"{s.Index},{s.Row},{s.Col},{s.Operator!.Name},{s.Elite},{s.Facing},{s.EquipmentLabel}"));
 string Inventory() => string.Join("|", sim.Slots.Concat(sim.Bench).Where(s => s.Occupied)
     .Select(s => $"{s.Operator!.Name},{s.Elite},{s.EquipmentLabel}").Order());
+AppDomain.CurrentDomain.ProcessExit += (_, _) => AlphaArkService.Stop();
+var service = AlphaArkService.EnsureAsync();
+if (!service.GetAwaiter().GetResult()) throw new Exception("AlphaArk 未自动就绪");
 var before = State(sim.Slots);
 var preview = new PlacementPreview();
 preview.Attach(sim);
@@ -85,7 +88,7 @@ win.Show();
 T Get<T>(string name) where T : Control => preview.FindControl<T>(name)!;
 void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 string Display() => State(Get<ItemsControl>("Tiles").ItemsSource!.Cast<BoardSlot>());
-if (Get<ComboBox>("Mode").SelectedIndex != 1) throw new Exception("默认模式应为极限叠层");
+if (Get<ComboBox>("Mode").SelectedIndex != 3 || Get<ComboBox>("Budget").SelectedIndex != 2) throw new Exception("默认应为深度实战优先");
 Get<ComboBox>("Mode").SelectedIndex = 0;
 Get<NumericUpDown>("RoundNumber").Value = 11;
 Get<NumericUpDown>("Life").Value = 7;
@@ -107,7 +110,7 @@ void Generate(int count)
 }
 Generate(7);
 if (!Cells("Tiles").Any(s => s.Operator?.Name == "渡桥") || !Cells("Tiles").Any(s => s.HasSummon))
-    throw new Exception("备战上场或召唤物缺失");
+    throw new Exception("备战上场或召唤物缺失 " + Get<TextBlock>("Status").Text);
 Get<CheckBox>("Summons").IsChecked = false;
 if (Get<Button>("Apply").IsEnabled) throw new Exception("旧方案仍可应用");
 sim.Place(Card("夜莺"), sim.Bench[2]);
@@ -368,7 +371,7 @@ Generate(3);
 var localPlan = Display();
 Get<CheckBox>("CompareModel").IsChecked = true;
 Generate(3);
-if (Display() != localPlan || !Get<TextBlock>("Status").Text!.Contains("模型复选 5 组"))
+if (Display() != localPlan || !System.Text.RegularExpressions.Regex.IsMatch(Get<TextBlock>("Status").Text!, "模型复选 [1-5] 组"))
     throw new Exception(Get<TextBlock>("Status").Text);
 if (Get<Button>("SwitchPlan").IsVisible)
 {

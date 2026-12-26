@@ -73,7 +73,7 @@ internal static class GameBridge
     }
 
     private static string PackagedWorker => Path.Combine(AppContext.BaseDirectory, "backend", "StrongholdWorker.exe");
-    private static string ApplicationRoot => File.Exists(PackagedWorker) ? AppContext.BaseDirectory : FindProject();
+    internal static string ApplicationRoot => File.Exists(PackagedWorker) ? AppContext.BaseDirectory : FindProject();
     internal static string ConfigDirectory => Path.GetFullPath(
         Environment.GetEnvironmentVariable("STRONGHOLD_CONFIG_DIR") is { Length: > 0 } configured
             ? configured : Path.Combine(ApplicationRoot, "config"));

@@ -1,6 +1,6 @@
 # StrongholdAssistant 桌面前端
 
-「站位与叠层预览」默认使用离线极限叠层。选择波次后生成，悬停预计层数可查看接敌机会。勾选「AlphaArk 复选」可用本地服务对同分站位评分。两种方案不同时，切换预览后可以直接应用当前方案。详见[站位规则与对照结果](../docs/tactics.md)。
+「站位与叠层预览」默认使用「实战优先」和「深度」，展示两路首接干员与前段对空批次。切换「极限叠层」可严格保留搜索找到的最高层数。启动时自动连接或启动已安装的 AlphaArk 服务。选择波次后生成，悬停预计层数可查看接敌机会。勾选「AlphaArk 复选」可用本地服务对同分站位评分。两种方案不同时，切换预览后可以直接应用当前方案。详见[站位规则与对照结果](../docs/tactics.md)。
 
 双击 start-desktop.cmd 从源码启动。开发版需要 .NET 10 SDK、.venv 和现有赛季数据。发布版请完整解压 StrongholdAssistant-Windows.zip，再打开 StrongholdAssistant.exe。压缩包内含 .NET、Python、OCR 与 MaaFramework 运行文件。
 

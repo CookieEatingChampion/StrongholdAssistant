@@ -28,5 +28,27 @@ def command(port=8850):
 
 
 if __name__ == '__main__':
+    if "--cached" in sys.argv:
+        from setup_alpha_ark import REV
+        HOME = Path(os.environ["LOCALAPPDATA"]) / "StrongholdAssistant" / "AlphaArk" / REV
     args, environment = command()
-    raise SystemExit(subprocess.call(args, env=environment))
+    if "--desktop" in sys.argv:
+        # Also stop on abnormal desktop exit. The Windows venv launcher is an
+        # intermediate process, so watch the supplied desktop PID, not getppid().
+        import _winapi
+        import runpy
+        import threading
+
+        desktop = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, int(sys.argv[sys.argv.index("--desktop")+1]))
+
+        def watch_desktop():
+            _winapi.WaitForSingleObject(desktop, _winapi.INFINITE)
+            os._exit(0)
+
+        threading.Thread(target=watch_desktop, daemon=True).start()
+        os.environ.update(environment)
+        sys.argv = args[2:]
+        sys.path.insert(0, str(Path(sys.argv[0]).parent))
+        runpy.run_path(sys.argv[0], run_name="__main__")
+    else:
+        raise SystemExit(subprocess.call(args, env=environment))

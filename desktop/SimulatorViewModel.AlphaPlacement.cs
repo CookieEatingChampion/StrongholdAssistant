@@ -2,11 +2,13 @@ namespace StrongholdAssistant.Desktop;
 
 internal sealed record AlphaMove(int FromRow, int FromCol, int Row, int Col, string Direction, string? Transfer);
 internal sealed record AlphaSummon(int Row, int Col, string Name, string Owner);
+internal sealed record ReserveMove(int Slot, int FromRow, int FromCol);
 internal sealed record AlphaResponse(AlphaMove[] Moves, AlphaSummon[] Summons, int SummonTotal, string? Error,
     int? Score, int? Bound, bool Optimal, string? Method, int Trials, double Elapsed, double Rating, int? PriorityScore,
-    double Estimate, double Fight, int Candidates, int? Total, string? BattleHint, string? BattleNote, AlphaResponse? Alternative);
+    double Estimate, double Fight, int Candidates, int? Total, string? BattleHint, string? BattleNote, AlphaResponse? Alternative,
+    string? Strategy = null, string[]? Steps = null, ReserveMove[]? Reserve = null, AlphaResponse[]? Options = null);
 internal sealed record SearchOptions(string Mode, int Seconds, string? Target, bool Locked, BoardSlot? Pin, bool Reassign,
-    string? Priority, string Wave, bool CompareModel);
+    string? Priority, string Wave, bool CompareModel, bool Flexible = false);
 internal sealed record AlphaLayout(int Revision, string Stage, int Cap, AlphaResponse Result, BoardDraft Preview,
     Dictionary<string, int> Inventory, BoardEvaluation Evaluation, bool Reassign, AlphaLayout? Alternative = null);
 
@@ -183,7 +185,7 @@ public sealed partial class SimulatorViewModel
         var input = new
             {
                 action = "alphaPlacement", context, stage, units, personnel, summons, transfers, squadBuff,
-                search.Mode, search.Seconds, search.Target, search.Locked, search.Priority, search.Wave, search.CompareModel,
+                search.Mode, search.Seconds, search.Target, search.Locked, search.Priority, search.Wave, search.CompareModel, search.Flexible,
                 pin = search.Pin is { } pinned ? new { pinned.Row, pinned.Col } : null
             };
         var result = await GameBridge.RunAsync<AlphaResponse>(input, search.Seconds * 5 + 22, cancel);

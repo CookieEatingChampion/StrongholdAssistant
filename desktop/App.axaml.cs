@@ -42,7 +42,11 @@ public sealed partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.Exit += (_, _) => AlphaArkService.Stop();
             desktop.MainWindow = new MainWindow();
+            _ = AlphaArkService.EnsureAsync();
+        }
 
         base.OnFrameworkInitializationCompleted();
     }

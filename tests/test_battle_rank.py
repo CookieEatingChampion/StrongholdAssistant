@@ -46,6 +46,56 @@ class BattleTests(unittest.TestCase):
                  m["row"], m["col"], elite=True, dir=m["direction"]) for m in balanced["moves"]}
         self.assertEqual(turn_stack_upper_bound(self.game, board)["total"], balanced["score"])
 
+    def test_m02_h03_first_contact(self):
+        names = "薇薇安娜 空弦 Mon3tr 霍尔海雅 华法琳 凛御银灰 佩佩 阿米娅 渡桥".split()
+        cells = [(2,3,"up"), (2,5,"down"), (3,4,"right"), (3,5,"left"),
+                 (3,6,"left"), (4,4,"right"), (4,5,"down"), (4,6,"left"), (-1,8,"right")]
+        ops = {o.name:o for o in self.game.operators.values()}
+        units = [Placement(ops[name].charId,r,c,dir=d,elite=i in (2,4,5,6,7),bench=i==8,slot=i)
+                 for i,(name,(r,c,d)) in enumerate(zip(names,cells))]
+        self.assertEqual(turn_stack_upper_bound(self.game, {(p.row,p.col):p for p in units[:-1]},
+                                                units[-1:])["total"], 459)
+        for flexible in (False, True):
+            with self.subTest(flexible=flexible):
+                result = solve(self.game,"act3autochess_m02",units,wave="h03",seconds=10,flexible=flexible)
+                self.assertGreaterEqual(result["score"], 437 if flexible else 459)
+                self.assertIn("下路首接 佩佩", result["battleHint"])
+                self.assertIn("上路首接 凛御银灰", result["battleHint"])
+                self.assertIn("上路前段对空 6/6", result["battleHint"])
+                self.assertIn("下路前段对空 2/2", result["battleHint"])
+                if flexible:
+                    self.assertGreater(result["estimate"], 404.4)
+                    self.assertFalse(result["optimal"])
+
+    def test_cannon_warfarin_facing(self):
+        from weishu_app.application.battle_rank import Battle, grant_variants
+        from weishu_app.application.stack_solver import Problem
+        names = "薇薇安娜 空弦 Mon3tr 霍尔海雅 华法琳 凛御银灰 佩佩 阿米娅 渡桥".split()
+        cells = [(4,4,"right"), (2,6,"left"), (3,6,"left"), (2,5,"right"),
+                 (1,6,"down"), (1,7,"down"), (2,7,"right"), (3,7,"up"), (-1,8,"right")]
+        ops = {o.name:o for o in self.game.operators.values()}
+        units = [Placement(ops[name].charId,r,c,dir=d,elite=i in (2,4,5,6,7),bench=i==8,slot=i)
+                 for i,(name,(r,c,d)) in enumerate(zip(names,cells))]
+        stage = "act3autochess_m10"
+        p = Problem(self.game, stage, units, 8, {}, None, None, False, None)
+        left = tuple((i,u.row,u.col,u.dir,None) for i,u in enumerate(units[:-1]))
+        right = left[:1] + ((1,2,6,"right",None),) + left[2:]
+        retarget = left[:4] + ((4,1,5,"down",None),) + left[5:]
+        variants = dict(grant_variants(p,left))
+        self.assertTrue(variants[right])
+        self.assertFalse(variants[retarget])
+        for state in (left, right, retarget):
+            p.score(state)
+        battle = Battle(p,json.loads((Path(DATA)/"route_v311.json").read_text(encoding="utf8")),stage,"05")
+        self.assertGreater(battle.evaluate(right,minimum=0)[0], battle.evaluate(left,minimum=0)[0])
+        self.assertIn("华法琳 → 霍尔海雅", battle.evaluate(retarget)[2])
+        result = solve(self.game,stage,units,seconds=10,wave="05",flexible=True)
+        self.assertIn("华法琳 → 空弦",result["battleHint"])
+        archet = next(m for m in result["moves"] if (m["fromRow"],m["fromCol"]) == (2,6))
+        self.assertEqual(archet["direction"],"right")
+        self.assertGreater(result["estimate"],413)
+        self.assertFalse(result["optimal"])
+
     def test_routes(self):
         data = json.loads((Path(DATA) / "route_v311.json").read_text(encoding="utf8"))
         self.assertEqual((len(data["maps"]), len(data["waves"])), (10, 13))
