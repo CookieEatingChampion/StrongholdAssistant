@@ -6,7 +6,8 @@ import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 
-from .battle_units import _SYMBOLS, scan
+from .battle_units import _SYMBOLS, scan as _scan
+from .scene_geometry import Badge
 from .ban_image import _load_rgb
 from .paths import ASSETS
 from .shop_themes import _gray, _nodes, _template
@@ -16,22 +17,31 @@ class ShopNotReady(ValueError):
     pass
 
 
+class BenchNotReady(ValueError):
+    """The live bench has not settled into the expected layout yet."""
+
+
+@lru_cache(maxsize=1)
+def _shop_templates():
+    return np.stack([_template(_nodes()[f"Scene{theme}{state}"]["template"][0])
+                     for theme in ("Original", "Ursus", "Closure") for state in ("Normal", "Frozen")])
+
+
 def _shop(image):
-    # The freeze button is stable even when all six offers are gone.
+    # All six 40px freeze-button references use the same normalized windows.
+    refs = _shop_templates()
     matches = []
     for scale in (.9, 1.):
         frame = image.scaledToHeight(round(720 / scale), Qt.SmoothTransformation)
         patch = _gray(frame.copy(frame.width()-308, frame.height()-294, 60, 60))
-        for theme in ("Original", "Ursus", "Closure"):
-            for state in ("Normal", "Frozen"):
-                ref = _template(_nodes()[f"Scene{theme}{state}"]["template"][0])
-                windows = np.lib.stride_tricks.sliding_window_view(patch, ref.shape)
-                windows = windows - windows.mean((-1, -2), keepdims=True)
-                scores = (windows * ref).sum((-1, -2)) / np.maximum(1, np.sqrt((windows**2).sum((-1, -2))))
-                score = float(scores.max())
-                if score >= .90:
-                    return scale
-                matches.append((score, scale))
+        windows = np.lib.stride_tricks.sliding_window_view(patch, refs.shape[1:])
+        windows = windows - windows.mean((-1, -2), keepdims=True)
+        norms = np.maximum(1, np.sqrt(np.einsum("ijkl,ijkl->ij", windows, windows)))
+        scores = np.einsum("ijkl,tkl->tij", windows, refs) / norms
+        score = float(scores.max())
+        if score >= .90:
+            return scale
+        matches.append((score, scale))
     score, scale = max(matches)
     if score < .68:
         raise ShopNotReady(f"未定位展开的商店（{score:.2f}），请展开商店并保持游戏画面可见")
@@ -162,9 +172,18 @@ def _equipment_cell(rgb, badges, loose, name, slot=None, *, discard=False):
     raise ValueError(failure + " · 装备栏方向不明确")
 
 
+def scan(rgb, *, equipment=False, bench=False, field=False):
+    # The scanner ignores its first 80 rows and needs a 22px edge margin.
+    # Preserve the original even sampling grid and return full-client coordinates.
+    top = 0 if field else 220 if equipment else 288
+    bottom = 454 if bench else 380 if equipment else 334
+    hits = _scan(rgb[top:bottom].mean(2, dtype="f"), _SYMBOLS)
+    return [Badge(b.x, b.y + top, b.tier, b.score, b.radius) for b in hits]
+
+
 def _bench(rgb, slot, tiers, badges=None, eligible=()):
     if badges is None:
-        badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)
+        badges = scan(rgb, bench=True)
     badges = [b for b in badges if 374 <= b.y <= 427 and b.score >= .65]
     candidates = {}
     center = rgb.shape[1]/2
@@ -179,8 +198,8 @@ def _bench(rgb, slot, tiers, badges=None, eligible=()):
         for reverse in (True, False):
             col = 9-slot if reverse else slot
             hit = row.get(col)
-            if not hit or hit.tier != tiers.get(slot):
-                continue
+            # Resolve orientation from the whole row first. Otherwise a hidden
+            # target could cause an unrelated same-tier mirror to be sold.
             score = 0
             for index, badge in row.items():
                 key = 9-index if reverse else index
@@ -192,9 +211,10 @@ def _bench(rgb, slot, tiers, badges=None, eligible=()):
                 candidates[col] = score, hit
     ranked = sorted(candidates, key=lambda c: candidates[c][0], reverse=True)
     tied = len(ranked) > 1 and candidates[ranked[0]][0] == candidates[ranked[1]][0]
-    if not ranked or (tied and 9-slot not in eligible):
+    if (not ranked or (tied and 9-slot not in eligible) or
+            not candidates[ranked[0]][1] or candidates[ranked[0]][1].tier != tiers.get(slot)):
         seen = "、".join(f"{b.x}:{b.tier}阶" for b in badges) or "无"
-        raise ValueError(f"备战区槽位 {slot+1} 无法唯一匹配干员 · 画面阶数牌 {seen}")
+        raise BenchNotReady(f"备战区槽位 {slot+1} 无法唯一匹配干员 · 画面阶数牌 {seen}")
     col = ranked[0]
     hit = candidates[col][1]
     return col, (hit.x+31, hit.y+57)
@@ -267,14 +287,16 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None, de
         start = shop(266 + (slot-1)*162, 116)
     elif op == "discard" and 0 <= slot < 10:
         rgb = _load_rgb(image.scaledToHeight(720, Qt.SmoothTransformation))
-        badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)
+        badges = scan(rgb, equipment=True)
         start = board(_discard_cell(rgb, badges, loose or [], slot))
         end = shop(92, 111)
     elif op in ("equip", "sell", "give", "deploy") and 0 <= slot < 10:
         rgb = _load_rgb(image.scaledToHeight(720, Qt.SmoothTransformation))
-        badges = scan(rgb.mean(2, dtype='f'), _SYMBOLS)
         if targets is None:
             targets = [(-1, slot, 3)]
+        badges = scan(rgb, equipment=op != "sell" and op != "deploy",
+                      bench=any(r < 0 for r, _, _ in targets),
+                      field=op == "deploy" or any(r >= 0 for r, _, _ in targets))
         eligible = {c for r, c, _ in targets if r < 0}
         errors = []
         for row, col, tier in sorted(targets, key=lambda u: (u[0] >= 0, u[1] != slot)):
@@ -286,9 +308,9 @@ def locate(image, op, slot, tiers=None, targets=None, loose=None, field=None, de
                     point, expanded = _field(rgb.shape[1], row, col, tier, badges, field or {(row, col): tier})
                 break
             except ValueError as exc:
-                errors.append(str(exc))
+                errors.append(exc)
         else:
-            raise ValueError(errors[0] if errors else "没有可定位的干员")
+            raise errors[0] if errors else ValueError("没有可定位的干员")
         if op == "deploy":
             if column is None:
                 raise ValueError("上场干员必须位于备战区")

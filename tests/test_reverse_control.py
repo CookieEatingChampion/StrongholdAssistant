@@ -61,6 +61,29 @@ class ReverseControlTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             control.reverse_request(self.execute)
 
+    @patch.object(control, "sleep")
+    def test_reward_bench_settles_before_single_sale(self, delay):
+        control.locate.side_effect = [control.BenchNotReady("transition")] * 4 + [self.gesture]
+        control.reverse_request(dict(self.request, op="sell", slot=0))
+        self.assertEqual(delay.call_args_list, [call(.1)] * 4)
+        self.assertEqual(self.reader.call_count, 4)
+        self.mouse.post_click.assert_not_called()
+        with patch.object(control, "_afa_sell") as sell:
+            control.reverse_request(dict(self.execute, keys=[88]))
+            with self.assertRaises(RuntimeError):
+                control.reverse_request(dict(self.execute, keys=[88]))
+            sell.assert_called_once()
+
+    @patch.object(control, "sleep")
+    def test_unsettled_bench_never_sells(self, delay):
+        control.locate.side_effect = control.BenchNotReady("ambiguous")
+        with self.assertRaises(control.BenchNotReady):
+            control.reverse_request(dict(self.request, op="sell", slot=0))
+        self.assertEqual(delay.call_count, 6)
+        with self.assertRaises(RuntimeError):
+            control.reverse_request(self.execute)
+        self.mouse.post_swipe.assert_not_called()
+
     def test_once(self):
         self.request.update(op="refresh", slot=0)
         self.assertEqual(control.reverse_request(self.request)["ticket"], 15)

@@ -4,7 +4,7 @@ from ctypes import wintypes
 from time import monotonic, sleep
 
 from .capture_devices import _CAPTURE_LOCK, _connect_pc, _wait_for_pc_window
-from .reverse_points import ShopNotReady, locate, replacement_confirmation_point, replacement_point
+from .reverse_points import BenchNotReady, ShopNotReady, locate, replacement_confirmation_point, replacement_point
 from .window_capture import client_size
 
 _pending = None
@@ -113,14 +113,16 @@ def reverse_request(request):
                 raise RuntimeError("游戏窗口已切换，请重新执行")
             # A drag temporarily collapses the shop. Only reacquire the frame;
             # never replay a click or drag while the shop is animating.
-            for attempt in range(4):
+            # Reward cards can appear in the listener before their tier badges
+            # fade in. Never retry a committed sale, only acquire a fresh frame.
+            for attempt in range(7):
                 try:
                     gesture = locate(frame, request["op"], request["slot"], request.get("benchTiers"),
                                      request.get("targets"), request.get("loose"), request.get("fieldTiers"),
                                      request.get("destination"))
                     break
-                except ShopNotReady:
-                    if attempt == 3:
+                except (ShopNotReady, BenchNotReady) as exc:
+                    if attempt >= (6 if isinstance(exc, BenchNotReady) else 3):
                         raise
                     sleep(.1)
                     _check_window(hwnd, {"width": frame.width(), "height": frame.height()})

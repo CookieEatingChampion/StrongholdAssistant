@@ -46,6 +46,20 @@ class ReversePointTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             points._bench(rgb, 0, {0:3, 9:3})
 
+    def test_reward_bench_waits_for_rightmost_badge(self):
+        from weishu_app.infrastructure.scene_geometry import Badge
+        import numpy as np
+        rgb = np.zeros((720,1280,3), dtype="uint8")
+        tiers = {9:5,8:2,7:5,6:2,5:2,3:5,2:3,0:6}
+        partial = [Badge(x,404,tier,.85,11) for x,tier in [(693,5),(451,2),(531,2),(774,3)]]
+        with self.assertRaises(points.BenchNotReady):
+            points._bench(rgb, 0, tiers, partial)
+        # Another tier VI at the opposite end must not hijack the pending sale.
+        with self.assertRaises(points.BenchNotReady):
+            points._bench(rgb, 0, tiers | {9:6}, partial+[Badge(209,404,6,.86,11)])
+        settled = partial + [Badge(x,404,tier,.85,11) for x,tier in [(209,5),(289,2),(370,5),(935,6)]]
+        self.assertEqual(points._bench(rgb, 0, tiers, settled), (9,(966,461)))
+
     def test_coin_grid_restart_and_removal(self):
         from weishu_app.infrastructure.scene_geometry import Badge
         import numpy as np
