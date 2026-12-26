@@ -611,12 +611,12 @@
                 <Slider Grid.Column="1" Name="CoinSpeed" Minimum="0.5" Maximum="3" Value="3"
                         TickFrequency="0.1" IsSnapToTickEnabled="True" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="2" Name="CoinSpeedLabel" Width="50" VerticalAlignment="Center"/>
-                <ComboBox Grid.Column="3" Name="SaleMethod" SelectedIndex="0" MinWidth="190"
-                          ToolTip.Tip="使用 AFA 时请先启用卫戍协议方案。自动模式读取一键出售/销毁键位。">
-                  <ComboBoxItem Content="出售 / 销毁 · 自动"/>
-                  <ComboBoxItem Content="AFA · 固定 X"/>
-                  <ComboBoxItem Content="仅使用拖动"/>
-                </ComboBox>
+                <StackPanel Grid.Column="3" Name="AfaOptions" Orientation="Horizontal" Spacing="8"
+                            ToolTip.Tip="请先在 AFA 启用卫戍协议方案，并填写一键出售 / 销毁的快捷键。未勾选时使用拖动。">
+                  <CheckBox Name="EnableAfa" Content="启用 AFA" IsChecked="False"/>
+                  <TextBox Name="AfaKey" Width="100" PlaceholderText="输入按键" MaxLength="20"
+                           IsEnabled="{Binding IsChecked, ElementName=EnableAfa}"/>
+                </StackPanel>
               </Grid>
               <WrapPanel ItemSpacing="16" LineSpacing="6">
                 <TextBlock Name="SaleStatus" VerticalAlignment="Center"/>

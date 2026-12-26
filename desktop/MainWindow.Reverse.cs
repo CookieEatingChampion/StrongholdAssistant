@@ -134,7 +134,10 @@ public sealed partial class MainWindow
         CoinSpeed.ValueChanged += (_, _) => ShowSpeed();
         CycleSpeed.ValueChanged += (_, _) => ShowSpeed();
         ShowSpeed();
-        SaleMethod.SelectionChanged += (_, _) => SaleStatus.Text = ReverseAfa.Read(SaleMethod.SelectedIndex).Status;
+        void ShowSale() => SaleStatus.Text = SaleSettings().Status;
+        EnableAfa.IsCheckedChanged += (_, _) => ShowSale();
+        AfaKey.TextChanged += (_, _) => ShowSale();
+        ShowSale();
         OperatorCard[] portraits = [];
         void CheckAll(bool value)
         {
@@ -151,7 +154,6 @@ public sealed partial class MainWindow
                 var games = ReverseInput.GameWindows();
                 var access = ReversePermissions.Read(_capture.WorkerId, games.Count == 1 ? games.Single() : 0);
                 ReverseAccess.Text = access.Status;
-                SaleStatus.Text = ReverseAfa.Read(SaleMethod.SelectedIndex).Status;
                 ReverseElevate.IsVisible = access.CanRestart;
             }
             ReverseLayout.IsVisible = ReverseMode.SelectedIndex == 0;
@@ -201,6 +203,8 @@ public sealed partial class MainWindow
     // Only scale pacing. Gesture timing, cancellation and receipt timeouts are independent.
     private int IntervalMs(int baseline) => Math.Max(17, (int)Math.Round(baseline / CycleSpeed.Value));
 
+    private ReverseAfa SaleSettings() => ReverseAfa.Read(EnableAfa.IsChecked == true, AfaKey.Text);
+
     private void RecordReverse(string text) => AppendLog("电表倒转", text);
 
     private async void ReverseStep(object? sender, RoutedEventArgs e)
@@ -209,6 +213,13 @@ public sealed partial class MainWindow
         if (reverseRun != null)
         {
             if (mode is "auto" or "loop") reverseRun.Cancel();
+            return;
+        }
+        var saleSettings = SaleSettings();
+        if (mode is "auto" or "loop" or "sell" && !saleSettings.Valid)
+        {
+            RecordReverse(saleSettings.Status);
+            AfaKey.Focus();
             return;
         }
         var selected = SelectedBonds();
@@ -227,7 +238,7 @@ public sealed partial class MainWindow
         bool auto = mode == "auto" || cycle != null;
         using var run = new CancellationTokenSource();
         reverseRun = run;
-        ReverseMode.IsEnabled = ReverseLayout.IsEnabled = ReverseTargets.IsEnabled = ReverseActions.IsEnabled = ReverseElevate.IsEnabled = ReverseMethod.IsEnabled = false;
+        AfaOptions.IsEnabled = ReverseMode.IsEnabled = ReverseLayout.IsEnabled = ReverseTargets.IsEnabled = ReverseActions.IsEnabled = ReverseElevate.IsEnabled = ReverseMethod.IsEnabled = false;
         ReverseLoop.IsEnabled = cycle != null;
         ReverseAuto.IsEnabled = mode == "auto";
         if (cycle != null) ReverseLoop.Content = "停止倒转  ·  Esc";
@@ -361,7 +372,7 @@ public sealed partial class MainWindow
                     if (auto) continue;
                     throw new InvalidOperationException("已取消，窗口或局内状态已变化");
                 }
-                var afa = op is "sell" or "discard" ? ReverseAfa.Read(SaleMethod.SelectedIndex) : null;
+                var afa = op is "sell" or "discard" ? saleSettings : null;
                 if (afa != null) label += $" · {afa.Status}";
                 double speed = retries > 0 ? Math.Min(CoinSpeed.Value, 1.5) : CoinSpeed.Value;
                 if (direct) await _capture.ExecuteDirectAsync(game, op, method, gesture, speed, afa?.Keys);
@@ -462,7 +473,7 @@ public sealed partial class MainWindow
             ReverseLoop.IsEnabled = true;
             ReverseLoop.Content = "启动倒转";
             ReverseAuto.Content = "一键赚钱到 50 金";
-            ReverseMode.IsEnabled = ReverseLayout.IsEnabled = ReverseTargets.IsEnabled = ReverseActions.IsEnabled = ReverseElevate.IsEnabled = ReverseMethod.IsEnabled = ReverseAuto.IsEnabled = true;
+            AfaOptions.IsEnabled = ReverseMode.IsEnabled = ReverseLayout.IsEnabled = ReverseTargets.IsEnabled = ReverseActions.IsEnabled = ReverseElevate.IsEnabled = ReverseMethod.IsEnabled = ReverseAuto.IsEnabled = true;
         }
     }
 }

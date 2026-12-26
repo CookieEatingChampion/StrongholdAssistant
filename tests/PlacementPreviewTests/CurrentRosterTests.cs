@@ -399,6 +399,9 @@ internal static class CurrentRosterTests
 
     private static void TestIncomeHands()
     {
+        if (ReverseAfa.Read(false,"X") is not { Valid:true, Keys:null } ||
+            ReverseAfa.Read(true," ").Valid || ReverseAfa.Read(true,"!F4").Valid ||
+            ReverseAfa.Read(true," f2 ").Keys is not [113]) throw new Exception("AFA opt-in");
         if (ReverseAfa.Parse("x") is not [88] || ReverseAfa.Parse("^F2") is not [17,113] ||
             ReverseAfa.Parse("Numpad7") is not [103] || ReverseAfa.Parse("!F4") != null ||
             ReverseAfa.Parse("bogus") != null) throw new Exception("AFA key parsing");
@@ -776,6 +779,16 @@ internal static class CurrentRosterTests
         foreach (var name in new[] { "ReverseLoop", "ReverseAuto" })
             if (window.FindControl<Button>(name) is not { IsEffectivelyVisible:true, Tag: string, Bounds.Width: > 200 })
                 throw new Exception("Missing step " + name);
+        var toggle = window.FindControl<CheckBox>("EnableAfa")!;
+        var keyBox = window.FindControl<TextBox>("AfaKey")!;
+        if (toggle.IsChecked != false || keyBox.IsEnabled || !string.IsNullOrEmpty(keyBox.Text))
+            throw new Exception("AFA must default off and empty");
+        toggle.IsChecked = true;
+        if (!keyBox.IsEnabled) throw new Exception("AFA input locked");
+        keyBox.Text = "F2";
+        toggle.IsChecked = false;
+        if (keyBox.IsEnabled || window.FindControl<TextBlock>("SaleStatus")!.Text != "拖动出售 / 销毁")
+            throw new Exception("Disabled AFA retained key");
         var speed = window.FindControl<Slider>("CycleSpeed")!;
         var coin = window.FindControl<Slider>("CoinSpeed")!;
         var intervals = window.FindControl<TextBlock>("CycleIntervals")!;

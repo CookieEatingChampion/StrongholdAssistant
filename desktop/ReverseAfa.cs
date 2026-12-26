@@ -1,37 +1,13 @@
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
-
 namespace StrongholdAssistant.Desktop;
 
-internal sealed record ReverseAfa(string Status, int[]? Keys = null)
+internal sealed record ReverseAfa(string Status, int[]? Keys = null, bool Valid = true)
 {
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint GetPrivateProfileString(string section, string name, string fallback,
-        StringBuilder buffer, uint size, string path);
-
-    internal static ReverseAfa Read(int mode)
+    internal static ReverseAfa Read(bool enabled, string? binding)
     {
-        if (mode == 2 || !OperatingSystem.IsWindows()) return new("拖动出售 / 销毁");
-        if (mode == 1) return new("AFA · X（手动）", [88]);
-        if (!Running()) return new("未检测到 AFA · 使用拖动");
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "ArknightsFrameAssistant", "PC", "Settings.ini");
-        var value = new StringBuilder(128);
-        GetPrivateProfileString("Hotkeys", "OneClickSell", "", value, 128, path);
-        var key = value.ToString().Trim();
-        return Parse(key) is { } keys ? new($"AFA · {key}", keys) : new("AFA 未配置或键位不支持 · 使用拖动");
-    }
-
-    private static bool Running()
-    {
-        foreach (var name in new[] { "AFA", "ArknightsFrameAssistant" })
-        {
-            var processes = Process.GetProcessesByName(name);
-            foreach (var process in processes) process.Dispose();
-            if (processes.Length > 0) return true;
-        }
-        return false;
+        if (!enabled) return new("拖动出售 / 销毁");
+        var key = binding?.Trim() ?? "";
+        return Parse(key) is { } keys ? new($"AFA · {key}", keys)
+            : new("请输入有效的 AFA 出售 / 销毁按键，例如 X 或 F2", Valid: false);
     }
 
     internal static int[]? Parse(string binding)
