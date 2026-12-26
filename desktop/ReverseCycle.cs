@@ -73,8 +73,11 @@ internal sealed partial class ReverseCycle
             }
             else if (free == 1)
             {
-                // Use the last cell only for an immediate merge or a sale of the new ID.
-                hold = !protectedCopy && copies == 1 && assisted && CanMimic(offer.Name, bonds);
+                // Rank the projected hand. Trade releases its weakest eligible copy after receipt.
+                bool improves = holdings.Any(u => u.Name != offer.Name &&
+                    (Copies(roster, u.Name) < copies + 1 ||
+                     Copies(roster, u.Name) == copies + 1 && Priority(u.Name) > Priority(offer.Name)));
+                hold = hold && (improves || copies == 1 && assisted && CanMimic(offer.Name, bonds));
             }
             return new("buy", offer.Slot, offer.Name, Hold: hold);
         }

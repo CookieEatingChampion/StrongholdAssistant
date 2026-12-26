@@ -377,7 +377,7 @@ internal static class CurrentRosterTests
             var sold = rewarded with { Units=[rewarded.Units[1]], Shop=new(9,6,null,[]) };
             if (!cycle.Accept(cycle.Next(rewarded,bonds,[]),rewarded,sold) || cycle.Next(sold,bonds,[]).Sale != 15)
                 throw new Exception("Mimic reward sale");
-            var offered = pair with { Loose=[],LoosePositions=[],EquipmentIds=[], Shop=new(6,6,null,[new(1,mimic,true,4,false)]) };
+            var offered = pair with { Loose=[],LoosePositions=[],EquipmentIds=[], Shop=new(10,6,null,[new(1,mimic,true,4,false)]) };
             if (new ReverseCycle(mimic:true).Next(offered,bonds,[]) is not {Op:"buy",Gear:mimic})
                 throw new Exception("Affordable mimic for existing pair");
         }
@@ -416,9 +416,9 @@ internal static class CurrentRosterTests
         }
         Plan(Hand(5,[])); // Complete startup before testing retained hands.
         var five = Hand(5,[swire,swire,logos,shu],logos);
-        if (Plan(five) is not { Op:"buy", Name:logos, Hold:false } ||
+        if (Plan(five) is not { Op:"buy", Name:logos, Hold:true } ||
             Plan(Hand(5,[logos,logos,shu,shu],swire)) is not { Op:"buy", Hold:false } ||
-            Plan(Hand(5,[shu,shu,logos,swire],swire)) is not { Op:"buy", Name:swire, Hold:false } ||
+            Plan(Hand(5,[shu,shu,logos,swire],swire)) is not { Op:"buy", Name:swire, Hold:true } ||
             Plan(Hand(7,[swire,swire,logos,logos,shu],shu)) is not { Op:"buy", Name:shu, Hold:true } ||
             Plan(Hand(5,[shu,shu,logos,logos],logos,shu,swire)).Name != logos ||
             Plan(Hand(5,[],shu,logos,swire)).Name != swire ||
@@ -433,6 +433,37 @@ internal static class CurrentRosterTests
         var stuck = Hand(3,[grey,grey],swire);
         eligible = [..eligible, eligible[0] with { Name=grey }];
         LiveBond[] economy = [new("投资人",100,2,true),new("奇迹",325,2,true),new("远见",998,2,true)];
+        var nine = Hand(5,[logos,shu,swire,logos]) with { Shop=new(9,6,null,[new(3,swire,false,3,false)]) };
+        var filled = Hand(5,[logos,shu,swire,logos,swire]) with { Shop=new(6,6,null,[]) };
+        var purchase = Plan(nine);
+        if (!purchase.Hold || !cycle.Accept(purchase,nine,filled) ||
+            Plan(filled) is not {Op:"sell",Name:shu,Sale:7} ||
+            Plan(Hand(5,[shu,shu,swire,swire,logos])) is not {Op:"sell",Name:logos} ||
+            Plan(Hand(5,[logos,logos,swire,shu,shu])) is not {Op:"sell",Name:swire})
+            throw new Exception("Rank the entire hand after the last purchase");
+        cycle = new ReverseCycle();
+        Plan(Hand(5,[]));
+        const string mimic = ReverseCycle.Mimic;
+        foreach (var target in new[]{logos,swire,shu})
+        {
+            var auto = new ReverseCycle(mimic:true);
+            auto.Next(Hand(5,[]),economy,eligible);
+            var hand = (target == logos ? nine : Hand(5,[target,target,logos,logos])) with
+                { Shop=new(9,6,null,[new(1,mimic,true,4,false)]) };
+            var received = hand with { Shop=new(5,6,null,[]),Loose=[mimic],LoosePositions=[new(0,mimic,90)],EquipmentIds=[90] };
+            var take = auto.Next(hand,economy,eligible);
+            var expected = target == shu ? logos : target;
+            if (take is not {Op:"buy",Gear:mimic} || !auto.Accept(take,hand,received) ||
+                auto.Next(received,economy,eligible) is not { Op:"give",Item:90 } drag || drag.Name != expected ||
+                auto.Next(hand with {Units=Hand(5,[shu,shu]).Units},economy,eligible).Op != "refresh")
+                throw new Exception("Immediate low-gold mimic purchase and use " + target);
+        }
+        var mixed = new ReverseCycle(mimic:true, goals:[new(swire)]);
+        var dual = Hand(5,[swire,swire,logos,logos]) with { Shop=new(9,6,null,[new(1,mimic,true,4,false)]) };
+        var stock = dual with { Shop=new(5,6,null,[]),Loose=[mimic],LoosePositions=[new(0,mimic,90)],EquipmentIds=[90] };
+        if (mixed.Next(dual,economy,eligible).Gear != mimic ||
+            mixed.Next(stock,economy,eligible) is not {Op:"give",Name:logos,Terminal:false})
+            throw new Exception("Low-gold mimic must go to the income pair before a terminal pair");
         var targeted = new ReverseCycle(["远见"]);
         if (targeted.Next(Hand(5,[swire],swire,logos),economy,[eligible[0]]) is not { Op:"buy", Name:logos } ||
             new ReverseCycle(["远见"]).Next(Hand(5,[swire],swire),[..economy[..2],economy[2] with { Stacks=999 }],[]).Op != "done")

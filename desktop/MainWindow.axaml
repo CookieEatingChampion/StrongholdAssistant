@@ -554,7 +554,7 @@
                     <CheckBox Name="CatchMimic" Content="拟态物质 · 自动三合一" ToolTip.Tip="对子优先使用，空闲时最多预留一件。此操作可能导致装备溢出"/>
                     <CheckBox Name="CatchTerminal" Content="抓取终端" ToolTip.Tip="读取小队规划器的上场及备战名单，按全精锐补齐。"/>
                   </WrapPanel>
-                  <TextBlock IsVisible="{Binding IsChecked, ElementName=CatchMimic}" Text="此操作可能导致装备溢出。自动用于诗怀雅、逻各斯、黍的对子。" Foreground="#C67709"/>
+                  <TextBlock IsVisible="{Binding IsChecked, ElementName=CatchMimic}" Text="此操作可能导致装备溢出。低于 10 金时仅为诗怀雅、逻各斯的收益对子购买，已有拟态也可给黍。" Foreground="#C67709"/>
                   <TextBlock Name="TerminalStatus" TextWrapping="Wrap" IsVisible="{Binding IsChecked, ElementName=CatchTerminal}"/>
                 </StackPanel>
               </Border>

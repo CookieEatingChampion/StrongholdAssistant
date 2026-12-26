@@ -2,7 +2,7 @@ namespace StrongholdAssistant.Desktop;
 
 internal sealed partial class ReverseCycle
 {
-    private static readonly string[] MimicOrder = ["逻各斯", "黍", Swire];
+    private static readonly string[] MimicOrder = [Swire, "逻各斯", "黍"];
 
     private bool CanMimic(string name, LiveBond[] bonds)
     {
@@ -28,7 +28,7 @@ internal sealed partial class ReverseCycle
         if (item == null && !canBuy) return null;
 
         var pairs = MimicOrder.Where(n => CanMimic(n, bonds) && Copies(roster, n) == 2)
-            .OrderByDescending(n => shop.Gold >= 10 && Planned(n));
+            .OrderByDescending(n => Planned(n) == (shop.Gold >= 10));
         foreach (var name in pairs)
         {
             var pair = roster.Units.Where(u => u.Name == name && u.Elite == false).ToArray();
@@ -38,6 +38,8 @@ internal sealed partial class ReverseCycle
             if (target == null) continue;
             if (item != null)
                 return Give(item, target) with { Hold = true, Terminal = Planned(name) };
+            // Below the reserve only pay for an immediate income merge, never a spare.
+            if (shop.Gold < 10 && (name == "黍" || Planned(name))) continue;
             // Prefer a natural third card when it costs no more than the item.
             if (shop.Offers.Any(o => !o.Item && o.Name == name && o.Price <= offer!.Price) &&
                 roster.Units.Count(u => u.Row < 0) < 10 && (Initialized || name != Swire)) return null;
