@@ -159,11 +159,22 @@ public sealed partial class MainWindow
         companionTimer.Tick += (_,_) => PollSession();
     }
 
+    private void ExitWorkbench(object? sender, RoutedEventArgs e) => Close();
+    private void ExitAdvisor(object? sender, RoutedEventArgs e) => ScenePage.StopAdvice();
+    private void ExitHighlight(object? sender, RoutedEventArgs e)
+    {
+        SettingsPage.PreviewShop = false;
+        HighlightButton.IsChecked = false;
+    }
+
     private void ToggleCompanion(object? sender, RoutedEventArgs e)
     {
         if (companionTimer.IsEnabled)
         {
             companionTimer.Stop();
+            reverseRun?.Cancel();
+            ExitHighlight(sender, e);
+            AppendLog("局内辅助", "已手动退出，停止监听、顾问、高亮和倒转");
             ScenePage.Listening = false;
             ResetSession();
             CompanionButton.Content = "启动进程";
@@ -172,7 +183,7 @@ public sealed partial class MainWindow
         }
         ResetSession();
         ScenePage.Listening = true;
-        CompanionButton.Content = "停止进程";
+        CompanionButton.Content = "退出局内辅助";
         companionTimer.Start();
         PollSession();
     }
@@ -341,6 +352,8 @@ public sealed partial class MainWindow
         if (phase is MatchPhase.Battle or MatchPhase.Result) SetPhase(MatchPhase.Waiting);
         if (SettingsPage.Selected.Id == "pc")
         {
+            // Joining mid-game can provide a usable preparation snapshot without opening bans.
+            if (progress.Phase == MatchPhase.Prep && phase != MatchPhase.Prep) SetPhase(MatchPhase.Prep);
             var detail = ScenePage.Monitor.Failure;
             var hint = detail ?? (progress.Round > 0
                 ? "本局禁用尚未同步 · 可用截图识别"

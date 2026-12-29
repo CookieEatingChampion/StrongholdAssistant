@@ -627,6 +627,15 @@ internal static class CurrentRosterTests
         if (state.Progress.Bonds.Length != 26 || state.Progress.Bonds[0] != new LiveBond("炎",263,4,true) ||
             state.Read().LoosePositions is not [{ Col: 1 }] || state.Read().Loose?.Length != 1 || state.Read().Units.Sum(u => u.Equipment.Length) != 1)
             throw new Exception("Full bond table or equipment partition");
+        long previousSession = state.Read().Session;
+        typeof(RosterState).GetField("activity", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(state, RosterState.Now - 15000);
+        if (state.Latest != null) throw new Exception("Quiet roster still actionable");
+        state.Accept(true,1,[]);
+        if (state.Latest != null || state.Round != 4 || state.Progress.Bonds.Length != 26)
+            throw new Exception("Heartbeat revived stale board or cleared match");
+        state.Accept(true,306,[..sync,..table]);
+        if (state.Read().Session != previousSession) throw new Exception("Quiet match silently restarted");
         byte[] receipt = [2,0,6,..sync[^60..],0,1,0,0,9,0,0,1,2];
         state.Accept(true,328,receipt);
         if (state.Progress.Bonds[0].Stacks != 263) throw new Exception("Other seat");
@@ -980,6 +989,11 @@ internal static class CurrentRosterTests
             tracker.Observe(MatchPhase.Prep, 1) != SessionAction.NewMatch ||
             tracker.Observe(MatchPhase.Prep, 1) != SessionAction.Follow)
             throw new Exception("Session incorrectly restarted opening capture");
+        Step("RefreshAdvisorButton");
+        until(() => advisor.Text?.Contains("金币 1 · 商店 3 级 · 免费刷新 待确认") == true);
+        Step("ExitAdvisorButton");
+        if (!string.IsNullOrEmpty(advisor.Text) || scene.Monitor.Snapshot().Roster == null)
+            throw new Exception("Advisor exit interfered with live roster");
         Step("RefreshAdvisorButton");
         until(() => advisor.Text?.Contains("金币 1 · 商店 3 级 · 免费刷新 待确认") == true);
         var advice = advisor.Text;

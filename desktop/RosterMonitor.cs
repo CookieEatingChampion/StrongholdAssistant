@@ -85,17 +85,33 @@ internal sealed class RosterMonitor : IDisposable
     internal void Start()
     {
         if (lifetime != null) return;
-        var token = (lifetime = new()).Token;
+        var source = lifetime = new CancellationTokenSource();
+        var token = source.Token;
         lock (gate) { error = null; Reset("准备连接 Npcap…", clearRoom: true); }
-        _ = Task.Run(() => Listen(token));
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!token.IsCancellationRequested)
+                {
+                    Listen(token);
+                    await Task.Delay(3000, token);
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally { lock (gate) source.Dispose(); }
+        });
     }
 
     internal void Stop()
     {
-        lifetime?.Cancel();
-        lifetime?.Dispose();
-        lifetime = null;
-        lock (gate) { error = null; Reset("监听已关闭", clearRoom: true); }
+        lock (gate)
+        {
+            lifetime?.Cancel();
+            lifetime = null;
+            error = null;
+            Reset("监听已关闭", clearRoom: true);
+        }
     }
     public void Dispose() => Stop();
 
@@ -137,6 +153,7 @@ internal sealed class RosterMonitor : IDisposable
             lock (gate)
             {
                 if (token.IsCancellationRequested) return;
+                error = null;
                 Reset("已开启，等待对局连接 · 请在进入对局前开启");
                 state.ReportOpening($"监听已启动 · {handles.Count} 个 IPv4 接口 · 等待开局数据");
             }
@@ -158,12 +175,17 @@ internal sealed class RosterMonitor : IDisposable
                 }
                 lock (gate)
                 {
+                    if (token.IsCancellationRequested) return;
                     if (roomConnection != null && CurrentTime - roomSeen > 12000)
                     {
                         roomConnection = null;
                         state.Candidates = [];
                     }
-                    if (connection != null && CurrentTime - lastSeen > 12000) Reset("等待当前对局");
+                    if (connection != null && CurrentTime - lastSeen > RosterState.ExpireMs)
+                    {
+                        state.ReportOpening("对局连续 3 分钟无数据，释放旧连接，继续监听");
+                        Reset("等待当前对局");
+                    }
                     bool wasTerminal = state.Terminal;
                     bool resumed = downstream.RecoverExpired(true, state);
                     if (state.Terminal && !wasTerminal) endPending = true;
@@ -182,6 +204,7 @@ internal sealed class RosterMonitor : IDisposable
                 {
                     Reset("监听已中断", clearRoom: true);
                     error = ex is IOException ? ex.Message : "无法使用 Npcap，请检查驱动或改用快捷截图";
+                    error += " · 3 秒后自动重连";
                     state.ReportOpening(error);
                 }
             }
@@ -223,7 +246,11 @@ internal sealed class RosterMonitor : IDisposable
         bool server = src is >= 6100 and <= 6109;
         if (server == (dst is >= 6100 and <= 6109)) return;
         var key = (U32(ip[(server ? 12 : 16)..]), server ? src : dst, server ? dst : src);
-        if (connection != null && CurrentTime - lastSeen > 12000) Reset("等待当前对局");
+        if (connection != null && (CurrentTime - lastSeen > RosterState.ExpireMs ||
+            connection != key && CurrentTime - lastSeen > RosterState.QuietMs &&
+            (server && (tcp[13] & 0x12) == 0x12 || tcp.Length - start >= 8 &&
+                U32(tcp[(start+4)..]) is 300 or 302 or 306 or 354)))
+            Reset("等待当前对局");
         if (connection != null && connection != key)
         {
             if (!server || tcp.Length - start < 16 || U32(tcp[(start+4)..]) != 300 ||
@@ -282,6 +309,7 @@ internal sealed class RosterMonitor : IDisposable
             endPending = true;
         else if ((flags & 1) != 0 && state.Round > 0)
             finishedAt = CurrentTime;
+        state.ReportOpening($"对局连接关闭 · 第 {state.Round} 回合 · {((flags & 4) != 0 ? "RST" : "FIN")} · 继续监听");
         Reset("对局连接已关闭");
     }
 

@@ -28,7 +28,14 @@ public sealed partial class SceneView : UserControl, IDisposable
     private string? _path;
     private bool _capturing;
     private int viewGeneration;
-    private bool advisorRunning;
+    private CancellationTokenSource? adviceRequest;
+    internal void StopAdvice()
+    {
+        adviceRequest?.Cancel();
+        adviceRequest = null;
+        advisedRoster = null;
+        AdvisorText = "";
+    }
     public static readonly StyledProperty<string> AdvisorTextProperty =
         AvaloniaProperty.Register<SceneView, string>(nameof(AdvisorText), "");
     public string AdvisorText
@@ -52,7 +59,16 @@ public sealed partial class SceneView : UserControl, IDisposable
         refreshPlanning?.Invoke();
     }
 
-    internal bool Listening { get => ListenRoster.IsChecked == true; set => ListenRoster.IsChecked = value; }
+    internal bool Listening
+    {
+        get => ListenRoster.IsChecked == true;
+        set
+        {
+            // The companion owns the listener until the user exits the session.
+            ListenRoster.IsEnabled = !value;
+            ListenRoster.IsChecked = value;
+        }
+    }
     private int priorityIndex;
     private bool flexiblePlanning = true;
     internal void MapChanged()
@@ -95,7 +111,7 @@ public sealed partial class SceneView : UserControl, IDisposable
         CancelPlan();
         stackStatsRequest?.Cancel();
         viewGeneration++;
-        advisorRunning = false;
+        StopAdvice();
         StackStatistics.IsVisible = false;
         StackDetails.Content = null;
         BondRows.Children.Clear();
@@ -125,6 +141,7 @@ public sealed partial class SceneView : UserControl, IDisposable
     {
         rosterTimer.Stop();
         CancelPlan();
+        StopAdvice();
         Monitor.Dispose();
         Results.Content = null;
         stackStatsRequest?.Cancel();
@@ -181,7 +198,8 @@ public sealed partial class SceneView : UserControl, IDisposable
                 + " · " + status;
             return;
         }
-        RosterStatus.Text = current == null ? Monitor.Failure ?? "" : status;
+        RosterStatus.Text = status;
+        if (Listening && current == null) RosterControls.IsVisible = true;
         if (current == null)
         {
             if (displayedRoster != null)
@@ -204,7 +222,12 @@ public sealed partial class SceneView : UserControl, IDisposable
 
     internal async Task RequestAdviceAsync()
     {
-        var (live, _) = Monitor.Snapshot();
+        var (live, status) = Monitor.Snapshot();
+        if (live == null && !Monitor.Connected)
+        {
+            AdvisorText = Listening ? status : "请先启动局内辅助。";
+            return;
+        }
         if (PlanningPaused || Monitor.Progress.Phase is MatchPhase.Battle or MatchPhase.Result)
         {
             AdvisorText = "等待休整期再生成建议。";
@@ -215,25 +238,25 @@ public sealed partial class SceneView : UserControl, IDisposable
             AdvisorText = "场上和备战区的身份尚未完整同步。同步后可刷新建议。";
             return;
         }
-        if (advisorRunning) return;
+        if (adviceRequest != null) return;
         advisedRoster = null;
         var generation = viewGeneration;
-        advisorRunning = true;
+        using var request = adviceRequest = new CancellationTokenSource();
         AdvisorText = "正在根据实况阵容计算…";
         try
         {
             var advice = await GameBridge.RunAsync<string>(new {
                 action = "liveAdvice", turn = live.Round > 0 ? (int?)live.Round : null,
                 units = live.Units, shop = live.Shop, bonds = Monitor.Progress.Bonds, preferred = _simulator?.HighlightTargets(_simulator.Target == null ? "preferred" : "both")
-            }, 30);
-            if (generation != viewGeneration) return;
+            }, 30, request.Token);
+            if (request.IsCancellationRequested || generation != viewGeneration) return;
             AdvisorText = Monitor.Snapshot().Roster is { } latest && live.SameAdvice(latest) && !PlanningPaused
                     ? $"{live.Turn} · 场上 {live.Units.Count(u => u.Row >= 0)} 人 · 备战 {live.Units.Count(u => u.Row < 0)} 人\n{advice}"
                     : "阵容或商店已变化，请刷新建议。";
             advisedRoster = live;
         }
-        catch (Exception ex) { if (generation == viewGeneration) AdvisorText = ex.Message; }
-        finally { if (generation == viewGeneration) advisorRunning = false; }
+        catch (Exception ex) { if (!request.IsCancellationRequested && generation == viewGeneration) AdvisorText = ex.Message; }
+        finally { if (adviceRequest == request) adviceRequest = null; }
     }
 
     private async Task Run()

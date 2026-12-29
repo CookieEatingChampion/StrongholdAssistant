@@ -48,7 +48,8 @@ internal sealed partial class RosterState
     internal bool Terminal { get; private set; }
     internal string? MapId { get; private set; }
     internal int Round => round;
-    internal bool Connected => activity != 0 && Now - activity <= 12000;
+    internal const int QuietMs = 12000, ExpireMs = 180000;
+    internal bool Connected => activity != 0 && Now - activity <= QuietMs;
     private string? syncIssue;
     private bool receivedOpening;
     private bool loggedFirstRound;
@@ -68,9 +69,9 @@ internal sealed partial class RosterState
     private LiveShop? shop;
     private string status = "等待本机对局，请在进入对局前开启";
     internal static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-    internal string Status => activity != 0 && Now - activity > 12000 ? "对局连接已中断，等待新的同步" : status;
+    internal string Status => activity != 0 && Now - activity > QuietMs ? "暂未收到对局数据，保留本局信息，等待同步" : status;
 
-    internal CurrentRoster? Latest => Now - activity <= 12000 ? current : null;
+    internal CurrentRoster? Latest => Connected ? current : null;
     internal CurrentRoster Read() => Latest ?? throw new InvalidDataException(Status);
 
     internal void Reset(string message)
@@ -101,7 +102,18 @@ internal sealed partial class RosterState
     internal void Accept(bool server, int kind, ReadOnlySpan<byte> body)
     {
         if (Terminal && !(server && kind == 300)) return;
-        if (activity != 0 && Now - activity > 12000) Reset("连接恢复，等待阵容同步");
+        // Silence alone is not a new match. A heartbeat must not reactivate stale actions.
+        if (activity != 0 && !Connected)
+        {
+            if (Now - activity > ExpireMs) Reset("连接恢复，等待阵容同步");
+            else
+            {
+                current = null;
+                shop = null;
+                status = "已恢复通信，等待本人棋盘同步";
+                ReportOpening($"第 {round} 回合静默后恢复 · 保留本局信息，等待棋盘同步");
+            }
+        }
         activity = Now;
         if (kind is 1 or 2)
         {

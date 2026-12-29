@@ -477,6 +477,7 @@
           <Button Name="CompanionButton" Content="启动进程" Click="ToggleCompanion" IsEnabled="False"
                   ToolTip.Tip="自动同步开局禁用和实况棋盘"/>
           <ToggleButton Content="商店高亮" IsChecked="{Binding #HighlightButton.IsChecked, Mode=TwoWay}"/>
+          <Button Content="退出高亮" IsVisible="{Binding #HighlightButton.IsChecked}" Click="ExitHighlight"/>
           <TextBlock Name="PhaseLabel" Text="等待开局" VerticalAlignment="Center" FontWeight="SemiBold"/>
           <Button Name="ClearTarget" Content="清除目标" Click="RemoveTarget" IsVisible="False" MaxWidth="205"/>
           <TextBlock Name="SessionHint" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="410"/>
@@ -513,7 +514,10 @@
               <suki:GlassCard Padding="8">
                 <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="4">
                   <TextBlock Text="战术顾问" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                  <Button Grid.Column="1" Name="RefreshAdvisorButton" Content="生成建议" Click="RefreshAdvisor"/>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                    <Button Name="RefreshAdvisorButton" Content="生成建议" Click="RefreshAdvisor"/>
+                    <Button Name="ExitAdvisorButton" Content="退出顾问" Click="ExitAdvisor"/>
+                  </StackPanel>
                   <ScrollViewer Grid.Row="1" Grid.ColumnSpan="2" MaxHeight="90">
                     <SelectableTextBlock Name="AdvisorAnswer" Text="{Binding #ScenePage.AdvisorText}" TextWrapping="Wrap"/>
                   </ScrollViewer>
@@ -694,6 +698,9 @@
         </ScrollViewer>
       </Grid>
     </suki:GlassCard>
+    <Button Grid.ColumnSpan="2" Name="ExitApplication" Content="退出程序" Click="ExitWorkbench"
+            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,102,0" Padding="9,3"
+            FontSize="{DynamicResource AssistantFont12}" ToolTip.Tip="停止所有模块并关闭助手"/>
     <ToggleButton Grid.ColumnSpan="2" x:Name="LogToggle" Content="运行日志" IsChecked="True"
                   IsCheckedChanged="ToggleLogPanel" HorizontalAlignment="Right" VerticalAlignment="Top"
                   Margin="0,2,12,0" Padding="9,3" FontSize="{DynamicResource AssistantFont12}" />
