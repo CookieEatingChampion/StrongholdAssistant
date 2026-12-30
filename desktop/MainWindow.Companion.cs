@@ -189,7 +189,7 @@ public sealed partial class MainWindow
     }
 
     private async void RefreshAdvisor(object? sender, RoutedEventArgs e) =>
-        await ScenePage.RequestAdviceAsync();
+        await ScenePage.RequestAdviceAsync(UseAdvisorModel.IsChecked == true);
 
     private void ShowPhase()
     {

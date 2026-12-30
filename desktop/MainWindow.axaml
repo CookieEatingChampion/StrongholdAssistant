@@ -260,8 +260,11 @@
             <Button Content="效果明细" Click="ViewStackDetails" Padding="5,2"/>
           </StackPanel>
         </suki:GlassCard>
-        <Button Grid.Row="2" IsVisible="{Binding IsFullMap}" Content="站位与叠层预览" Click="PreviewPlacement"
+        <StackPanel Grid.Row="2" Spacing="4">
+        <Button Content="测试战术顾问" Click="TestPlannerAdvice" IsEnabled="{Binding HasLineup}" HorizontalAlignment="Stretch"/>
+        <Button IsVisible="{Binding IsFullMap}" Content="站位与叠层预览" Click="PreviewPlacement"
                 Background="#215FDA" Foreground="White" FontWeight="Bold" HorizontalAlignment="Stretch" Padding="4,8"/>
+        </StackPanel>
       </Grid>
 
       <suki:GlassCard Grid.Column="1" IsOpaque="True" Padding="10">
@@ -512,14 +515,22 @@
                 </Grid>
               </Expander>
               <suki:GlassCard Padding="8">
-                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="4">
-                  <TextBlock Text="战术顾问" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="4">
+                  <WrapPanel ItemSpacing="10">
+                    <TextBlock Text="战术顾问" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <CheckBox Name="UseAdvisorModel" Content="大模型解读" ToolTip.Tip="开启后将向配置的模型发送回合、经济、盟约和候选方案，仅解释取舍。默认仅本地推演。"/>
+                  </WrapPanel>
                   <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
                     <Button Name="RefreshAdvisorButton" Content="生成建议" Click="RefreshAdvisor"/>
                     <Button Name="ExitAdvisorButton" Content="退出顾问" Click="ExitAdvisor"/>
                   </StackPanel>
-                  <ScrollViewer Grid.Row="1" Grid.ColumnSpan="2" MaxHeight="90">
-                    <SelectableTextBlock Name="AdvisorAnswer" Text="{Binding #ScenePage.AdvisorText}" TextWrapping="Wrap"/>
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" FontWeight="Bold" IsVisible="{Binding #ScenePage.AdviceStale}"
+                             Text="历史建议已失效 · 等待休整期重新生成" TextWrapping="Wrap"/>
+                  <ScrollViewer Grid.Row="2" Grid.ColumnSpan="2" MaxHeight="360">
+                    <StackPanel Spacing="6">
+                      <ContentControl Content="{Binding #ScenePage.AdvisorCards}"/>
+                      <SelectableTextBlock Name="AdvisorAnswer" Text="{Binding #ScenePage.AdvisorText}" TextWrapping="Wrap"/>
+                    </StackPanel>
                   </ScrollViewer>
                 </Grid>
               </suki:GlassCard>

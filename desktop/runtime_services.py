@@ -76,24 +76,13 @@ def handle_runtime(game, request: dict):
         case "sceneContext":
             from weishu_app.application.scene_advisor import advisor_text
             return advisor_text(game, request)
-        case "liveAdvice":
-            from weishu_app.application.scene_analysis import Scene
-            from weishu_app.application.tactics import recommend_turn
-            live_bonds = request.get("bonds") or ()
-            shop = request.get("shop")
-            if not shop:
-                return recommend_turn(game, Scene("准备 · 商店待同步", request.get("turn")), request["units"], live_bonds=live_bonds)
-            cards = tuple((o["slot"], "装备" if o["item"] else "干员", o["name"], o["price"])
-                          for o in shop["offers"])
-            free = shop.get("freeRefreshes")
-            scene = Scene("准备 · 商店同步", request.get("turn"), gold=shop["gold"], level=shop["level"],
-                          upgrade=shop.get("upgrade"), cards=cards, refresh=0 if free else None,
-                          frozen=any(o["locked"] for o in shop["offers"]) if cards else None)
-            offers = "、".join(f"{o['slot']} {o['name']}({o['price']})" + ("锁" if o["locked"] else "")
-                               for o in shop["offers"])
-            info = f"金币 {scene.gold} · 商店 {scene.level} 级 · 免费刷新 {free if free is not None else '待确认'}"
-            detail = "商店从右起 · " + offers if cards else "暂无可确认的商品"
-            return "\n".join((info, detail, recommend_turn(game, scene, request["units"], request.get("preferred") or (), live_bonds=live_bonds)))
+        case "plannerRoll":
+            import random
+            from weishu_app.infrastructure.alpha_policy import roll
+            return roll(game,request,random)
+        case "plannerAdvice" | "liveAdvice":
+            from weishu_app.application.live_advisor import report
+            return report(game, request)
         case "scene" | "sceneReview" | "sceneConfirm":
             from weishu_app.application.scene_analysis import review_scene, remember_scene, scene_text
             image = QImage(request["file"])

@@ -76,4 +76,7 @@
 
 进一步背景参见 `README.md`、`desktop/README.md`、`docs/maa.md` 和 `docs/data.md`。这些说明可能包含旧赛季数量或旧版界面描述，涉及具体规则和数据时以当前代码及 `assets/data/` 为准。
 
+战术顾问使用 AdviceReport，AlphaArk 本地单步策略排序，语言模型只解释。完整模型评测与桌面能力边界见 docs/live-advisor.md。
+小队规划器通过 MainWindow.PlannerAdvice.cs 和 plannerAdvice 复用本地顾问，使用 PlacementPreviewTests --planner-advisor 离线验证。
+
 局内站位使用深度预算。变更移动规则时同步运行 tests.test_placement_steps 穷举校验，保留 liveWave 和过期检查。

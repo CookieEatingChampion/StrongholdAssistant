@@ -31,10 +31,45 @@ public sealed partial class SceneView : UserControl, IDisposable
     private CancellationTokenSource? adviceRequest;
     internal void StopAdvice()
     {
+        strategicPlan = null;
         adviceRequest?.Cancel();
         adviceRequest = null;
+        AdvisorCards = null;
+        AdviceStale = false;
         advisedRoster = null;
         AdvisorText = "";
+    }
+    private string? advisedContext;
+    private AdvicePlan? strategicPlan;
+    private long planSession;
+    private (CurrentRoster Live, MapData Map, LivePlan Plan)? latestFormation;
+    private string? FormationFor(CurrentRoster live)
+    {
+        if (latestFormation is not { } entry || !entry.Live.Matches(live) || entry.Map != _simulator?.SessionMap) return null;
+        var plan = entry.Plan;
+        return $"{plan.Title} · {plan.Steps.Length} 步 · {plan.Summary}\n{plan.Detail}\n" +
+            string.Join("\n",plan.Steps.Select((s,i) => $"{i+1}. {s}"));
+    }
+    private string[] AdvisorTargets() => _simulator?.HighlightTargets(_simulator.Target == null ? "preferred" : "both") ?? [];
+    private string AdviceContext()
+    {
+        var p = Monitor.Progress;
+        return System.Text.Json.JsonSerializer.Serialize(new { p.Phase, p.MapId, p.Bans, p.Bonds,
+            Stage = _simulator?.SessionMap?.Id, Targets = AdvisorTargets() });
+    }
+    public static readonly StyledProperty<Control?> AdvisorCardsProperty =
+        AvaloniaProperty.Register<SceneView, Control?>(nameof(AdvisorCards));
+    public Control? AdvisorCards
+    {
+        get => GetValue(AdvisorCardsProperty);
+        private set => SetValue(AdvisorCardsProperty, value);
+    }
+    public static readonly StyledProperty<bool> AdviceStaleProperty =
+        AvaloniaProperty.Register<SceneView, bool>(nameof(AdviceStale));
+    public bool AdviceStale
+    {
+        get => GetValue(AdviceStaleProperty);
+        private set => SetValue(AdviceStaleProperty, value);
     }
     public static readonly StyledProperty<string> AdvisorTextProperty =
         AvaloniaProperty.Register<SceneView, string>(nameof(AdvisorText), "");
@@ -118,6 +153,9 @@ public sealed partial class SceneView : UserControl, IDisposable
         stackEvaluation = null;
         lastBonds = [];
         advisedRoster = null;
+        AdviceStale = false;
+        latestFormation = null;
+        AdvisorCards = null;
         AdvisorText = "";
         ResumeRoster.IsVisible = false;
         CaptureActions.IsVisible = Feedback.IsVisible = RosterControls.IsVisible = true;
@@ -186,10 +224,10 @@ public sealed partial class SceneView : UserControl, IDisposable
         var previousInvestor = lastBonds.FirstOrDefault(b => b.Name == "投资人")?.Stacks;
         RefreshBonds(Monitor.Progress.Bonds);
         var investorChanged = previousInvestor != lastBonds.FirstOrDefault(b => b.Name == "投资人")?.Stacks;
-        if (advisedRoster != null && current != null && !advisedRoster.SameAdvice(current))
+        if (advisedRoster != null && (current == null || !advisedRoster.SameAdvice(current) || PlanningPaused || advisedContext != AdviceContext()))
         {
             advisedRoster = null;
-            AdvisorText = "阵容或商店已变化，请刷新建议。";
+            AdviceStale = true;
         }
         if (ResumeRoster.IsVisible)
         {
@@ -220,7 +258,7 @@ public sealed partial class SceneView : UserControl, IDisposable
 
     private async void CaptureScene(object? sender, RoutedEventArgs e) => await Run();
 
-    internal async Task RequestAdviceAsync()
+    internal async Task RequestAdviceAsync(bool useModel = false)
     {
         var (live, status) = Monitor.Snapshot();
         if (live == null && !Monitor.Connected)
@@ -228,7 +266,9 @@ public sealed partial class SceneView : UserControl, IDisposable
             AdvisorText = Listening ? status : "请先启动局内辅助。";
             return;
         }
-        if (PlanningPaused || Monitor.Progress.Phase is MatchPhase.Battle or MatchPhase.Result)
+        AdvisorCards = null;
+        AdviceStale = false;
+        if (PlanningPaused || Monitor.Progress.Phase != MatchPhase.Prep || ResumeRoster.IsVisible)
         {
             AdvisorText = "等待休整期再生成建议。";
             return;
@@ -245,14 +285,29 @@ public sealed partial class SceneView : UserControl, IDisposable
         AdvisorText = "正在根据实况阵容计算…";
         try
         {
-            var advice = await GameBridge.RunAsync<string>(new {
+            var context = AdviceContext();
+            var progress = Monitor.Progress;
+            var advice = await GameBridge.RunAsync<AdviceReport>(new {
+                previousPlan = planSession == live.Session ? strategicPlan : null,
                 action = "liveAdvice", turn = live.Round > 0 ? (int?)live.Round : null,
-                units = live.Units, shop = live.Shop, bonds = Monitor.Progress.Bonds, preferred = _simulator?.HighlightTargets(_simulator.Target == null ? "preferred" : "both")
+                units = live.Units, loose = live.Loose, shop = live.Shop, bonds = progress.Bonds, preferred = AdvisorTargets(),
+                stage = _simulator?.SessionMap?.Id ?? progress.MapId, bans = progress.Bans, wave = live.Wave, useModel, formation = FormationFor(live)
             }, 30, request.Token);
             if (request.IsCancellationRequested || generation != viewGeneration) return;
-            AdvisorText = Monitor.Snapshot().Roster is { } latest && live.SameAdvice(latest) && !PlanningPaused
-                    ? $"{live.Turn} · 场上 {live.Units.Count(u => u.Row >= 0)} 人 · 备战 {live.Units.Count(u => u.Row < 0)} 人\n{advice}"
+            var valid = Monitor.Snapshot().Roster is { } latest && live.SameAdvice(latest) && !PlanningPaused && !ResumeRoster.IsVisible && context == AdviceContext();
+            if (valid && _simulator != null)
+            {
+                AdvisorCards = advice.Render(_simulator);
+                if (advice.Plan != null)
+                {
+                    planSession = live.Session;
+                    strategicPlan = advice.Plan;
+                }
+            }
+            AdvisorText = valid
+                    ? $"{live.Turn} · 场上 {live.Units.Count(u => u.Row >= 0)} 人 · 备战 {live.Units.Count(u => u.Row < 0)} 人\n{advice.Text}"
                     : "阵容或商店已变化，请刷新建议。";
+            advisedContext = context;
             advisedRoster = live;
         }
         catch (Exception ex) { if (!request.IsCancellationRequested && generation == viewGeneration) AdvisorText = ex.Message; }
@@ -482,6 +537,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             summary.Children.Add(steps);
             void Present(LivePlan first)
             {
+                if (_simulator?.SessionMap is { } map) latestFormation = (live,map,first);
                 void Select(LivePlan plan, bool show)
                 {
                     suggestion = plan.Units;
@@ -511,6 +567,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             }
             refreshPlanning = () =>
             {
+                latestFormation = null;
                 variants.Children.Clear();
                 steps.IsVisible = false;
                 flexible.IsEnabled = priority.IsEnabled = !PlanningPaused;

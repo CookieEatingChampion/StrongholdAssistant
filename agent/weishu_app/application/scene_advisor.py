@@ -8,7 +8,7 @@ from ..infrastructure.lineup_store import database_path, PRE_DLC
 from .scene_analysis import _unit_text
 
 
-def _references(game, owned, shop, path):
+def _references(game, owned, shop, path, *, structured=False):
     if not path.is_file() or not owned:
         return []
     names = {key: op.name for key,op in game.operators.items()}
@@ -19,6 +19,8 @@ def _references(game, owned, shop, path):
     with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
         for row in db.execute(sql):
+            if structured and row["status"] != "approved":
+                continue
             members = set(json.loads(row['operator_ids'])) & names.keys()
             core = set(json.loads(row['core_ids'])) & members
             overlap = owned & members
@@ -42,8 +44,8 @@ def _references(game, owned, shop, path):
                        f"资料摘录：{' '.join(text.split())[:150]}\n出处：{source}")
             key = row['video_url'] or row['id']
             if key not in matches or matches[key][0] < score:
-                matches[key] = score, summary
-    return [line for _,line in sorted(matches.values(),reverse=True)[:3]]
+                matches[key] = score, ((summary,core) if structured else summary)
+    return [line for _,line in sorted(matches.values(),key=lambda m:m[0],reverse=True)[:3]]
 
 
 def advisor_text(game, request):

@@ -77,6 +77,36 @@ string State(IEnumerable<BoardSlot> cells) => string.Join("|", cells.Where(s => 
     .Select(s => $"{s.Index},{s.Row},{s.Col},{s.Operator!.Name},{s.Elite},{s.Facing},{s.EquipmentLabel}"));
 string Inventory() => string.Join("|", sim.Slots.Concat(sim.Bench).Where(s => s.Occupied)
     .Select(s => $"{s.Operator!.Name},{s.Elite},{s.EquipmentLabel}").Order());
+if (args.Contains("--planner-advisor"))
+{
+    var original = State(sim.Slots);
+    var snapshot = PlannerSnapshot.Capture(sim);
+    var advice = snapshot.Run(5,6,10,null,0,["空弦","华法琳"],false,CancellationToken.None);
+    Until(() => advice.IsCompleted);
+    var report = advice.GetAwaiter().GetResult();
+    if (!report.Text.Contains("模拟商店") || !report.Text.Contains("当前理论") || report.Cards.Length==0 || report.Plan == null || report.Cards.Any(c => c.Intents.Length == 0) || original != State(sim.Slots)
+        || snapshot.Units.Single(u => u.Name=="渡桥").Col != 1 || !snapshot.Units.Any(u => u.Equipment.Length > 0))
+        throw new Exception(report.Text);
+    Console.WriteLine(report.Text);
+    Console.WriteLine(string.Join(", ",report.Cards.Select(c => $"{c.Action} {c.Weight}")));
+    var cardsView = report.Render(sim);
+    var demoWindow = new Window { Width = 740, SizeToContent = SizeToContent.Height, Content = cardsView,
+        Background = Avalonia.Media.Brushes.White };
+    cardsView.Margin = new Thickness(18);
+    demoWindow.Show();
+    Dispatcher.UIThread.RunJobs();
+    using (var picture = demoWindow.CaptureRenderedFrame())
+        picture!.Save("debug/advisor-cards.png");
+    demoWindow.Close();
+    sim.Board = sim.Boards.Single(b => b.Id == "simple");
+    sim.Place(Card("空弦"),sim.Slots[0]);
+    var simple = PlannerSnapshot.Capture(sim).Run(4,6,8,2,1,["渡桥"],false,CancellationToken.None);
+    Until(() => simple.IsCompleted);
+    if (!simple.GetAwaiter().GetResult().Text.Contains("仅分析阵容与经济")) throw new Exception("简易模式错误");
+    Console.WriteLine("PASS planner advice");
+
+    return;
+}
 AppDomain.CurrentDomain.ProcessExit += (_, _) => AlphaArkService.Stop();
 var service = AlphaArkService.EnsureAsync();
 if (!service.GetAwaiter().GetResult()) throw new Exception("AlphaArk 未自动就绪");

@@ -1006,6 +1006,7 @@ internal static class CurrentRosterTests
         scene.RefreshRoster();
         if (!ReferenceEquals(view, scene.FindControl<ContentControl>("Results")!.Content) || advisor.Text != advice)
             throw new Exception("Connection loss discarded the displayed roster or advice");
+        if (!scene.AdviceStale) throw new Exception("Expired advice presented as live");
         if (scene.Monitor.Snapshot().Roster != null) throw new Exception("Expired roster available as live");
         scene.ClearLiveView();
         if (scene.FindControl<ContentControl>("Results")!.Content != null) throw new Exception("Explicit clear failed");
