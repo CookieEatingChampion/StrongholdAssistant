@@ -76,9 +76,20 @@ fn run() {
         let slots=g.shop.slots.drain(..).flatten().map(|s|OfferSlot{kind:s.kind,id:s.id,price:0.,sold:false}).collect();
         g.offers.push(Offer{tier:None,source:"live".into(),label:None,slots,picks:Some(1),taken:0,due:g.round});
     }
-    let phase=if !g.offers.is_empty() && !g.offer_blocked() {"offer"} else {"econ"};
+    let cards:Vec<Value>=x["bounties"].as_array().into_iter().flatten().enumerate().map(|(i,c)|{
+        let mut card=stronghold_rs::choices::bounty_card(d,c);
+        card["idx"]=json!(i);
+        card
+    }).collect();
+    let phase=if !cards.is_empty() {
+        g.phase=Phase::SpDraft;
+        "card"
+    } else if !g.offers.is_empty() && !g.offer_blocked() {"offer"} else {"econ"};
     let ctx=g.cctx(&sh.tabs);
-    let mut cs=if phase=="offer" {g.enumerate_offer(&sh.tabs,&ctx)} else {
+    let mut cs=if phase=="card" {
+        let available:Vec<_>=(0..cards.len()).collect();
+        g.enumerate_cards(&sh.tabs,&cards,&available,&|game,k|game.bounty_kill_chance(k))
+    } else if phase=="offer" {g.enumerate_offer(&sh.tabs,&ctx)} else {
         g.enumerate_econ(&sh.tabs,&sh.gains,&ctx,&EnumExtra{froze:x["froze"]==true,fielded:&fielded,benched:&benched,linked:&[]})
     };
     let total=cs.len();

@@ -121,7 +121,7 @@ def main(game) -> None:
             if request.get("action") == "warmup" and request.get("connect"):
                 self.device = CaptureDevice(request["device"])
                 self.round_timer.start()
-            if request.get("action") in ("capture", "reverseLocate", "reverseExecute", "reverseRelease", "reverseDirect", "sceneCapture", "openingCapture", "recognize", "warmup"):
+            if request.get("action") in ("capture", "bountyCapture", "reverseLocate", "reverseExecute", "reverseRelease", "reverseDirect", "sceneCapture", "openingCapture", "recognize", "warmup"):
                 self.captures.start(lambda: self.capture(request))
                 return
 

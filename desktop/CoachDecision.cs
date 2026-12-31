@@ -19,6 +19,17 @@ internal static class CoachDecision
         _ => card.Action
     };
 
+    internal static string UpgradeStatus(LiveShop shop,AdviceReport report)
+    {
+        if (shop.Level>=6) return "商店已满级";
+        if (shop.Rewards is {Length:>0}) return "奖励选择中";
+        if (shop.Upgrade is not int cost || cost<0) return "升本价格待同步";
+        var state = cost>shop.Gold ? $"还差 {cost-shop.Gold} 金"
+            : report.LevelRank is int rank ? $"可执行候选第 {rank} 位"
+            : report.CoachPhase=="formation" ? "已进入调阵" : "价格可负担 · 候选待核对";
+        return $"升至 {shop.Level+1} 本需 {cost} 金 · {state}";
+    }
+
     internal sealed record Opening(int Number, string[] Bans, string[] PreferredLost, int Excluded);
 
     internal static Opening[] RankOpening(LiveBans[] choices, HashSet<string> preferred) =>

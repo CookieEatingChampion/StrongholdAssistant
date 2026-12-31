@@ -25,6 +25,8 @@ def report(game, request):
     if explanation:
         text = text.replace(explanation+"\n","",1)
     result = dict(text=text,cards=cards,explanation=explanation,plan=data["planOut"] or None)
+    if data.get("levelRank"):
+        result["levelRank"] = data["levelRank"]
     if request.get("coach"):
         result["coachPhase"] = data.get("coachPhase","sync")
     return result
@@ -282,7 +284,8 @@ def advise(game, request):
                 from .coach_policy import native_cards
                 cards = native_cards(request,actions,cells,excluded_names)
                 if cards:
-                    request["cardsOut"].extend(cards)
+                    request["levelRank"] = next((i for i,c in enumerate(cards,1) if c["kind"]=="level"),None)
+                    request["cardsOut"].extend(cards[:5])
                     request["coachPhase"] = {"end":"formation","offer":"reward"}.get(cards[0]["kind"],"spend")
                     return "AlphaArk · 原生动作排序"
                 unavailable = "当前动作与实况不匹配"
@@ -462,7 +465,12 @@ def advise(game, request):
             request["coachPhase"] = "bench"
         else:
             request["coachPhase"] = "formation"
+    request["levelRank"] = next((i for i,c in enumerate(choices,1) if c["kind"]=="level"),None)
+    # Keep an affordable upgrade available to the rule-based coach and advisor.
+    upgrade_card = next((c for c in choices[5:] if c["kind"]=="level"),None)
     choices = choices[:5]
+    if upgrade_card is not None:
+        choices.append(upgrade_card)
     for c in choices:
         if "intents" not in c:
             c["intents"] = [{"end":"保留资源","level":"升本扩池","refresh":"搜索目标","buy":"装备补强"}[c["kind"]]]

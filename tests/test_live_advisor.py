@@ -150,6 +150,19 @@ class AdvisorTests(unittest.TestCase):
                           enumerate(list(self.game.operators.values())[:10])]
         self.assertEqual(report(self.game,request)["cards"][0]["kind"],"sell")
 
+    @patch("weishu_app.infrastructure.alpha_policy.infer")
+    def test_upgrade_beyond_top_five(self,infer):
+        from weishu_app.application.live_advisor import report
+        self.shop.update(level=1,gold=8,upgrade=1,offers=[dict(self.offer,slot=i+1) for i in range(5)])
+        infer.return_value = [dict(action=dict(kind="buy",idx=i),logit=10-i) for i in range(5)]
+        infer.return_value.extend([dict(action=dict(kind="refresh"),logit=3),dict(action=dict(kind="level"),logit=1)])
+        request = dict(self.req,action="liveAdvice",coach=True)
+        result=report(self.game,request)
+        self.assertEqual(result["levelRank"],7)
+        self.assertEqual(result["cards"][0]["kind"],"buy")
+        self.shop["upgrade"]=9
+        self.assertNotIn("levelRank",report(self.game,request))
+
     def test_purchase(self):
         text = advise(self.game,self.req)
         self.assertIn("买右起第2格 空弦，花 3，至少余 4",text)

@@ -549,6 +549,7 @@
             </StackPanel>
             <WrapPanel Grid.Column="1" ItemSpacing="8" VerticalAlignment="Center">
               <Button Content="{Binding #CompanionButton.Content}" IsEnabled="{Binding #CompanionButton.IsEnabled}" Click="ToggleCompanion"/>
+              <Button Name="BountyButton" Content="悬赏选择" Click="OpenBounties"/>
               <Button Content="重新分析" Click="RetryCoach"/>
               <Button Content="模型设置" Click="OpenCoachSettings"/>
             </WrapPanel>
@@ -561,6 +562,27 @@
                 <TextBlock Name="CoachProvider" VerticalAlignment="Center"/>
               </WrapPanel>
               <TextBlock Text="混合模式向 DeepSeek 发送开局候选或回合、经济、阵容和装备摘要。AlphaArk 决策由它解读，规则候选由它选取。按次计费，离开本页暂停。" TextWrapping="Wrap" Opacity="0.78"/>
+            </StackPanel>
+          </suki:GlassCard>
+          <suki:GlassCard Name="BountyPanel" Padding="14" IsVisible="False">
+            <StackPanel Spacing="8">
+              <WrapPanel ItemSpacing="10">
+                <TextBlock Text="悬赏选择" FontWeight="Bold" FontSize="17" VerticalAlignment="Center"/>
+                <ComboBox Name="BountyTurn" MinWidth="115" SelectedIndex="0">
+                  <ComboBoxItem Content="第 3 回合"/>
+                  <ComboBoxItem Content="第 9 回合"/>
+                  <ComboBoxItem Content="第 11 回合"/>
+                </ComboBox>
+                <Button Content="重新识别" Click="ReadBounties"/>
+                <Button Name="CompareBountyButton" Content="比较三张" Click="CompareBounties"/>
+                <Button Content="继续常规指导" Click="CloseBounties"/>
+              </WrapPanel>
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                <ComboBox Name="BountyA" PlaceholderText="第 1 张" HorizontalAlignment="Stretch"/>
+                <ComboBox Name="BountyB" Grid.Column="1" PlaceholderText="第 2 张" HorizontalAlignment="Stretch"/>
+                <ComboBox Name="BountyC" Grid.Column="2" PlaceholderText="第 3 张" HorizontalAlignment="Stretch"/>
+              </Grid>
+              <TextBlock Name="BountyNote" TextWrapping="Wrap"/>
             </StackPanel>
           </suki:GlassCard>
           <Grid ColumnDefinitions="2*,3*" ColumnSpacing="14">

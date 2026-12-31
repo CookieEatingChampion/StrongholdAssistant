@@ -68,6 +68,7 @@ def infer(request, excluded):
     payload = dict(stage=request.get("stage"),turn=request["turn"],life=config.get("life",18),
                    units=units,offers=offers,layers=layers,level=shop["level"],gold=shop["gold"],
                    coach=coach,history=history,froze=history.get("froze",False),reward=bool(rewards),
+                   bounties=request.get("bounties",[]),
                    slots=slots,loose=[items[p["name"],p.get("upgraded",False)] for p in positions],
                    upgrade=shop.get("upgrade"),free=shop.get("freeRefreshes"),
                    excluded=[chess[n]["baseId"] for n in excluded if n in chess],

@@ -100,4 +100,4 @@ def native_cards(request, actions, cells, excluded):
         total = sum(math.exp(c["logit"]-ranked[0]["logit"]) for c in ranked)
         for c in ranked:
             c["weight"] = 100*math.exp(c["logit"]-ranked[0]["logit"])/total
-    return ranked[:5]
+    return ranked

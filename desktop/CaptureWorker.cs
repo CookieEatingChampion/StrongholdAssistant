@@ -41,6 +41,9 @@ internal sealed class CaptureWorker : IDisposable
     internal Task<bool> ReleaseReverseAsync() =>
         RequestAsync<bool>(id => new { action = "reverseRelease", id }, 15);
 
+    internal Task<string[]> CaptureBountiesAsync(string device,int turn) =>
+        RequestAsync<string[]>(id => new { action = "bountyCapture", id, device, turn, pcMethod = PcMethod }, 25);
+
     public Task<CaptureSize> CaptureAsync(string device, string output) =>
         RequestAsync<CaptureSize>(id => new { action = "capture", id, device, pcMethod = PcMethod, output }, 45);
 

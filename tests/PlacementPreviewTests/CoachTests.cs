@@ -47,6 +47,9 @@ internal static class CoachTests
         }
         using var client = new HttpClient(new Stub());
         var live = new CurrentRoster(0,1,[new(-1,0,"空弦",false,"right",[])],Shop:new(7,3,4,[]));
+        if (!CoachDecision.UpgradeStatus(new(8,1,1,[]),new("",[],null,null,"spend",7)).Contains("第 7 位") ||
+            !CoachDecision.UpgradeStatus(new(0,1,1,[]),new("",[],null,null)).Contains("还差 1 金"))
+            throw new Exception("Upgrade visibility");
         var history = new CoachHistory();
         var baseRoster = live with { Units = [live.Units[0] with { Instance=42 }] };
         history.Observe(baseRoster);
@@ -71,6 +74,27 @@ internal static class CoachTests
             window.FindControl<CheckBox>("CoachCloud")!.IsChecked==true) throw new Exception("Coach defaults");
         var settings = window.FindControl<SettingsView>("SettingsPage")!;
         if (settings.FindControl<TextBox>("CoachKey")!.PasswordChar!='●') throw new Exception("Secret field");
+        void Click(string name) => window.FindControl<Button>(name)!.RaiseEvent(
+            new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        void Wait(Func<bool> ready)
+        {
+            var limit=DateTime.UtcNow.AddSeconds(20);
+            while (!ready())
+            {
+                if (DateTime.UtcNow>limit) throw new TimeoutException(window.FindControl<TextBlock>("BountyNote")!.Text);
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(10);
+            }
+        }
+        Click("BountyButton");
+        Wait(()=>window.FindControl<ComboBox>("BountyA")!.ItemCount==47);
+        for(int i=0;i<3;i++) window.FindControl<ComboBox>("Bounty"+"ABC"[i])!.SelectedIndex=i;
+        Click("CompareBountyButton");
+        Wait(()=>window.FindControl<TextBlock>("CoachAction")!.Text!.Contains("选择第"));
+        using (var shot = window.CaptureRenderedFrame()) shot!.Save("debug/coach-bounty.png");
+        window.FindControl<ComboBox>("BountyTurn")!.SelectedIndex=1;
+        Wait(()=>window.FindControl<ComboBox>("BountyA")!.ItemCount==22);
+        if (window.FindControl<TextBlock>("CoachAction")!.Text!.Contains("选择第")) throw new Exception("Stale draft");
         window.Close();
         Console.WriteLine("Coach tests passed");
     }

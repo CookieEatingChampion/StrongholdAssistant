@@ -15,11 +15,13 @@ public sealed partial class MainWindow
 
     private void BindCoach()
     {
+        BindBounties();
         coachTimer.Tick += (_,_) => PollCoach();
         WorkspaceTabs.SelectionChanged += (_,e) =>
         {
             if (e.Source != WorkspaceTabs) return;
             coachTimer.Stop();
+            DismissBounty();
             ResetCoach();
             if (WorkspaceTabs.SelectedItem == CoachTab)
             {
@@ -27,9 +29,9 @@ public sealed partial class MainWindow
                 PollCoach();
             }
         };
-        CoachAuto.IsCheckedChanged += (_,_) => ResetCoach();
-        CoachCloud.IsCheckedChanged += (_,_) => ResetCoach();
-        Closed += (_,_) => { coachTimer.Stop(); ResetCoach(); };
+        CoachAuto.IsCheckedChanged += (_,_) => { DismissBounty(); ResetCoach(); };
+        CoachCloud.IsCheckedChanged += (_,_) => { DismissBounty(); ResetCoach(); };
+        Closed += (_,_) => { coachTimer.Stop(); DismissBounty(); ResetCoach(); };
     }
 
     private void OpenCoachSettings(object? sender, RoutedEventArgs e)
@@ -42,6 +44,7 @@ public sealed partial class MainWindow
     private void RetryCoach(object? sender, RoutedEventArgs e)
     {
         ResetCoach();
+        DismissBounty();
         coachHistory.InFormation = false;
         PollCoach(true);
     }
@@ -72,6 +75,7 @@ public sealed partial class MainWindow
             ? SettingsPage.SavedCoachModel ?? "请在模型设置中保存密钥 · 当前使用本地"
             : "本地推演";
         var progress = ScenePage.Monitor.Progress;
+        if (PollBounty(progress)) return;
         var opening = progress.Key == null && progress.Round == 0 && progress.Candidates.Length > 0
             ? progress.Candidates : null;
         if (coachOpening != null && (coachOpening != opening || !companionTimer.IsEnabled)) ResetCoach();
@@ -172,6 +176,7 @@ public sealed partial class MainWindow
             var native = cards.FirstOrDefault()?.Weight != null;
             var source = native ? "AlphaArk" : "本地规则";
             CoachBalance.Text = $"{live.Turn}  ·  {live.Shop!.Level} 本  ·  {live.Shop.Gold} 金";
+            CoachBalance.Text += "\n" + CoachDecision.UpgradeStatus(live.Shop,report);
             if (report.CoachPhase == "formation")
             {
                 CoachStep.Text = "调阵";

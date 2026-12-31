@@ -7,11 +7,13 @@ namespace StrongholdAssistant.Desktop;
 internal sealed record AdviceCard(string Kind, string Action, string Reason, string Next, string[] Names,
     int Cost, int Left, double? Weight, double? Logit, string[] Intents, int? UnitIndex = null, int? Row = null, int? Col = null);
 internal sealed record AdvicePlan(string? Target, int Start, string Title, string Detail);
-internal sealed record AdviceReport(string Text, AdviceCard[] Cards, string? Explanation, AdvicePlan? Plan, string? CoachPhase = null)
+internal sealed record AdviceReport(string Text, AdviceCard[] Cards, string? Explanation, AdvicePlan? Plan, string? CoachPhase = null, int? LevelRank = null)
 {
     internal Control Render(SimulatorViewModel sim)
     {
         var list = new StackPanel { Spacing = 7 };
+        if (LevelRank is >5)
+            list.Children.Add(new TextBlock { Text = $"升本 · 可执行候选第 {LevelRank} 位", TextWrapping = TextWrapping.Wrap });
         if (Plan != null)
         {
             list.Children.Add(new TextBlock { Text = "本地规划   ·   " + Plan.Title, FontSize = 16,

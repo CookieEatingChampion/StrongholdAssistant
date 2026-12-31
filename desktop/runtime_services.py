@@ -73,6 +73,17 @@ def record(game, request: dict) -> None:
 
 def handle_runtime(game, request: dict):
     match request["action"]:
+        case "bountyCapture":
+            from weishu_app.infrastructure.ocr import ocr_frame
+            from weishu_app.application.bounty import recognize as match_bounty
+            image = CAPTURE_SESSION.capture(CaptureDevice(request["device"]),require_game=True)
+            return match_bounty(request["turn"],ocr_frame(image))
+        case "bountyPool":
+            from weishu_app.application.bounty import pool
+            return pool(request["turn"])
+        case "bountyAdvice":
+            from weishu_app.application.bounty import recommend
+            return recommend(game,request)
         case "sceneContext":
             from weishu_app.application.scene_advisor import advisor_text
             return advisor_text(game, request)
