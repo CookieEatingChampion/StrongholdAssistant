@@ -80,10 +80,6 @@ def advise(game, request):
     free = shop.get("freeRefreshes")
     room = BENCH_SIZE-len(bench)
     lines.insert(0,f"金币 {gold} · 商店 {level} 级 · 免费刷新 {free if free is not None else '待确认'} · 备战余 {room} 格")
-    if coach and not rewards and gold == 0 and not any(
-            o.get("price")==0 for o in offers) and not (level<6 and shop.get("upgrade")==0):
-        request["coachPhase"] = "formation"
-        return "\n".join(lines)
     data = json.loads((Path(DATA)/"route_v311.json").read_text(encoding="utf8"))
     wave, note = resolve_preview(data,turn,request.get("wave") or [])
     lines.append(f"模拟第 {turn} 回合 · "+(f"普通波次 {wave} 模板估算" if wave else "非普通波次，仅比较叠层") if request.get("simulation") else note)
@@ -278,12 +274,21 @@ def advise(game, request):
     purchases = []
     policy = {}
     unavailable = "当前场景不支持经济模型"
-    if request.get("usePolicy") and offers and not rewards and len(offers)<=8 and len(board)<=9:
+    if request.get("usePolicy") and (coach or offers and not rewards) and len(offers)<=8 and len(board)<=9:
         from ..infrastructure.alpha_policy import infer
         try:
             actions = infer(request,excluded_names)
-            policy = {(a["action"]["kind"],a["action"].get("idx")):a["logit"] for a in actions
-                      if math.isfinite(a["logit"])}
+            if coach:
+                from .coach_policy import native_cards
+                cards = native_cards(request,actions,cells,excluded_names)
+                if cards:
+                    request["cardsOut"].extend(cards)
+                    request["coachPhase"] = {"end":"formation","offer":"reward"}.get(cards[0]["kind"],"spend")
+                    return "AlphaArk · 原生动作排序"
+                unavailable = "当前动作与实况不匹配"
+            else:
+                policy = {(a["action"]["kind"],a["action"].get("idx")):a["logit"] for a in actions
+                          if math.isfinite(a["logit"])}
         except FileNotFoundError:
             unavailable = "本机未安装经济引擎或数据"
         except (ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError):
@@ -406,8 +411,7 @@ def advise(game, request):
     status = "本地规则推演"
     if policy:
         # Keep only legal actions scored by the policy. Local heuristics annotate, never rerank.
-        if not coach:
-            add(0,"结束经济操作",0,"不再消费，保留当前阵容","确认装备与站位后再准备开战","end")
+        add(0,"结束经济操作",0,"不再消费，保留当前阵容","确认装备与站位后再准备开战","end")
         ranked = [c for c in choices if (c["kind"],c["index"]) in policy]
         ranked.sort(key=lambda c:-policy[c["kind"],c["index"]])
         if ranked:
@@ -421,6 +425,35 @@ def advise(game, request):
     elif request.get("usePolicy"):
         status += " · "+unavailable
     if coach:
+        # The portable package can run without the upstream model. Only give
+        # a specific sale for an unprotected, unequipped singleton on the bench.
+        if room<=0 and any(not o["item"] and o["name"] in ops and
+                          type(o.get("price"))==int and 0<=o["price"]<=gold and
+                          (rewards or not banned(ops[o["name"]])) for o in offers):
+            from .coach_policy import label
+            spare = [(ops[u["name"]].tier,i) for i,u in enumerate(units)
+                     if u["row"]<0 and not u["elite"] and not u.get("equipment") and
+                     ops[u["name"]].charId not in preferred|cores and u["name"]!=target and
+                     copies[ops[u["name"]].charId]==1]
+            if spare:
+                _,i = min(spare)
+                add(0,"出售"+label(units[i]),0,"腾出备战位","核对余额","sell",names=[units[i]["name"]])
+                choices[-1].update(unitIndex=i,intents=["腾出备战位"])
+                choices = [choices[-1]]
+        if not choices and not rewards:
+            from .coach_policy import label
+            for item in request.get("loosePositions") or []:
+                if not 0<=item["col"]<5 or item["name"] not in ("坚守盾牌","维式重锤","盟约之币"):
+                    continue
+                for i,u in enumerate(units):
+                    if u["row"]<0 or u.get("equipment"):
+                        continue
+                    if item["name"]=="坚守盾牌" and not ops[u["name"]].is_melee:
+                        continue
+                    gear = ("升级版" if item.get("upgraded") else "") + item["name"]
+                    add(0,f"将{gear}交给"+label(u),0,"装备分配","核对装备栏","equip",names=[u["name"]])
+                    choices[-1].update(unitIndex=i,intents=[f"装备栏第 {item['col']+1} 格"])
+                    break
         if choices:
             request["coachPhase"] = "reward" if rewards else "spend"
         elif rewards or uncertain or (level<6 and shop.get("upgrade") is None and gold>0):

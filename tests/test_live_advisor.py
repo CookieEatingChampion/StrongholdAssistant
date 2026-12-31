@@ -92,8 +92,11 @@ class AdvisorTests(unittest.TestCase):
                               dict(action=dict(kind="end"),logit=10)]
         def step():
             return report(self.game,dict(self.req,action="liveAdvice",coach=True))
+        native = step()
+        self.assertEqual(native["coachPhase"],"formation")
+        self.assertEqual([c["kind"] for c in native["cards"]],["end","buy"])
+        infer.side_effect = FileNotFoundError()
         self.assertEqual(step()["coachPhase"],"spend")
-        self.assertEqual([c["kind"] for c in step()["cards"]],["buy"])
         self.shop.update(gold=0)
         self.assertEqual(step()["coachPhase"],"formation")
         self.shop.update(rewards=[dict(self.offer,price=0)])
@@ -106,6 +109,46 @@ class AdvisorTests(unittest.TestCase):
         self.assertEqual(step()["cards"][0]["kind"],"refresh")
         self.shop.update(offers=[dict(self.offer,price=-1)])
         self.assertEqual(step()["coachPhase"],"sync")
+
+    @patch("weishu_app.infrastructure.alpha_policy.infer")
+    def test_native_actions(self,infer):
+        from weishu_app.application.live_advisor import report
+        request = dict(self.req,action="liveAdvice",coach=True,
+                       units=[dict(name="空弦",elite=False,row=-1,col=2,instance=11),
+                              dict(name="空弦",elite=True,row=-1,col=5,instance=12)],
+                       loose=["维式重锤"],loosePositions=[dict(name="维式重锤",col=2,upgraded=True)])
+        self.shop.update(gold=0,offers=[])
+        def pick(*actions):
+            infer.return_value = [dict(action=a,logit=8-i) for i,a in enumerate(actions)]
+            return report(self.game,request)["cards"][0]
+        c = pick(dict(kind="equip",item=0,target=1))
+        self.assertEqual(c["unitIndex"],1)
+        self.assertIn("升级版维式重锤",c["action"])
+        self.assertIn("备战6",c["action"])
+        c = pick(dict(kind="sell",uid=0,income=2))
+        self.assertEqual(c["left"],2)
+        self.assertIn("备战3",c["action"])
+        self.assertEqual(pick(dict(kind="equip",item=3,target=0),dict(kind="sell",uid=-1),
+                              dict(kind="end"))["kind"],"end")
+        self.shop.update(offers=[self.offer])
+        self.assertEqual(pick(dict(kind="freeze"))["kind"],"freeze")
+        self.offer["locked"]=True
+        self.assertEqual(pick(dict(kind="freeze"),dict(kind="end"))["kind"],"end")
+        self.shop.update(rewards=[dict(self.offer,price=0)])
+        self.assertEqual(pick(dict(kind="offer",idx=0))["action"],"选择空弦")
+
+    @patch("weishu_app.infrastructure.alpha_policy.infer",side_effect=FileNotFoundError)
+    def test_coach_portable(self,_):
+        from weishu_app.application.live_advisor import report
+        request = dict(self.req,action="liveAdvice",coach=True,
+                       units=[dict(name="空弦",elite=False,row=1,col=3)],
+                       loose=["维式重锤"],loosePositions=[dict(name="维式重锤",col=1)])
+        self.shop.update(gold=0)
+        self.assertEqual(report(self.game,request)["cards"][0]["kind"],"equip")
+        self.shop.update(gold=5)
+        request["units"]=[dict(name=o.name,elite=False,row=-1,col=i) for i,o in
+                          enumerate(list(self.game.operators.values())[:10])]
+        self.assertEqual(report(self.game,request)["cards"][0]["kind"],"sell")
 
     def test_purchase(self):
         text = advise(self.game,self.req)

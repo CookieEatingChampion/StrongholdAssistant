@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia.Interactivity;
+using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 
 namespace StrongholdAssistant.Desktop;
 
@@ -7,8 +9,61 @@ public sealed partial class SettingsView
 {
     internal string? SavedCoachModel { get; private set; }
 
+    private static string RootSetting => Path.Combine(Environment.GetFolderPath(
+        Environment.SpecialFolder.LocalApplicationData),"StrongholdAssistant","alpha-root.txt");
+
+    private static bool HasEngine(string root) =>
+        File.Exists(Path.Combine(root,"debug/advisor032/alpha-ark-0.3.2/engine/target/release/alpha_snapshot.exe")) &&
+        File.Exists(Path.Combine(root,"debug/advisor032/econ-v0.3.2")) &&
+        File.Exists(Path.Combine(root,"debug/alpha-ark/data/versions/act3autochess-v3_1_1/chess.json"));
+
+    private void ShowAlphaRoot()
+    {
+        var root = GameBridge.AlphaRoot ?? Environment.GetEnvironmentVariable("STRONGHOLD_ALPHA_ROOT")
+            ?? GameBridge.ApplicationRoot;
+        AlphaLocation.Text = HasEngine(root) ? "已找到本地引擎 · "+root : "未找到经济引擎 · 使用本地规则";
+    }
+
+    private async void PickAlphaRoot(object? sender,RoutedEventArgs args)
+    {
+        try
+        {
+            if (TopLevel.GetTopLevel(this) is not { } top) return;
+            var selected = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions {
+                Title="选择包含 debug/advisor032 和 debug/alpha-ark 的可信源码目录",AllowMultiple=false });
+            if (selected.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+            if (!HasEngine(path))
+            {
+                AlphaLocation.Text="引擎、权重或赛季数据不全，已保留原设置。";
+                return;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(RootSetting)!);
+            File.WriteAllText(RootSetting,path);
+            GameBridge.AlphaRoot=path;
+            ShowAlphaRoot();
+        }
+        catch { AlphaLocation.Text="目录保存失败，请检查访问权限。"; }
+    }
+
+    private void ResetAlphaRoot(object? sender,RoutedEventArgs args)
+    {
+        try
+        {
+            File.Delete(RootSetting);
+            GameBridge.AlphaRoot=null;
+            ShowAlphaRoot();
+        }
+        catch { AlphaLocation.Text="无法恢复默认目录，请检查访问权限。"; }
+    }
+
     private void LoadCoach()
     {
+        try
+        {
+            if (File.Exists(RootSetting)) GameBridge.AlphaRoot=File.ReadAllText(RootSetting).Trim();
+            ShowAlphaRoot();
+        }
+        catch { AlphaLocation.Text="无法读取本地引擎设置。"; }
         try
         {
             SavedCoachModel = CoachVault.Read().Model;

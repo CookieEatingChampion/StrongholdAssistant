@@ -35,8 +35,9 @@ internal static class CoachTests
             });
             while (!advice.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
             var result = advice.GetAwaiter().GetResult();
-            if (result.CoachPhase != (gold==0 ? "formation" : "spend") ||
-                result.Cards.Any(c => c.Kind=="end") || (gold>0 && result.Cards.Length==0))
+            if (result.CoachPhase is not ("formation" or "spend") ||
+                (result.Cards.FirstOrDefault()?.Kind=="end" && result.CoachPhase!="formation") ||
+                (result.CoachPhase=="spend" && result.Cards.Length==0))
                 throw new Exception("Coach bridge " + result.Text);
         }
         foreach (var value in new[]{"{\"choice\":-1}","{\"choice\":2}","{\"choice\":0,\"action\":1}"})
@@ -46,6 +47,17 @@ internal static class CoachTests
         }
         using var client = new HttpClient(new Stub());
         var live = new CurrentRoster(0,1,[new(-1,0,"空弦",false,"right",[])],Shop:new(7,3,4,[]));
+        var history = new CoachHistory();
+        var baseRoster = live with { Units = [live.Units[0] with { Instance=42 }] };
+        history.Observe(baseRoster);
+        var placed = baseRoster with { Units = [baseRoster.Units[0] with { Row=1, Col=3 }] };
+        var data = System.Text.Json.JsonSerializer.Serialize(history.Observe(placed));
+        if (!data.Contains("\"fielded\":[42]")) throw new Exception("Field receipt");
+        history.InFormation=true;
+        history.Observe(placed with { Units=[placed.Units[0] with { Direction="up" }] });
+        if (!history.InFormation) throw new Exception("Formation reset while turning");
+        history.Observe(placed with { Shop=placed.Shop! with { Gold=1 } });
+        if (history.InFormation) throw new Exception("Stale formation");
         var selected = Task.Run(() => CoachDecision.SelectAsync(live,new("",[buy,end],null,null),
             "deepseek-flash","sk-test",default,client)).GetAwaiter().GetResult();
         if (selected!=1) throw new Exception("Selection");

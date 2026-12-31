@@ -36,9 +36,10 @@ if ($LASTEXITCODE -ne 0) { throw '场面识别索引校验失败' }
 
 $serviceTools = Join-Path $pack 'tools'
 [void][IO.Directory]::CreateDirectory($serviceTools)
-foreach ($script in @('AlphaArk.cmd', 'setup_alpha_ark.py', 'start_alpha_ark.py', 'run_liuxing.cjs')) {
+foreach ($script in @('AlphaArk.cmd', 'alpha_snapshot.rs', 'setup_alpha_ark.py', 'start_alpha_ark.py', 'run_liuxing.cjs')) {
     Copy-Item -LiteralPath (Join-Path $root "tools/$script") -Destination $serviceTools
 }
+Copy-Item -LiteralPath (Join-Path $root 'docs/live-advisor.md') -Destination $serviceTools
 Copy-Item -LiteralPath (Join-Path $root 'docs/tactics.md') -Destination $serviceTools
 $driver = Join-Path $serviceTools 'liuxing-driver'
 [void][IO.Directory]::CreateDirectory($driver)

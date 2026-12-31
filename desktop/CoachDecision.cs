@@ -44,19 +44,36 @@ internal static class CoachDecision
         return i;
     }
 
-    internal static Task<int> SelectAsync(CurrentRoster live, AdviceReport report,
-        string model, string key, CancellationToken token, HttpClient? transport = null)
-    {
-        var scene = new {
+    private static object Snapshot(CurrentRoster live,AdviceReport report) => new {
             live.Round, live.Shop!.Gold, live.Shop.Level, live.Loose,
             units = live.Units.Select(u => new { u.Name,u.Elite,u.Equipment,u.Row,u.Col }),
             target = report.Plan?.Target,
             options = report.Cards.Select((c,i) => new { id=i, action=Instruction(c), c.Cost,c.Left,c.Intents,c.Weight })
         };
-        return ChooseAsync(scene,report.Cards.Length,model,key,token,transport);
+
+    internal static Task<int> SelectAsync(CurrentRoster live, AdviceReport report,
+        string model, string key, CancellationToken token, HttpClient? transport = null) =>
+        ChooseAsync(Snapshot(live,report),report.Cards.Length,model,key,token,transport);
+
+    internal static async Task<string> ExplainAsync(CurrentRoster live,AdviceReport report,
+        string model,string key,CancellationToken token,HttpClient? transport=null)
+    {
+        const string prompt = "仅解释 options 首项的直接收益或取舍。只输出 JSON 对象，唯一字段 explanation 为一句简短中文陈述，禁止指令、改选、数字或链接。";
+        using var json = JsonDocument.Parse(await RequestAsync(Snapshot(live,report),prompt,model,key,token,transport));
+        var text = json.RootElement.GetProperty("explanation").GetString()?.Trim();
+        if (text==null || text.Length is < 4 or > 80 || text.Any(c => char.IsControl(c) || char.IsDigit(c) || "<>/%".Contains(c)))
+            throw new InvalidDataException();
+        return text;
     }
 
     private static async Task<int> ChooseAsync(object scene,int count,string model,string key,
+        CancellationToken token,HttpClient? transport)
+    {
+        const string prompt = "你是卫戍协议单人教练。仅从 options 中选择当前一步，兼顾精锐、目标阵容和余钱。只输出 JSON，例如 {\"choice\":0}，值为候选 id。";
+        return Parse(await RequestAsync(scene,prompt,model,key,token,transport),count);
+    }
+
+    private static async Task<string> RequestAsync(object scene,string prompt,string model,string key,
         CancellationToken token,HttpClient? transport)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post,"https://api.deepseek.com/chat/completions");
@@ -64,14 +81,14 @@ internal static class CoachDecision
         req.Content = JsonContent.Create(new {
             model, stream=false, thinking=new { type="disabled" }, response_format=new { type="json_object" },
             messages=new[] {
-                new { role="system", content="你是卫戍协议单人教练。仅从 options 中选择当前一步，兼顾精锐、目标阵容和余钱，优先参考本地模型权重。只输出 JSON，例如 {\"choice\":0}，值为候选 id。" },
+                new { role="system", content=prompt },
                 new { role="user", content=JsonSerializer.Serialize(scene) }
             }
         });
         using var response = await (transport ?? Client).SendAsync(req,token);
         response.EnsureSuccessStatusCode();
         using var result = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
-        return Parse(result.RootElement.GetProperty("choices")[0].GetProperty("message")
-            .GetProperty("content").GetString() ?? "",count);
+        return result.RootElement.GetProperty("choices")[0].GetProperty("message")
+            .GetProperty("content").GetString() ?? "";
     }
 }

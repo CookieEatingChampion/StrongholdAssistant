@@ -8,7 +8,7 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class SceneView
 {
-    internal Control RosterBoard(ReviewedUnit[] units)
+    internal Control RosterBoard(ReviewedUnit[] units, (int Row,int Col)? highlight = null)
     {
         var terrain = _simulator?.SessionMap;
         var board = new UniformGrid { Rows = 4, Columns = 9, Width = 648, Height = 288, Name = "RosterBoard" };
@@ -59,6 +59,11 @@ public sealed partial class SceneView
             tile.BorderBrush = Brush.Parse(conflict ? "#EB5252" : unit.Elite switch
                 { true => "#DE9820", false => "#5486D9", _ => "#7790B0" });
             tile.BorderThickness = new Thickness(2);
+            if (highlight == (row,col))
+            {
+                tile.BorderBrush = Brush.Parse("#13B99A");
+                tile.BorderThickness = new Thickness(4);
+            }
             if (!conflict && portrait != null)
                 stack.Children.Add(new Image { Source = portrait, Stretch = Stretch.Uniform, Margin = new Thickness(0,0,0,13) });
             else stack.Children.Add(new TextBlock { Text = conflict ? "!" : "?", FontSize = 24, FontWeight = FontWeight.Bold,

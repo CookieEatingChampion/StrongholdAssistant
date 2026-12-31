@@ -40,4 +40,4 @@ internal sealed record CurrentRoster(long Time, int Round, CurrentPiece[] Units,
     }
 }
 
-internal sealed record CurrentPiece(int Row, int Col, string Name, bool? Elite, string Direction, string[] Equipment, uint Instance = 0);
+internal sealed record CurrentPiece(int Row, int Col, string Name, bool? Elite, string Direction, string[] Equipment, uint Instance = 0, int GearMask = 0);

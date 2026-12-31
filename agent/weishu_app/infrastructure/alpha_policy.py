@@ -32,26 +32,49 @@ def infer(request, excluded):
     def table(name):
         return json.loads((DATA/(name+".json")).read_text(encoding="utf8")).values()
     chess = {v["name"]:v for v in table("chess") if not v["isGolden"] and not v.get("isDiy")}
-    items = {}
-    for v in table("items"):
-        if not v["isGolden"] or v["name"] not in items:
-            items[v["name"]] = v["id"]
+    items = {(v["name"],v["isGolden"]):v["id"] for v in table("items")}
+    coach = request.get("coach",False)
+    history = request.get("history") or {}
+    loose = request.get("loose") or []
+    positions = request.get("loosePositions") or []
+    if coach and "loosePositions" in request:
+        missing = Counter(loose)-Counter(p["name"] for p in positions)
+        if Counter(p["name"] for p in positions)-Counter(loose):
+            raise ValueError("incomplete equipment row")
+        # Unlocated inventory may be in the overflow queue. It is not actionable.
+        used = {p["col"] for p in positions}
+        spare = (i for i in range(5,32) if i not in used)
+        positions = [*positions, *(dict(name=name,col=next(spare)) for name in missing.elements())]
+    if not positions:
+        positions = [dict(name=name,col=i) for i,name in enumerate(loose)]
+    slots = [p["col"] for p in positions]
+    if len(set(slots)) != len(slots) or any(not 0<=i<32 for i in slots):
+        raise ValueError("equipment slots")
     bonds = {v["name"]:v["bondId"] for v in table("bonds")}
     shop = request["shop"]
     units = [dict(id=chess[u["name"]]["goldenId" if u["elite"] else "baseId"],
                   row=u["row"],col=u["col"],direction=u.get("direction","right"),
-                  gear=[items[k] for k in u.get("equipment") or []]) for u in request["units"]]
-    offers = [dict(o,id=items[o["name"]] if o["item"] else chess[o["name"]]["baseId"])
-              for o in shop["offers"]]
+                  justFielded=u.get("instance") in history.get("fielded",[]),
+                  justBenched=u.get("instance") in history.get("benched",[]),
+                  gear=[items[k,bool(u.get("gearMask",0) & (1<<i))]
+                        for i,k in enumerate(u.get("equipment") or [])]) for u in request["units"]]
+    rewards = shop.get("rewards") if coach else None
+    offers = [dict(o,id=items[o["name"],False] if o["item"] else chess[o["name"]]["baseId"])
+              for o in rewards or shop["offers"]]
     layers = {bonds[b["name"]]:b["stacks"] for b in request.get("bonds",[]) if b["name"] in bonds}
     config = request.get("context") or {}
     if "investor" in config:
         layers[bonds["投资人"]] = config["investor"]
     payload = dict(stage=request.get("stage"),turn=request["turn"],life=config.get("life",18),
-                   units=units,offers=offers,layers=layers,loose=[items[n] for n in request.get("loose") or []],level=shop["level"],gold=shop["gold"],
+                   units=units,offers=offers,layers=layers,level=shop["level"],gold=shop["gold"],
+                   coach=coach,history=history,froze=history.get("froze",False),reward=bool(rewards),
+                   slots=slots,loose=[items[p["name"],p.get("upgraded",False)] for p in positions],
                    upgrade=shop.get("upgrade"),free=shop.get("freeRefreshes"),
                    excluded=[chess[n]["baseId"] for n in excluded if n in chess],
                    disabled=[bonds[n] for n in (request.get("bans") or {}).get("names",[]) if n in bonds])
     result = subprocess.run([exe,NET],input=json.dumps(payload).encode(),capture_output=True,timeout=8,
                             creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),env=environment(),check=True)
-    return json.loads(result.stdout)["actions"]
+    output = json.loads(result.stdout)
+    if coach and output.get("schema")!=2:
+        raise ValueError("outdated snapshot")
+    return output["actions"]

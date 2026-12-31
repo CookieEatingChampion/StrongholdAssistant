@@ -32,8 +32,16 @@ fn run() {
     for (name,n) in x["layers"].as_object().unwrap() {
         if let Some(b)=d.bid(name) { g.layers.push((b,n.as_f64().unwrap())); }
     }
+    let coach=x["coach"]==true;
+    let mut units=Vec::new();
+    let mut items=Vec::new();
+    let mut fielded=Vec::new();
+    let mut benched=Vec::new();
     for u in x["units"].as_array().unwrap() {
         let mut p = g.new_piece(Kind::Chess,d.cid(u["id"].as_str().unwrap()).unwrap());
+        units.push(p.uid);
+        if u["justFielded"]==true { fielded.push(p.uid); }
+        if u["justBenched"]==true { benched.push(p.uid); }
         for item in u["gear"].as_array().unwrap() {
             p.items.push(g.new_piece(Kind::Item,d.iid(item.as_str().unwrap()).unwrap()));
         }
@@ -50,7 +58,12 @@ fn run() {
     }
     for (i,v) in x["loose"].as_array().unwrap().iter().enumerate() {
         let p=g.new_piece(Kind::Item,d.iid(v.as_str().unwrap()).unwrap());
-        if i<g.temp.len() {g.temp[i]=Some(p);} else {g.temp.push(Some(p));}
+        items.push(p.uid);
+        let slot=x["slots"][i].as_u64().map(|v|v as usize).unwrap_or(i);
+        assert!(slot<32);
+        if slot>=g.temp.len() {g.temp.resize(slot+1,None);}
+        assert!(g.temp[slot].is_none());
+        g.temp[slot]=Some(p);
     }
     g.bonds=stronghold_rs::bonds::compute_bonds(d,&g.board,&g.hand,&g.layers,&[]);
     for s in x["offers"].as_array().unwrap() {
@@ -59,13 +72,41 @@ fn run() {
         g.shop.slots.push(Some(Slot{kind,id,base_price:s["price"].as_f64().unwrap(),frozen:s["locked"]==true,sold:false}));
     }
     g.shop.frozen=g.shop.slots.iter().flatten().any(|s|s.frozen);
+    if coach && x["reward"]==true {
+        let slots=g.shop.slots.drain(..).flatten().map(|s|OfferSlot{kind:s.kind,id:s.id,price:0.,sold:false}).collect();
+        g.offers.push(Offer{tier:None,source:"live".into(),label:None,slots,picks:Some(1),taken:0,due:g.round});
+    }
+    let phase=if !g.offers.is_empty() && !g.offer_blocked() {"offer"} else {"econ"};
     let ctx=g.cctx(&sh.tabs);
-    let mut cs=g.enumerate_econ(&sh.tabs,&sh.gains,&ctx,&EnumExtra{froze:false,fielded:&[],benched:&[],linked:&[]});
+    let mut cs=if phase=="offer" {g.enumerate_offer(&sh.tabs,&ctx)} else {
+        g.enumerate_econ(&sh.tabs,&sh.gains,&ctx,&EnumExtra{froze:x["froze"]==true,fielded:&fielded,benched:&benched,linked:&[]})
+    };
     let total=cs.len();
-    cs.retain(|c|matches!(c.act.kind(),"buy"|"refresh"|"level"|"end"));
-    let st=St{refreshes:0,buys:0,sells:0,steps:0};
-    let toks=g.tokens(&sh.tabs,&ctx,&st,"econ",None,&cs);
+    if !coach {cs.retain(|c|matches!(c.act.kind(),"buy"|"refresh"|"level"|"end"));}
+    let count=|k:&str|x["history"][k].as_i64().unwrap_or(0);
+    let st=St{refreshes:count("refreshes"),buys:count("buys"),sells:count("sells"),steps:count("steps")};
+    let toks=g.tokens(&sh.tabs,&ctx,&st,phase,None,&cs);
     let (logits,_)=attn::forward_toks(sh.attn.as_ref().unwrap(),&mut Default::default(),&toks,&cs);
-    let out:Vec<_>=cs.iter().zip(logits).map(|(c,l)|json!({"action":serde_json::from_str::<Value>(&c.act.json()).unwrap(),"logit":l})).collect();
-    println!("{}",json!({"all":total,"actions":out}));
+    let out:Vec<_>=cs.iter().zip(logits).filter_map(|(c,l)|{
+        let mut action:Value=serde_json::from_str(&c.act.json()).unwrap();
+        // Engine UIDs are local to this snapshot. Export indices into the input arrays.
+        for (field,ids) in [("uid",&units),("item",&items),("target",&units),("source",&units)] {
+            if let Some(uid)=action[field].as_u64() {
+                action[field]=json!(ids.iter().position(|&id|u64::from(id)==uid)?);
+            }
+        }
+        if matches!(c.act.kind(),"sell"|"equip"|"field"|"bench") {
+            let mut test=g.clone();
+            if !test.apply_cand(&c.act) {return None;}
+            if c.act.kind()=="sell" {action["income"]=json!((test.funds-g.funds) as i64);}
+            if c.act.kind()=="field" {
+                let uid=units[action["uid"].as_u64()? as usize];
+                let ((r,col),_)=test.board.v.iter().find(|(_,p)|p.uid==uid)?;
+                action["row"]=json!(FIELD_R1-r);
+                action["col"]=json!(col-FIELD_C0);
+            }
+        }
+        Some(json!({"action":action,"logit":l}))
+    }).collect();
+    println!("{}",json!({"schema":2,"all":total,"actions":out}));
 }

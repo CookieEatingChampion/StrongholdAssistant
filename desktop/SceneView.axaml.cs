@@ -265,12 +265,12 @@ public sealed partial class SceneView : UserControl, IDisposable
 
     private async void CaptureScene(object? sender, RoutedEventArgs e) => await Run();
 
-    internal Task<AdviceReport> AnalyzeAsync(CurrentRoster live, bool useModel, CancellationToken token, bool coach = false)
+    internal Task<AdviceReport> AnalyzeAsync(CurrentRoster live, bool useModel, CancellationToken token, bool coach = false, object? history = null)
     {
         var progress = Monitor.Progress;
         return GameBridge.RunAsync<AdviceReport>(new {
             previousPlan = planSession == live.Session ? strategicPlan : null,
-            action = "liveAdvice", coach, turn = live.Round > 0 ? (int?)live.Round : null,
+            action = "liveAdvice", coach, history, loosePositions = coach ? live.LoosePositions : null, turn = live.Round > 0 ? (int?)live.Round : null,
             units = live.Units, loose = live.Loose, shop = live.Shop, bonds = progress.Bonds, preferred = AdvisorTargets(),
             stage = _simulator?.SessionMap?.Id ?? progress.MapId, bans = progress.Bans, wave = live.Wave, useModel, formation = FormationFor(live)
         }, 30, token);

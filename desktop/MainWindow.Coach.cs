@@ -9,6 +9,7 @@ public sealed partial class MainWindow
     private readonly DispatcherTimer coachTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private CancellationTokenSource? coachRequest;
     private CurrentRoster? coachLive;
+    private readonly CoachHistory coachHistory = new();
     private string? coachContext;
     private LiveBans[]? coachOpening;
 
@@ -41,6 +42,7 @@ public sealed partial class MainWindow
     private void RetryCoach(object? sender, RoutedEventArgs e)
     {
         ResetCoach();
+        coachHistory.InFormation = false;
         PollCoach(true);
     }
 
@@ -160,18 +162,23 @@ public sealed partial class MainWindow
         {
             await Task.Delay(450,token);
             if (!Current()) return;
-            var report = await ScenePage.AnalyzeAsync(live,false,token,coach:true);
+            var history = coachHistory.Observe(live);
+            var report = coachHistory.InFormation
+                ? new AdviceReport("",[],null,null,"formation")
+                : await ScenePage.AnalyzeAsync(live,false,token,coach:true,history:history);
             if (!Current()) return;
             ScenePage.RememberPlan(live,report.Plan);
             var cards = report.Cards;
-            var source = cards.FirstOrDefault()?.Weight != null ? "AlphaArk" : "本地规则";
+            var native = cards.FirstOrDefault()?.Weight != null;
+            var source = native ? "AlphaArk" : "本地规则";
             CoachBalance.Text = $"{live.Turn}  ·  {live.Shop!.Level} 本  ·  {live.Shop.Gold} 金";
             if (report.CoachPhase == "formation")
             {
                 CoachStep.Text = "调阵";
                 CoachAction.Text = "正在计算站位…";
-                CoachStatus.Text = live.Shop.Gold == 0 ? "消费完成" : $"剩余 {live.Shop.Gold} 金 · 已用尽可执行的消费方案";
-                await DrawCoachAsync(live,token);
+                coachHistory.InFormation |= native;
+                CoachStatus.Text = coachHistory.InFormation ? "AlphaArk · 结束经济操作" : "本地规则 · 消费完成";
+                await Task.WhenAll(DrawCoachAsync(live,token),native ? ExplainCoachAsync(live,report,token) : Task.CompletedTask);
                 return;
             }
             CoachBoardHint.Text = "完成消费后生成站位图";
@@ -180,17 +187,33 @@ public sealed partial class MainWindow
                 CoachAction.Text = report.CoachPhase == "bench" ? "腾出一个备战位" : "核对商店与奖励";
                 return;
             }
-            CoachStep.Text = report.CoachPhase == "reward" ? "奖励选择" : "消费 · 下一步";
-            var (index,origin) = await ChooseCoachAsync(source,
+            var (index,origin) = native ? (0,source) : await ChooseCoachAsync(source,
                 (model,key,ct) => CoachDecision.SelectAsync(live,report,model,key,ct),token);
             if (!Current()) return;
             var choice = cards[index];
+            CoachStep.Text = choice.Kind switch {
+                "sell" => "出售干员", "equip" => "装备分配", "field" or "bench" => "上场调整",
+                "freeze" => "锁定商店", _ => report.CoachPhase == "reward" ? "奖励选择" : "消费 · 下一步"
+            };
             CoachStatus.Text = origin;
             CoachAction.Text = CoachDecision.Instruction(choice);
-            CoachBalance.Text += $"\n预计支出 {choice.Cost} 金  ·  至少余 {choice.Left} 金";
+            if (choice.Kind=="sell" && native)
+                CoachBalance.Text += $"\n预计回收 {choice.Left-live.Shop.Gold} 金  ·  以实际到账为准";
+            else if (choice.Cost>0)
+                CoachBalance.Text += $"\n预计支出 {choice.Cost} 金  ·  至少余 {choice.Left} 金";
+            if (choice.UnitIndex is int i && i>=0 && i<live.Units.Length)
+            {
+                var preview = live.Units.Select(u => new ReviewedUnit(u.Row,u.Col,u.Name,u.Elite,u.Direction,u.Equipment)).ToArray();
+                if (choice.Kind=="field" && choice.Row is int row && choice.Col is int col)
+                    preview[i] = preview[i] with { Row=row, Col=col, Direction="right" };
+                CoachBoard.Content = ScenePage.RosterBoard(preview,(preview[i].Row,preview[i].Col));
+                CoachBoardTitle.Text = choice.Kind=="field" ? "临时上场位置" : "操作目标";
+                CoachBoardHint.Text = "绿色边框标出本步目标";
+            }
             CoachReason.Text = string.Join("  ·  ",choice.Intents);
             if (choice.Kind == "refresh" && live.Shop.FreeRefreshes == null)
                 CoachReason.Text += " · 核对刷新费用 ≤ 1 金";
+            if (native) await ExplainCoachAsync(live,report,token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception)
@@ -205,6 +228,22 @@ public sealed partial class MainWindow
         {
             if (coachRequest == request) coachRequest = null;
             request.Dispose();
+        }
+    }
+
+    private async Task ExplainCoachAsync(CurrentRoster live,AdviceReport report,CancellationToken token)
+    {
+        if (CoachCloud.IsChecked!=true || SettingsPage.SavedCoachModel==null) return;
+        try
+        {
+            var (model,key) = CoachVault.Read();
+            if (model==null || key==null) return;
+            var text = await CoachDecision.ExplainAsync(live,report,model,key,token);
+            if (!token.IsCancellationRequested && IsCurrent(live)) CoachStatus.Text += "\nDeepSeek 解读 · "+text;
+        }
+        catch (Exception)
+        {
+            if (!token.IsCancellationRequested && IsCurrent(live)) CoachStatus.Text += " · 解读不可用";
         }
     }
 
@@ -224,11 +263,15 @@ public sealed partial class MainWindow
         var investor = ScenePage.Monitor.Progress.Bonds.FirstOrDefault(b => b.Name == "投资人")?.Stacks ?? 0;
         try
         {
-            var plan = await SceneView.PlanAsync(catalog,map,live,_simulator.Conditions with { Investor=investor },token);
+            var preserve = coachHistory.InFormation && live.Units.Any(u=>u.Row>=0);
+            var lineup = preserve ? live with { Units=live.Units.Where(u=>u.Row>=0).ToArray() } : live;
+            var plan = await SceneView.PlanAsync(catalog,map,lineup,_simulator.Conditions with { Investor=investor },token);
             if (token.IsCancellationRequested || !IsCurrent(live) || map != _simulator.SessionMap) return;
             CoachAction.Text = plan.Steps.Length == 0 ? "准备开战" : plan.Steps[0];
             CoachReason.Text = plan.Steps.Length > 1 ? $"共 {plan.Steps.Length} 步 · 操作后更新" : "";
-            CoachBoard.Content = ScenePage.RosterBoard(plan.Units);
+            var units = preserve ? plan.Units.Concat(live.Units.Where(u=>u.Row<0).Select(u=>
+                new ReviewedUnit(u.Row,u.Col,u.Name,u.Elite,u.Direction,u.Equipment))).ToArray() : plan.Units;
+            CoachBoard.Content = ScenePage.RosterBoard(units);
             CoachBoardTitle.Text = "推荐站位 · " + map.Name;
             CoachBoardHint.Text = "按当前阵容计算  ·  箭头表示朝向  ·  金框表示精锐";
         }

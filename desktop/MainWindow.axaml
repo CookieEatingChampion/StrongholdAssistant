@@ -560,7 +560,7 @@
                 <CheckBox Name="CoachCloud" Content="混合模式 · DeepSeek"/>
                 <TextBlock Name="CoachProvider" VerticalAlignment="Center"/>
               </WrapPanel>
-              <TextBlock Text="混合模式每步向 DeepSeek 发送开局候选或回合、经济、阵容和装备摘要，按次产生 API 用量。离开本页暂停教练。" TextWrapping="Wrap" Opacity="0.78"/>
+              <TextBlock Text="混合模式向 DeepSeek 发送开局候选或回合、经济、阵容和装备摘要。AlphaArk 决策由它解读，规则候选由它选取。按次计费，离开本页暂停。" TextWrapping="Wrap" Opacity="0.78"/>
             </StackPanel>
           </suki:GlassCard>
           <Grid ColumnDefinitions="2*,3*" ColumnSpacing="14">

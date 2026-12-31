@@ -78,6 +78,8 @@ internal static class GameBridge
         Environment.GetEnvironmentVariable("STRONGHOLD_CONFIG_DIR") is { Length: > 0 } configured
             ? configured : Path.Combine(ApplicationRoot, "config"));
 
+    internal static string? AlphaRoot { get; set; }
+
     internal static ProcessStartInfo Worker(params string[] args)
     {
         var packed = PackagedWorker;
@@ -99,6 +101,10 @@ internal static class GameBridge
             StandardErrorEncoding = Encoding.UTF8
         };
 
+        if (!string.IsNullOrWhiteSpace(AlphaRoot))
+            start.Environment["STRONGHOLD_ALPHA_ROOT"] = AlphaRoot;
+        else if (!start.Environment.ContainsKey("STRONGHOLD_ALPHA_ROOT"))
+            start.Environment["STRONGHOLD_ALPHA_ROOT"] = root;
         start.Environment["PYTHONIOENCODING"] = "utf-8";
         start.Environment["STRONGHOLD_CONFIG_DIR"] = ConfigDirectory;
         if (!File.Exists(packed))

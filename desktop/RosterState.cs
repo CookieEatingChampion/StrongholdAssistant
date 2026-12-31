@@ -443,7 +443,8 @@ internal sealed partial class RosterState
             var direction = x <= 0 ? "" : cell[8] switch { 0 => "up", 1 => "right", 2 => "down", 3 => "left", _ => "" };
             var unit = pieces.GetValueOrDefault(id);
             var gear = unit?.Gear.Select(e => equipment.GetValueOrDefault(e)?.Name ?? "未识别装备").ToArray() ?? [];
-            units.Add(new(row, col, unit?.Card.Name ?? "未识别干员", unit?.Card.Elite, direction, gear, id));
+            var mask = unit?.Gear.Select((e,i) => equipment.GetValueOrDefault(e)?.Elite == true ? 1 << i : 0).Sum() ?? 0;
+            units.Add(new(row, col, unit?.Card.Name ?? "未识别干员", unit?.Card.Elite, direction, gear, id, mask));
         }
         if (pieces.Keys.Any(id => !seen.Contains(id))) return;
         Phase = MatchPhase.Prep;
