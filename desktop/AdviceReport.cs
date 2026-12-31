@@ -7,7 +7,7 @@ namespace StrongholdAssistant.Desktop;
 internal sealed record AdviceCard(string Kind, string Action, string Reason, string Next, string[] Names,
     int Cost, int Left, double? Weight, double? Logit, string[] Intents);
 internal sealed record AdvicePlan(string? Target, int Start, string Title, string Detail);
-internal sealed record AdviceReport(string Text, AdviceCard[] Cards, string? Explanation, AdvicePlan? Plan)
+internal sealed record AdviceReport(string Text, AdviceCard[] Cards, string? Explanation, AdvicePlan? Plan, string? CoachPhase = null)
 {
     internal Control Render(SimulatorViewModel sim)
     {

@@ -41,6 +41,13 @@ public sealed partial class SceneView : UserControl, IDisposable
     }
     private string? advisedContext;
     private AdvicePlan? strategicPlan;
+    internal bool CoachPaused => PlanningPaused || ResumeRoster.IsVisible;
+    internal void RememberPlan(CurrentRoster live, AdvicePlan? plan)
+    {
+        if (plan == null) return;
+        planSession = live.Session;
+        strategicPlan = plan;
+    }
     private long planSession;
     private (CurrentRoster Live, MapData Map, LivePlan Plan)? latestFormation;
     private string? FormationFor(CurrentRoster live)
@@ -51,7 +58,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             string.Join("\n",plan.Steps.Select((s,i) => $"{i+1}. {s}"));
     }
     private string[] AdvisorTargets() => _simulator?.HighlightTargets(_simulator.Target == null ? "preferred" : "both") ?? [];
-    private string AdviceContext()
+    internal string AdviceContext()
     {
         var p = Monitor.Progress;
         return System.Text.Json.JsonSerializer.Serialize(new { p.Phase, p.MapId, p.Bans, p.Bonds,
@@ -258,6 +265,17 @@ public sealed partial class SceneView : UserControl, IDisposable
 
     private async void CaptureScene(object? sender, RoutedEventArgs e) => await Run();
 
+    internal Task<AdviceReport> AnalyzeAsync(CurrentRoster live, bool useModel, CancellationToken token, bool coach = false)
+    {
+        var progress = Monitor.Progress;
+        return GameBridge.RunAsync<AdviceReport>(new {
+            previousPlan = planSession == live.Session ? strategicPlan : null,
+            action = "liveAdvice", coach, turn = live.Round > 0 ? (int?)live.Round : null,
+            units = live.Units, loose = live.Loose, shop = live.Shop, bonds = progress.Bonds, preferred = AdvisorTargets(),
+            stage = _simulator?.SessionMap?.Id ?? progress.MapId, bans = progress.Bans, wave = live.Wave, useModel, formation = FormationFor(live)
+        }, 30, token);
+    }
+
     internal async Task RequestAdviceAsync(bool useModel = false)
     {
         var (live, status) = Monitor.Snapshot();
@@ -286,23 +304,13 @@ public sealed partial class SceneView : UserControl, IDisposable
         try
         {
             var context = AdviceContext();
-            var progress = Monitor.Progress;
-            var advice = await GameBridge.RunAsync<AdviceReport>(new {
-                previousPlan = planSession == live.Session ? strategicPlan : null,
-                action = "liveAdvice", turn = live.Round > 0 ? (int?)live.Round : null,
-                units = live.Units, loose = live.Loose, shop = live.Shop, bonds = progress.Bonds, preferred = AdvisorTargets(),
-                stage = _simulator?.SessionMap?.Id ?? progress.MapId, bans = progress.Bans, wave = live.Wave, useModel, formation = FormationFor(live)
-            }, 30, request.Token);
+            var advice = await AnalyzeAsync(live, useModel, request.Token);
             if (request.IsCancellationRequested || generation != viewGeneration) return;
             var valid = Monitor.Snapshot().Roster is { } latest && live.SameAdvice(latest) && !PlanningPaused && !ResumeRoster.IsVisible && context == AdviceContext();
             if (valid && _simulator != null)
             {
                 AdvisorCards = advice.Render(_simulator);
-                if (advice.Plan != null)
-                {
-                    planSession = live.Session;
-                    strategicPlan = advice.Plan;
-                }
+                RememberPlan(live, advice.Plan);
             }
             AdvisorText = valid
                     ? $"{live.Turn} · 场上 {live.Units.Count(u => u.Row >= 0)} 人 · 备战 {live.Units.Count(u => u.Row < 0)} 人\n{advice.Text}"

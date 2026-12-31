@@ -8,7 +8,7 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class SceneView
 {
-    private Control RosterBoard(ReviewedUnit[] units)
+    internal Control RosterBoard(ReviewedUnit[] units)
     {
         var terrain = _simulator?.SessionMap;
         var board = new UniformGrid { Rows = 4, Columns = 9, Width = 648, Height = 288, Name = "RosterBoard" };

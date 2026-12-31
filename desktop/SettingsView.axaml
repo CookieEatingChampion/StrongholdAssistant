@@ -26,6 +26,20 @@
           <Button Content="截图测试" Click="TestCapture" IsEnabled="{Binding !Busy}" Margin="0,0,6,5" />
         </WrapPanel>
         <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+        <Expander Name="CoachSettings" Header="AI 教练 · DeepSeek" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+          <StackPanel Spacing="9" Margin="4,10">
+            <TextBlock Text="模型名称" FontWeight="SemiBold"/>
+            <TextBox Name="CoachModel" Text="deepseek-flash" MaxLength="100"/>
+            <TextBlock Text="API 密钥" FontWeight="SemiBold"/>
+            <TextBox Name="CoachKey" PasswordChar="●" PlaceholderText="sk-xxxxx · 留空沿用已保存密钥" MaxLength="512"/>
+            <TextBlock Text="密钥保存在当前用户的 Windows 凭据管理器。混合模式调用 api.deepseek.com，按 DeepSeek 账户计费。" TextWrapping="Wrap"/>
+            <WrapPanel ItemSpacing="10">
+              <Button Content="保存模型" Click="SaveCoach"/>
+              <Button Content="清除密钥" Click="ClearCoach"/>
+              <TextBlock Name="CoachMessage" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </WrapPanel>
+          </StackPanel>
+        </Expander>
         <TextBlock Text="阵容模板" FontSize="{DynamicResource AssistantFont17}" FontWeight="SemiBold" />
         <WrapPanel ItemSpacing="12">
           <Button x:Name="ManageTemplateButton" Content="管理模板" />

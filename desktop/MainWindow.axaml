@@ -539,6 +539,52 @@
         </Grid>
       </Grid>
     </TabItem>
+    <TabItem Header="AI 教练" Name="CoachTab">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="16" Spacing="14" MaxWidth="1160">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <StackPanel Spacing="5">
+              <TextBlock Text="实战教练" FontSize="23" FontWeight="Bold"/>
+              <TextBlock Text="{Binding #PhaseLabel.Text}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <WrapPanel Grid.Column="1" ItemSpacing="8" VerticalAlignment="Center">
+              <Button Content="{Binding #CompanionButton.Content}" IsEnabled="{Binding #CompanionButton.IsEnabled}" Click="ToggleCompanion"/>
+              <Button Content="重新分析" Click="RetryCoach"/>
+              <Button Content="模型设置" Click="OpenCoachSettings"/>
+            </WrapPanel>
+          </Grid>
+          <suki:GlassCard Padding="16">
+            <StackPanel Spacing="8">
+              <WrapPanel ItemSpacing="16">
+                <CheckBox Name="CoachAuto" Content="自动跟随休整期" IsChecked="True"/>
+                <CheckBox Name="CoachCloud" Content="混合模式 · DeepSeek"/>
+                <TextBlock Name="CoachProvider" VerticalAlignment="Center"/>
+              </WrapPanel>
+              <TextBlock Text="混合模式每步向 DeepSeek 发送开局候选或回合、经济、阵容和装备摘要，按次产生 API 用量。离开本页暂停教练。" TextWrapping="Wrap" Opacity="0.78"/>
+            </StackPanel>
+          </suki:GlassCard>
+          <Grid ColumnDefinitions="2*,3*" ColumnSpacing="14">
+            <suki:GlassCard Padding="20" VerticalAlignment="Stretch">
+              <StackPanel Spacing="14">
+                <TextBlock Name="CoachStep" Text="下一步" FontWeight="SemiBold" Opacity="0.8"/>
+                <TextBlock Name="CoachAction" Text="启动进程" FontSize="28" FontWeight="Bold" TextWrapping="Wrap"/>
+                <TextBlock Name="CoachBalance" TextWrapping="Wrap" FontSize="16"/>
+                <Separator/>
+                <TextBlock Name="CoachStatus" TextWrapping="Wrap"/>
+                <TextBlock Name="CoachReason" TextWrapping="Wrap" Opacity="0.8"/>
+              </StackPanel>
+            </suki:GlassCard>
+            <suki:GlassCard Grid.Column="1" Padding="16" MinHeight="325">
+              <StackPanel Spacing="12">
+                <TextBlock Name="CoachBoardTitle" Text="站位图" FontSize="18" FontWeight="SemiBold"/>
+                <ContentControl Name="CoachBoard" HorizontalContentAlignment="Stretch"/>
+                <TextBlock Name="CoachBoardHint" Text="等待同步地图和干员" TextWrapping="Wrap"/>
+              </StackPanel>
+            </suki:GlassCard>
+          </Grid>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
     <TabItem Header="阵容库" Name="LibraryTab"><local:RecommendationTemplate x:Name="RecommendationPage" /></TabItem>
     <TabItem Header="工具" Name="ToolsTab">
       <TabControl Margin="12,9,12,11">

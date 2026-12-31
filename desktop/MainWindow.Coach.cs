@@ -1,0 +1,244 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+
+namespace StrongholdAssistant.Desktop;
+
+public sealed partial class MainWindow
+{
+    private readonly DispatcherTimer coachTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private CancellationTokenSource? coachRequest;
+    private CurrentRoster? coachLive;
+    private string? coachContext;
+    private LiveBans[]? coachOpening;
+
+    private void BindCoach()
+    {
+        coachTimer.Tick += (_,_) => PollCoach();
+        WorkspaceTabs.SelectionChanged += (_,e) =>
+        {
+            if (e.Source != WorkspaceTabs) return;
+            coachTimer.Stop();
+            ResetCoach();
+            if (WorkspaceTabs.SelectedItem == CoachTab)
+            {
+                coachTimer.Start();
+                PollCoach();
+            }
+        };
+        CoachAuto.IsCheckedChanged += (_,_) => ResetCoach();
+        CoachCloud.IsCheckedChanged += (_,_) => ResetCoach();
+        Closed += (_,_) => { coachTimer.Stop(); ResetCoach(); };
+    }
+
+    private void OpenCoachSettings(object? sender, RoutedEventArgs e)
+    {
+        SettingsPage.CoachSettings.IsExpanded = true;
+        WorkspaceTabs.SelectedItem = SettingsTab;
+        Dispatcher.UIThread.Post(() => SettingsPage.CoachSettings.BringIntoView(),DispatcherPriority.Loaded);
+    }
+
+    private void RetryCoach(object? sender, RoutedEventArgs e)
+    {
+        ResetCoach();
+        PollCoach(true);
+    }
+
+    private void ResetCoach()
+    {
+        coachRequest?.Cancel();
+        coachRequest = null;
+        coachLive = null;
+        coachOpening = null;
+        CoachStep.Text = "下一步";
+        coachContext = null;
+        CoachBoard.Content = null;
+        CoachBoardTitle.Text = "站位图";
+        CoachBoardHint.Text = "等待同步地图和干员";
+        CoachBalance.Text = CoachReason.Text = CoachStatus.Text = "";
+        CoachAction.Text = "等待同步";
+    }
+
+    private bool IsCurrent(CurrentRoster live) =>
+        ReferenceEquals(coachLive,live) && !ScenePage.CoachPaused &&
+        ScenePage.Monitor.PreparationSnapshot() is { } data && live.SameAdvice(data.Roster) &&
+        coachContext == ScenePage.AdviceContext();
+
+    private void PollCoach(bool manual = false)
+    {
+        CoachProvider.Text = CoachCloud.IsChecked == true
+            ? SettingsPage.SavedCoachModel ?? "请在模型设置中保存密钥 · 当前使用本地"
+            : "本地推演";
+        var progress = ScenePage.Monitor.Progress;
+        var opening = progress.Key == null && progress.Round == 0 && progress.Candidates.Length > 0
+            ? progress.Candidates : null;
+        if (coachOpening != null && (coachOpening != opening || !companionTimer.IsEnabled)) ResetCoach();
+        if (coachLive != null && (!companionTimer.IsEnabled || !IsCurrent(coachLive))) ResetCoach();
+        if (coachLive != null) return;
+        if (!companionTimer.IsEnabled) { CoachAction.Text = "启动进程"; return; }
+        if (coachOpening != null) return;
+        if (opening != null && _simulator.Catalog != null && (manual || CoachAuto.IsChecked == true))
+        {
+            coachOpening = opening;
+            _ = GuideOpeningAsync(opening,coachRequest = new CancellationTokenSource());
+            return;
+        }
+        if (ScenePage.CoachPaused || ScenePage.Monitor.PreparationSnapshot() is not { } data)
+        {
+            CoachAction.Text = progress.Phase switch {
+                MatchPhase.Battle => "战斗中，等待下一回合",
+                MatchPhase.Result => "本局结束",
+                _ when progress.Round == 0 && progress.Key == null => "开局后选择禁用组",
+                _ => "等待休整期和商店同步"
+            };
+            return;
+        }
+        var live = data.Roster;
+        if (live.Units.Any(u => u.Elite == null) || _simulator.Catalog == null || live.Round < 1)
+        {
+            CoachAction.Text = "等待回合和干员同步";
+            return;
+        }
+        if (!manual && CoachAuto.IsChecked != true) { CoachAction.Text = "点击重新分析"; return; }
+        coachLive = live;
+        coachContext = ScenePage.AdviceContext();
+        CoachAction.Text = "正在分析…";
+        _ = RunCoachAsync(live, coachRequest = new CancellationTokenSource());
+    }
+
+    private async Task<(int Index,string Source)> ChooseCoachAsync(string source,
+        Func<string,string,CancellationToken,Task<int>> select, CancellationToken token)
+    {
+        if (CoachCloud.IsChecked != true || SettingsPage.SavedCoachModel == null) return (0,source);
+        CoachStatus.Text = "DeepSeek 正在分析…";
+        try
+        {
+            var (model,key) = CoachVault.Read();
+            if (model == null || key == null) throw new InvalidOperationException();
+            return (await select(model,key,token),source+" · DeepSeek");
+        }
+        catch (Exception) when (!token.IsCancellationRequested)
+        {
+            return (0,source+" · DeepSeek 请求失败，已采用本地首选");
+        }
+    }
+
+    private async Task GuideOpeningAsync(LiveBans[] opening,CancellationTokenSource request)
+    {
+        try
+        {
+            var preferred = _simulator.HighlightTargets("preferred").ToHashSet();
+            var choices = CoachDecision.RankOpening(opening,_simulator.Catalog!.Operators
+                .Where(o => preferred.Contains(o.Id)).Select(o => o.Name).ToHashSet());
+            CoachStep.Text = "开局 · 禁用选择";
+            CoachAction.Text = "正在比较禁用组…";
+            CoachBoardHint.Text = "完成消费后生成站位图";
+            var (index,source) = await ChooseCoachAsync("禁用分析",
+                (model,key,token) => CoachDecision.SelectOpeningAsync(choices,model,key,token),request.Token);
+            var progress = ScenePage.Monitor.Progress;
+            if (request.IsCancellationRequested || progress.Key != null || progress.Round != 0 ||
+                progress.Candidates != opening) return;
+            var pick = choices[index];
+            CoachAction.Text = $"选择第 {pick.Number} 组";
+            CoachBalance.Text = string.Join("、",pick.Bans);
+            CoachStatus.Text = source;
+            CoachReason.Text = $"禁用 {pick.Excluded} 人 · 涉及偏好 {pick.PreferredLost.Length} 人";
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        finally
+        {
+            if (coachRequest == request) coachRequest = null;
+            request.Dispose();
+        }
+    }
+
+    private async Task RunCoachAsync(CurrentRoster live, CancellationTokenSource request)
+    {
+        var token = request.Token;
+        bool Current() => !token.IsCancellationRequested && IsCurrent(live);
+        try
+        {
+            await Task.Delay(450,token);
+            if (!Current()) return;
+            var report = await ScenePage.AnalyzeAsync(live,false,token,coach:true);
+            if (!Current()) return;
+            ScenePage.RememberPlan(live,report.Plan);
+            var cards = report.Cards;
+            var source = cards.FirstOrDefault()?.Weight != null ? "AlphaArk" : "本地规则";
+            CoachBalance.Text = $"{live.Turn}  ·  {live.Shop!.Level} 本  ·  {live.Shop.Gold} 金";
+            if (report.CoachPhase == "formation")
+            {
+                CoachStep.Text = "调阵";
+                CoachAction.Text = "正在计算站位…";
+                CoachStatus.Text = live.Shop.Gold == 0 ? "消费完成" : $"剩余 {live.Shop.Gold} 金 · 已用尽可执行的消费方案";
+                await DrawCoachAsync(live,token);
+                return;
+            }
+            CoachBoardHint.Text = "完成消费后生成站位图";
+            if (cards.Length == 0)
+            {
+                CoachAction.Text = report.CoachPhase == "bench" ? "腾出一个备战位" : "核对商店与奖励";
+                return;
+            }
+            CoachStep.Text = report.CoachPhase == "reward" ? "奖励选择" : "消费 · 下一步";
+            var (index,origin) = await ChooseCoachAsync(source,
+                (model,key,ct) => CoachDecision.SelectAsync(live,report,model,key,ct),token);
+            if (!Current()) return;
+            var choice = cards[index];
+            CoachStatus.Text = origin;
+            CoachAction.Text = CoachDecision.Instruction(choice);
+            CoachBalance.Text += $"\n预计支出 {choice.Cost} 金  ·  至少余 {choice.Left} 金";
+            CoachReason.Text = string.Join("  ·  ",choice.Intents);
+            if (choice.Kind == "refresh" && live.Shop.FreeRefreshes == null)
+                CoachReason.Text += " · 核对刷新费用 ≤ 1 金";
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (Current())
+            {
+                CoachAction.Text = "点击重新分析";
+                CoachStatus.Text = "局面分析失败，请核对同步状态。";
+            }
+        }
+        finally
+        {
+            if (coachRequest == request) coachRequest = null;
+            request.Dispose();
+        }
+    }
+
+    private async Task DrawCoachAsync(CurrentRoster live, CancellationToken token)
+    {
+        if (live.Units.Length == 0) { CoachAction.Text = "核对上场干员"; return; }
+        CoachBoardTitle.Text = "当前站位";
+        CoachBoard.Content = ScenePage.RosterBoard(live.Units.Select(u =>
+            new ReviewedUnit(u.Row,u.Col,u.Name,u.Elite,u.Direction,u.Equipment)).ToArray());
+        if (_simulator.SessionMap is not { } map || _simulator.Catalog is not { } catalog)
+        {
+            CoachAction.Text = "在局内辅助中确认地图";
+            CoachBoardHint.Text = "同步地图后生成推荐站位";
+            return;
+        }
+        CoachBoardHint.Text = "正在计算整队站位…";
+        var investor = ScenePage.Monitor.Progress.Bonds.FirstOrDefault(b => b.Name == "投资人")?.Stacks ?? 0;
+        try
+        {
+            var plan = await SceneView.PlanAsync(catalog,map,live,_simulator.Conditions with { Investor=investor },token);
+            if (token.IsCancellationRequested || !IsCurrent(live) || map != _simulator.SessionMap) return;
+            CoachAction.Text = plan.Steps.Length == 0 ? "准备开战" : plan.Steps[0];
+            CoachReason.Text = plan.Steps.Length > 1 ? $"共 {plan.Steps.Length} 步 · 操作后更新" : "";
+            CoachBoard.Content = ScenePage.RosterBoard(plan.Units);
+            CoachBoardTitle.Text = "推荐站位 · " + map.Name;
+            CoachBoardHint.Text = "按当前阵容计算  ·  箭头表示朝向  ·  金框表示精锐";
+        }
+        catch (Exception) when (!token.IsCancellationRequested)
+        {
+            if (IsCurrent(live))
+            {
+                CoachAction.Text = "点击重新分析";
+                CoachBoardHint.Text = "站位计算失败，当前显示实况。";
+            }
+        }
+    }
+}

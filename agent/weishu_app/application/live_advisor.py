@@ -24,7 +24,10 @@ def report(game, request):
     explanation = next((line for line in text.splitlines() if line.startswith(("大模型解读","解读不可用"))),None)
     if explanation:
         text = text.replace(explanation+"\n","",1)
-    return dict(text=text,cards=cards,explanation=explanation,plan=data["planOut"] or None)
+    result = dict(text=text,cards=cards,explanation=explanation,plan=data["planOut"] or None)
+    if request.get("coach"):
+        result["coachPhase"] = data.get("coachPhase","sync")
+    return result
 
 
 def planner_advice(game, request):
@@ -71,11 +74,16 @@ def advise(game, request):
     gold, level = shop.get("gold"),shop.get("level")
     if type(gold) != int or gold < 0 or type(level) != int or not 1 <= level <= 6:
         return "金币或等级待核对，暂停消费。"
+    coach = request.get("coach", False)
     rewards = shop.get("rewards") or []
     offers = rewards or shop["offers"]
     free = shop.get("freeRefreshes")
     room = BENCH_SIZE-len(bench)
     lines.insert(0,f"金币 {gold} · 商店 {level} 级 · 免费刷新 {free if free is not None else '待确认'} · 备战余 {room} 格")
+    if coach and not rewards and gold == 0 and not any(
+            o.get("price")==0 for o in offers) and not (level<6 and shop.get("upgrade")==0):
+        request["coachPhase"] = "formation"
+        return "\n".join(lines)
     data = json.loads((Path(DATA)/"route_v311.json").read_text(encoding="utf8"))
     wave, note = resolve_preview(data,turn,request.get("wave") or [])
     lines.append(f"模拟第 {turn} 回合 · "+(f"普通波次 {wave} 模板估算" if wave else "非普通波次，仅比较叠层") if request.get("simulation") else note)
@@ -284,12 +292,15 @@ def advise(game, request):
     def add(score,label,cost,why,then,kind,index=None,names=()):
         choices.append(dict(score=score,kind=kind,index=index,names=list(names),
                             action=label,cost=cost,left=gold-cost,reason=why,next=then))
-    uncertain = not offers or any(o["name"]=="待确认" or type(o.get("price"))!=int or o["price"]<0 for o in offers)
+    uncertain = (not offers and not coach) or any(o["name"]=="待确认" or type(o.get("price"))!=int or o["price"]<0 for o in offers)
     blocked = []
     for idx,o in enumerate(offers):
         name, price = o["name"], o.get("price")
-        if o["item"] and ("buy",idx) in policy and type(price)==int and 0<=price<=gold:
-            add(0,"买装备 "+name,price,"模型偏好该装备，未模拟装备收益","先核对背包空间及适用干员","buy",idx)
+        if coach and rewards and o["item"] and name != "待确认" and price == 0:
+            add(0,"奖励选取 "+name,0,"装备奖励","核对装备栏","buy",idx,[name])
+            continue
+        if o["item"] and name!="待确认" and (("buy",idx) in policy or coach and not rewards) and type(price)==int and 0<=price<=gold:
+            add(0,"买装备 "+name,price,"装备候选，未模拟装备收益","先核对背包空间及适用干员","buy",idx)
             continue
         if o["item"] or name not in ops or type(price)!=int or price<0:
             continue
@@ -308,7 +319,7 @@ def advise(game, request):
         if not why:
             why.append(f"{op.profession} · "+ "、".join(op.bonds))
         action = ("奖励选取 " if rewards else f"买右起第{o['slot']}格 ")+name
-        if ("buy",idx) in policy or (significant and score>0) or rewards or not board:
+        if ("buy",idx) in policy or (significant and score>0) or rewards or not board or coach:
             add(score-price,action,price,"，".join(why),next_step,"buy",idx,[name])
             tags, facts = [], []
             def mark(tag, fact):
@@ -381,7 +392,7 @@ def advise(game, request):
                 if gain:
                     value += 20*len(gain)
                     why.append("有空位时可补"+"、".join(gain))
-            if value>0:
+            if value>0 or coach:
                 targets.append((value,op.name,op.cost,"，".join(why)))
         targets.sort(key=lambda t:(-t[0],t[2],t[1]))
         if uncertain or any(o["locked"] for o in offers):
@@ -395,7 +406,8 @@ def advise(game, request):
     status = "本地规则推演"
     if policy:
         # Keep only legal actions scored by the policy. Local heuristics annotate, never rerank.
-        add(0,"结束经济操作",0,"不再消费，保留当前阵容","确认装备与站位后再准备开战","end")
+        if not coach:
+            add(0,"结束经济操作",0,"不再消费，保留当前阵容","确认装备与站位后再准备开战","end")
         ranked = [c for c in choices if (c["kind"],c["index"]) in policy]
         ranked.sort(key=lambda c:-policy[c["kind"],c["index"]])
         if ranked:
@@ -408,6 +420,15 @@ def advise(game, request):
                 c["weight"] = 100*math.exp(c["logit"]-top)/total
     elif request.get("usePolicy"):
         status += " · "+unavailable
+    if coach:
+        if choices:
+            request["coachPhase"] = "reward" if rewards else "spend"
+        elif rewards or uncertain or (level<6 and shop.get("upgrade") is None and gold>0):
+            request["coachPhase"] = "sync"
+        elif room<=0 and gold>0:
+            request["coachPhase"] = "bench"
+        else:
+            request["coachPhase"] = "formation"
     choices = choices[:5]
     for c in choices:
         if "intents" not in c:
@@ -433,7 +454,7 @@ def advise(game, request):
         lines.append(("首选" if i==0 else f"备选 {i}")+f" · {c['action']}，花 {c['cost']}，至少余 {c['left']}。{c['reason']}。\n  → {c['next']}。")
     if not choices:
         lines.append("暂无可确认的消费方案，先核对奖励、装备和备战空位。")
-    if bench and cells:
+    if bench and cells and not coach:
         swaps = []
         for i,piece in enumerate(bench):
             op = game.operators[piece.charId]

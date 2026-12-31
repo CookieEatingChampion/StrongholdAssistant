@@ -85,6 +85,28 @@ class AdvisorTests(unittest.TestCase):
         request.update(previousPlan=None,units=[])
         self.assertEqual(report(self.game,request)["plan"]["start"],6)
 
+    @patch("weishu_app.infrastructure.alpha_policy.infer")
+    def test_coach_sequence(self,infer):
+        from weishu_app.application.live_advisor import report
+        infer.return_value = [dict(action=dict(kind="buy",idx=0),logit=1),
+                              dict(action=dict(kind="end"),logit=10)]
+        def step():
+            return report(self.game,dict(self.req,action="liveAdvice",coach=True))
+        self.assertEqual(step()["coachPhase"],"spend")
+        self.assertEqual([c["kind"] for c in step()["cards"]],["buy"])
+        self.shop.update(gold=0)
+        self.assertEqual(step()["coachPhase"],"formation")
+        self.shop.update(rewards=[dict(self.offer,price=0)])
+        self.assertEqual(step()["coachPhase"],"reward")
+        self.shop.update(rewards=[],gold=1)
+        self.assertEqual(step()["coachPhase"],"formation")
+        self.shop.update(level=4,upgrade=1)
+        self.assertEqual(step()["cards"][0]["kind"],"level")
+        self.shop.update(offers=[],gold=6,upgrade=9)
+        self.assertEqual(step()["cards"][0]["kind"],"refresh")
+        self.shop.update(offers=[dict(self.offer,price=-1)])
+        self.assertEqual(step()["coachPhase"],"sync")
+
     def test_purchase(self):
         text = advise(self.game,self.req)
         self.assertIn("买右起第2格 空弦，花 3，至少余 4",text)

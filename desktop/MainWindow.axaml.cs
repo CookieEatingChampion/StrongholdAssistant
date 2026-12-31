@@ -24,6 +24,7 @@ public sealed partial class MainWindow : SukiWindow
         _simulator = simulator;
         InitializeComponent();
         DataContext = _simulator;
+        BindCoach();
         SettingsPage.CaptureService = _capture;
         SettingsPage.ManageTemplateButton.Click += ManageTemplate;
         OpeningPage.PrepareRecommendations = RecommendationPage.PrepareCards;

@@ -1,0 +1,65 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Threading;
+using StrongholdAssistant.Desktop;
+
+internal static class CoachTests
+{
+    private sealed class Stub : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            var body = await request.Content!.ReadAsStringAsync(token);
+            if (request.RequestUri?.Host != "api.deepseek.com" || body.Contains("sk-test") ||
+                body.Contains("Instance") || request.Headers.Authorization?.Parameter != "sk-test")
+                throw new Exception("Unexpected request");
+            return new(System.Net.HttpStatusCode.OK) {
+                Content = new StringContent("""{"choices":[{"message":{"content":"{\"choice\":1}"}}]}""")
+            };
+        }
+    }
+    internal static void Run(SimulatorViewModel sim)
+    {
+        AdviceCard buy = new("buy","买右起第2格 空弦","","",["空弦"],3,4,60,null,[]);
+        AdviceCard end = new("end","结束经济操作","","",[],0,7,40,null,[]);
+        if (CoachDecision.Instruction(buy)!="购买空弦") throw new Exception("Policy");
+        var opening = CoachDecision.RankOpening([
+            new(["甲"],new() { ["甲"]=["空弦"] }),
+            new(["乙"],new() { ["乙"]=["干员甲","干员乙"] })],["空弦"]);
+        if (opening[0].Number != 2) throw new Exception("Opening");
+        foreach (var gold in new[] { 0, 7 })
+        {
+            var advice = GameBridge.RunAsync<AdviceReport>(new {
+                action="liveAdvice",coach=true,turn=1,units=Array.Empty<CurrentPiece>(),
+                shop=new LiveShop(gold,1,4,[new(1,"空弦",false,3,false)])
+            });
+            while (!advice.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+            var result = advice.GetAwaiter().GetResult();
+            if (result.CoachPhase != (gold==0 ? "formation" : "spend") ||
+                result.Cards.Any(c => c.Kind=="end") || (gold>0 && result.Cards.Length==0))
+                throw new Exception("Coach bridge " + result.Text);
+        }
+        foreach (var value in new[]{"{\"choice\":-1}","{\"choice\":2}","{\"choice\":0,\"action\":1}"})
+        {
+            try { CoachDecision.Parse(value,2); throw new Exception("Invalid reply accepted"); }
+            catch (InvalidDataException) { }
+        }
+        using var client = new HttpClient(new Stub());
+        var live = new CurrentRoster(0,1,[new(-1,0,"空弦",false,"right",[])],Shop:new(7,3,4,[]));
+        var selected = Task.Run(() => CoachDecision.SelectAsync(live,new("",[buy,end],null,null),
+            "deepseek-flash","sk-test",default,client)).GetAwaiter().GetResult();
+        if (selected!=1) throw new Exception("Selection");
+        var window = new MainWindow(sim,false);
+        window.Show();
+        var tabs = window.FindControl<TabControl>("WorkspaceTabs")!;
+        tabs.SelectedItem = window.FindControl<TabItem>("CoachTab");
+        Dispatcher.UIThread.RunJobs();
+        using (var shot = window.CaptureRenderedFrame()) shot!.Save("debug/coach-test.png");
+        if (window.FindControl<TextBlock>("CoachAction")!.Text!="启动进程" ||
+            window.FindControl<CheckBox>("CoachCloud")!.IsChecked==true) throw new Exception("Coach defaults");
+        var settings = window.FindControl<SettingsView>("SettingsPage")!;
+        if (settings.FindControl<TextBox>("CoachKey")!.PasswordChar!='●') throw new Exception("Secret field");
+        window.Close();
+        Console.WriteLine("Coach tests passed");
+    }
+}

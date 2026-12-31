@@ -32,6 +32,7 @@ public sealed partial class SettingsView : UserControl, INotifyPropertyChanged
         _selectedFont = Fonts[0];
         _selectedHighlightScope = HighlightScopes[2];
         InitializeComponent();
+        LoadCoach();
         DataContext = this;
     }
 
