@@ -9,6 +9,21 @@ def project(rows, keys):
             for k, row in rows.items()}
 
 
+def project_cannons(stages):
+    output = {}
+    for stage, data in stages.items():
+        for device in data.get("devices") or []:
+            if device["key"] != "trap_196_cnnon":
+                continue
+            skill = device["cannon"]
+            output.setdefault(stage, []).append(dict(
+                {k:device[k] for k in ("key","pos","dir","active","hidden")},
+                atk=device["stats"]["atk"],
+                **{k:skill[k] for k in ("distance","spCost","spRecovery")},
+                route=skill.get("route") is not None))
+    return output
+
+
 def export(home):
     def read(name):
         return json.loads((home / "data/versions/act3autochess-v3_1_1" / (name + ".json"))
@@ -26,6 +41,10 @@ def export(home):
 
 
 if __name__ == "__main__":
+    source = HOME / "data/versions/act3autochess-v3_1_1/stages.json"
+    devices = project_cannons(json.loads(source.read_text(encoding="utf8")))
+    (ROOT / "assets/data/cannons_v311.json").write_text(json.dumps(devices,indent=2)+"\n",
+                                                        encoding="utf8",newline="\n")
     path = ROOT / "assets/data/alpha_placement_v311.json"
     path.write_text(json.dumps(export(HOME), ensure_ascii=False, separators=(",", ":")) + "\n",
                     encoding="utf8", newline="\n")

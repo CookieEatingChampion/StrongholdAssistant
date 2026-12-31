@@ -9,7 +9,7 @@ def identity(unit):
     return unit.charId, unit.elite, tuple(sorted(unit.equips))
 
 
-def shortest(p, state):
+def shortest(p, state, trace=None):
     units = p.units
     origin = [(-1,u.slot) if u.bench else (u.row,u.col) for u in units]
     initial = {cell:i for i,cell in enumerate(origin)}
@@ -97,6 +97,9 @@ def shortest(p, state):
         if sum(r >= 0 for r,c in now) > p.cap:
             raise ValueError("步骤超出上场人数")
         facing[i] = face
+        if trace is not None:
+            trace.append(dict(row=dest[0], col=dest[1], fromRow=origin[i][0],
+                              fromCol=origin[i][1], direction=face))
         steps.append((src,dest,i,face))
     def fill(path):
         for a,b in reversed(list(zip(path,path[1:]))):

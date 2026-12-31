@@ -17,7 +17,9 @@ public sealed partial class SceneView
     };
 
     internal sealed record LivePlan(ReviewedUnit[] Units, int? Score, string Summary, string? Detail,
-        string Title, string[] Steps, LivePlan[] Options);
+        string Title, string[] Steps, LivePlan[] Options, CurrentPiece[][]? Frames = null, ShellCell[]? Threats = null);
+
+    internal Func<CurrentRoster,bool>? CoachOwnsBoard;
 
     internal static async Task<LivePlan> PlanAsync(
         GameCatalog catalog, MapData map, CurrentRoster live, RoundContext conditions, CancellationToken token, string? priority = null, bool flexible = true)
@@ -71,8 +73,21 @@ public sealed partial class SceneView
             }
             if (origins.Count != 0 || result.Steps == null) throw new InvalidDataException("缺少移动方案");
             var metrics = result.Candidates > 0 ? $" · 预计 {result.Estimate:0.#} 层 · 覆盖 {result.Fight:0.#} 分" : "";
+            var frames = new List<CurrentPiece[]>();
+            var now = live.Units.ToArray();
+            foreach (var step in result.Trace ?? [])
+            {
+                var i = Array.IndexOf(live.Units,sources[(step.FromRow,step.FromCol)]);
+                var dest = step.Row < 0 ? (-1,step.Col) :
+                    (cells[(step.Row,step.Col)].i / map.Columns,cells[(step.Row,step.Col)].i % map.Columns);
+                int j = Array.FindIndex(now,u => (u.Row,u.Col)==dest);
+                if (j>=0 && j!=i) now[j]=now[j] with { Row=now[i].Row,Col=now[i].Col };
+                now[i]=now[i] with { Row=dest.Item1,Col=dest.Item2,Direction=step.Direction };
+                frames.Add(now.ToArray());
+            }
+            if (frames.Count!=result.Steps.Length) throw new InvalidDataException("移动记录缺失");
             return new(output.ToArray(), result.Score, $"{result.BattleNote}\n推荐叠层上限 {result.Score}{metrics}", result.BattleHint,
-                result.Strategy ?? "推荐", result.Steps, []);
+                result.Strategy ?? "推荐", result.Steps, [], frames.ToArray(),result.Threats);
         }
     }
 

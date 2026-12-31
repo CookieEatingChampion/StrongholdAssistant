@@ -38,6 +38,7 @@ def native_cards(request, actions, cells, excluded):
             if not o["item"] and (free<=0 or not rewards and o["name"] in excluded):
                 continue
             cost = o.get("price")
+            extra["index"] = a["idx"]
             name = o["name"]
             names = [name]
             action = ("选择" if rewards else "购买")+name
@@ -75,6 +76,7 @@ def native_cards(request, actions, cells, excluded):
                 item = at(loose,a.get("item"))
                 if not item or not 0<=item["col"]<5:
                     continue
+                extra["gearSlot"] = item["col"]
                 gear = ("升级版" if item.get("upgraded") else "")+item["name"]
                 action, intent = f"将{gear}交给{who}",f"装备栏第 {item['col']+1} 格"
             elif kind=="field":

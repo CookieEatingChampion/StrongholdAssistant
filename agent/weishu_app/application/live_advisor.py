@@ -455,7 +455,7 @@ def advise(game, request):
                         continue
                     gear = ("升级版" if item.get("upgraded") else "") + item["name"]
                     add(0,f"将{gear}交给"+label(u),0,"装备分配","核对装备栏","equip",names=[u["name"]])
-                    choices[-1].update(unitIndex=i,intents=[f"装备栏第 {item['col']+1} 格"])
+                    choices[-1].update(unitIndex=i,gearSlot=item["col"],intents=[f"装备栏第 {item['col']+1} 格"])
                     break
         if choices:
             request["coachPhase"] = "reward" if rewards else "spend"

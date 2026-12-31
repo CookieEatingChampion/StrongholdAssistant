@@ -5,7 +5,7 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class MainWindow
 {
-    private sealed record Bounty(string EffectId,string Name,string Enemy,int Coin,int Rounds)
+    private sealed record Bounty(string EffectId,string Name,string Enemy,int Coin,int Rounds,string EnemyKey,int Count)
     {
         public override string ToString() => $"{Enemy} · {Coin} 金 · {Name}";
     }
@@ -16,6 +16,25 @@ public sealed partial class MainWindow
     private (string? Key,int Round,MatchPhase? Phase)? bountyContext;
     private CurrentRoster? bountyRoster;
     private int bountyVersion;
+    private Bounty? pendingBounty;
+    private long bountyIssued;
+
+    private void FinishBounty(string state)
+    {
+        if (pendingBounty is {} card && bountyRoster is {} original)
+        {
+            tracking.Record(original,card.EffectId+" "+card.Enemy,CoachStatus.Text??"悬赏",state,
+                Environment.TickCount64-bountyIssued);
+            CoachReview.Text=$"悬赏 {card.Enemy} · {state}";
+        }
+        pendingBounty=null;
+    }
+
+    private void ConfirmBounty(object? sender,RoutedEventArgs args)
+    {
+        FinishBounty("手动确认");
+        CloseBounties(sender,args);
+    }
     private bool fillingBounties;
 
     private void BindBounties()
@@ -29,6 +48,7 @@ public sealed partial class MainWindow
             box.SelectionChanged += (_,_) =>
             {
                 if (fillingBounties || !BountyPanel.IsVisible) return;
+                FinishBounty("未确认");
                 bountyVersion++;
                 CoachAction.Text = "比较三张悬赏";
                 CoachStatus.Text = CoachBalance.Text = "";
@@ -41,6 +61,22 @@ public sealed partial class MainWindow
         if (bountyContext is {} context)
         {
             var live = ScenePage.Monitor.Snapshot().Roster;
+            if (pendingBounty is {} card && bountyRoster is {} original &&
+                context==(p.Key,p.Round,p.Phase) && live!=null && original.Session==live.Session)
+            {
+                if(!tracking.Stable(live,Environment.TickCount64)) return true;
+                if(CoachSession.AddedEnemy(original,live,card.EnemyKey,card.Count))
+                {
+                    FinishBounty("敌情吻合");
+                    DismissBounty();
+                    return false;
+                }
+                BountyNote.Text="等待同步 · 尚未检测到悬赏敌人，可按实际选择手动确认";
+                if(Environment.TickCount64-bountyIssued<30000) return true;
+                FinishBounty("超时");
+                DismissBounty();
+                return false;
+            }
             if (context == (p.Key,p.Round,p.Phase) &&
                 (bountyRoster==null || live!=null && bountyRoster.SameAdvice(live))) return true;
             DismissBounty();
@@ -55,6 +91,7 @@ public sealed partial class MainWindow
 
     private void DismissBounty()
     {
+        FinishBounty("未确认");
         bountyVersion++;
         bountyContext=null;
         bountyRoster=null;
@@ -82,6 +119,7 @@ public sealed partial class MainWindow
     private async Task LoadBounties(int index,bool scan,bool automatic)
     {
         if (index<0) return;
+        FinishBounty("未确认");
         ResetCoach();
         var p=ScenePage.Monitor.Progress;
         var turn=BountyRounds[index];
@@ -156,7 +194,13 @@ public sealed partial class MainWindow
             CoachAction.Text=$"选择第 {result.Index+1} 张 · {pick.Enemy}";
             CoachBalance.Text=$"{pick.Name} · {pick.Rounds} 场 · 击倒奖励 {pick.Coin} 金";
             CoachStatus.Text=result.Source;
-            BountyNote.Text="核对敌人名称并在游戏中选择，随后点「继续常规指导」。";
+            if(live!=null)
+            {
+                pendingBounty=pick;
+                bountyIssued=Environment.TickCount64;
+                tracking.Record(live,pick.EffectId+" "+pick.Enemy,result.Source,"待确认");
+            }
+            BountyNote.Text="核对敌人名称并在游戏中选择，等待敌情同步或手动确认。";
         }
         catch (Exception)
         {

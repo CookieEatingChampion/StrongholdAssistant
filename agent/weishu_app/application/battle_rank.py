@@ -378,6 +378,11 @@ class Battle:
             if not flying:
                 ground += n
                 defense += n * min(1, blocks[j])
+        if getattr(self, "shells", None):
+            owners = {e["owner"] for e in report["details"]}
+            self.cores[state] = {i for i,r,c,_,_ in state if (r,c) in owners}
+            self.guards[state] = tuple(min(2.5, damage[j]) if flying else min(1, blocks[j])
+                                       for j, (_, _, flying) in enumerate(self.routes))
         sustain = len(heals.intersection(board)) + 2 * len(heals & pressure)
         fight = (55 * offense / self.count + 25 * defense / max(1,ground)
                  + 20 * sustain / (len(board) + 2 * len(pressure)))
@@ -592,12 +597,38 @@ def adjustments(problem, state):
     return swaps, moved, turned
 
 
+def cannon_cells(stage, devices=None):
+    if devices is None:
+        devices = json.loads((Path(DATA)/"cannons_v311.json").read_text()).get(stage, [])
+    cells = Counter()
+    for d in devices:
+        if (d["key"] != "trap_196_cnnon" or not d.get("active", not d.get("hidden"))
+                or not d["route"] or min(d["spCost"], d["spRecovery"]) <= 0):
+            continue
+        dr, dc = DELTAS[d["dir"].lower()]
+        r, c = d["pos"]
+        r, c = r-dr*d["distance"], c+dc*d["distance"]
+        if 9 <= r <= 12 and 0 <= c <= 10:
+            for y in range(max(9,r-1), min(12,r+1)+1):
+                for x in range(max(0,c-1), min(10,c+1)+1):
+                    cells[13-y,x] += d["atk"]
+    return cells
+
+
 def rank(problem, stage, wave, compare_model, live_wave=None, flexible=False, deep=False):
     data = json.loads((Path(DATA)/"route_v311.json").read_text(encoding="utf8"))
     note = ""
+    shells = cannon_cells(stage)
+    cores = set()
+    def danger(state):
+        return sum(shells[r,c] * (1 + 2*int(not problem.ops[i].is_melee)
+                   + int(problem.units[i].elite) + 3*int(i in cores or any(problem.deps[i])) + int(problem.ops[i].tier>=5))
+                   for i,r,c,_,_ in state)
     def describe(state, name, plan):
         from .placement_steps import shortest
-        instructions, positions = shortest(problem,state)
+        trace = []
+        instructions, positions = shortest(problem,state,trace)
+        plan["trace"] = trace
         reserve = {c:i for (r,c),i in positions.items() if r < 0}
         for move in plan["moves"]:
             u = problem.units[positions[move["row"],move["col"]]]
@@ -610,13 +641,24 @@ def rank(problem, stage, wave, compare_model, live_wave=None, flexible=False, de
     if live_wave is not None:
         wave, note = resolve_preview(data, problem.context.turn, live_wave)
         if wave is None:
-            return describe(problem.best,"叠层",dict(problem.result(), battleNote=note))
+            if not shells:
+                return describe(problem.best,"叠层",dict(problem.result(), battleNote=note))
+            ids = {e[0] for e in problem.best}
+            safe = min((s for s in problem.ties if {e[0] for e in s} == ids),
+                       key=danger, default=problem.best)
+            note += (f" · 盐坨子炮单发物理 {max(shells.values())} · 同层加权威胁 "
+                     f"{danger(problem.best)}→{danger(safe)} · 缺少路线，阻挡与对空待核对")
+            return describe(safe,"叠层",dict(problem.result(safe), battleNote=note,
+                threats=[dict(row=r,col=c,attack=power) for (r,c),power in shells.items()]))
     if stage not in data["maps"]:
         result = dict(problem.result(), battleNote="此地图无路线数据，仅比较理论层数")
         return describe(problem.best,"叠层",result) if live_wave is not None else result
     if wave not in data["waves"]:
         raise ValueError("未知波次模板")
     battle = Battle(problem, data, stage, wave)
+    battle.shells = shells
+    battle.guards = {}
+    battle.cores = {}
     pool = {}
     balanced = flexible and not problem.target
     seeds = list(problem.ties)
@@ -709,6 +751,18 @@ def rank(problem, stage, wave, compare_model, live_wave=None, flexible=False, de
     ranked = sorted(pool, key=order)
     ranked = [s for s in ranked if pool[s][3] == pool[ranked[0]][3]
               and battle.totals[s] == battle.totals[ranked[0]]]
+    original = ranked[0]
+    if shells:
+        # Keep the economic decision and route defenses fixed.
+        cores = battle.cores[original]
+        lineup = sorted(i for i,*_ in original)
+        def safe(s):
+            return (battle.totals[s] >= battle.totals[original] and pool[s][0] >= pool[original][0]
+                    and pool[s][3][:4] <= pool[original][3][:4] and pool[s][1] >= pool[original][1]-3
+                    and sorted(i for i,*_ in s) == lineup
+                    and all(a >= b for a,b in zip(battle.guards[s],battle.guards[original])))
+        selected = min(filter(safe,pool), key=lambda s:(danger(s),order(s)))
+        ranked = [selected] + [s for s in ranked if s != selected]
     def pack(state):
         estimate, fight, hint, _ = pool[state]
         return dict(problem.result(state), estimate=estimate, fight=fight, battleHint=hint,
@@ -723,7 +777,14 @@ def rank(problem, stage, wave, compare_model, live_wave=None, flexible=False, de
             key = layout(s)
             if key not in options:
                 plan = describe(s,label,pack(s))
-                plan.update(score=battle.totals[s], battleNote=note)
+                if shells:
+                    plan["threats"] = [dict(row=r,col=c,attack=power) for (r,c),power in shells.items()]
+                    zone = "、".join(f"{r}行{c-1}列" for r,c in sorted(shells))
+                    warning = (f"盐坨子炮 · 单发物理 {max(shells.values())} · {zone}\n"
+                               f"加权威胁 {danger(original)}→{danger(s)} · 预计层 {pool[original][0]}→{pool[s][0]}"
+                               f" · 覆盖 {pool[original][1]}→{pool[s][1]}")
+                    plan["battleHint"] = warning + "\n" + plan["battleHint"]
+                plan.update(score=battle.totals[s], battleNote=note + ("\n"+warning if shells else ""))
                 options[key] = plan
             return options[key]
         first = option(ranked[0], "实战优先" if balanced else "极限叠层")

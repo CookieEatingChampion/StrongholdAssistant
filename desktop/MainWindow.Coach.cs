@@ -16,6 +16,8 @@ public sealed partial class MainWindow
     private void BindCoach()
     {
         BindBounties();
+        ScenePage.CoachOwnsBoard=live=>WorkspaceTabs.SelectedItem==CoachTab ||
+            tracking.Board?.Valid(live,_simulator.SessionMap?.Id??"")==true;
         coachTimer.Tick += (_,_) => PollCoach();
         WorkspaceTabs.SelectionChanged += (_,e) =>
         {
@@ -43,6 +45,9 @@ public sealed partial class MainWindow
 
     private void RetryCoach(object? sender, RoutedEventArgs e)
     {
+        ClearOrder("未确认");
+        ReleaseBoard();
+        expired=null;
         ResetCoach();
         DismissBounty();
         coachHistory.InFormation = false;
@@ -75,7 +80,17 @@ public sealed partial class MainWindow
             ? SettingsPage.SavedCoachModel ?? "请在模型设置中保存密钥 · 当前使用本地"
             : "本地推演";
         var progress = ScenePage.Monitor.Progress;
+        if(progress.Phase==MatchPhase.Result && tracked!=null && !ended)
+        {
+            ended=true;
+            ReleaseBoard();
+            ClearOrder("未确认");
+            CoachReview.Text=tracking.Finish(tracked,"结算 · 胜负待标注");
+        }
         if (PollBounty(progress)) return;
+        if (!manual && companionTimer.IsEnabled && !ScenePage.CoachPaused &&
+            ScenePage.Monitor.PreparationSnapshot() is {} sync && sync.Roster.Shop!=null &&
+            sync.Roster.Units.All(u=>u.Elite!=null) && Follow(sync.Roster)) return;
         var opening = progress.Key == null && progress.Round == 0 && progress.Candidates.Length > 0
             ? progress.Candidates : null;
         if (coachOpening != null && (coachOpening != opening || !companionTimer.IsEnabled)) ResetCoach();
@@ -106,6 +121,7 @@ public sealed partial class MainWindow
             return;
         }
         if (!manual && CoachAuto.IsChecked != true) { CoachAction.Text = "点击重新分析"; return; }
+        tracked=live;
         coachLive = live;
         coachContext = ScenePage.AdviceContext();
         CoachAction.Text = "正在分析…";
@@ -196,6 +212,16 @@ public sealed partial class MainWindow
                 (model,key,ct) => CoachDecision.SelectAsync(live,report,model,key,ct),token);
             if (!Current()) return;
             var choice = cards[index];
+            if(expired is {} last && last.Before.SameAdvice(live) && last.Card.Action==choice.Action)
+            {
+                CoachAction.Text="尚未检测到操作 · 等待实况变化";
+                CoachStatus.Text="上一步超时 · "+choice.Action;
+                return;
+            }
+            expired=null;
+            mismatchSince=0;
+            tracking.Order=new(live,choice,origin,Environment.TickCount64);
+            tracking.Record(live,choice.Action,origin,"待确认");
             CoachStep.Text = choice.Kind switch {
                 "sell" => "出售干员", "equip" => "装备分配", "field" or "bench" => "上场调整",
                 "freeze" => "锁定商店", _ => report.CoachPhase == "reward" ? "奖励选择" : "消费 · 下一步"
@@ -225,6 +251,7 @@ public sealed partial class MainWindow
         {
             if (Current())
             {
+                tracking.Record(live,"经济分析","模型不可用","未确认");
                 CoachAction.Text = "点击重新分析";
                 CoachStatus.Text = "局面分析失败，请核对同步状态。";
             }
@@ -270,21 +297,26 @@ public sealed partial class MainWindow
         {
             var preserve = coachHistory.InFormation && live.Units.Any(u=>u.Row>=0);
             var lineup = preserve ? live with { Units=live.Units.Where(u=>u.Row>=0).ToArray() } : live;
+            var source=CoachStatus.Text??"调阵";
+            tracking.Record(live,"站位",source,"求解");
             var plan = await SceneView.PlanAsync(catalog,map,lineup,_simulator.Conditions with { Investor=investor },token);
             if (token.IsCancellationRequested || !IsCurrent(live) || map != _simulator.SessionMap) return;
-            CoachAction.Text = plan.Steps.Length == 0 ? "准备开战" : plan.Steps[0];
-            CoachReason.Text = plan.Steps.Length > 1 ? $"共 {plan.Steps.Length} 步 · 操作后更新" : "";
             var units = preserve ? plan.Units.Concat(live.Units.Where(u=>u.Row<0).Select(u=>
                 new ReviewedUnit(u.Row,u.Col,u.Name,u.Elite,u.Direction,u.Equipment))).ToArray() : plan.Units;
-            CoachBoard.Content = ScenePage.RosterBoard(units);
-            CoachBoardTitle.Text = "推荐站位 · " + map.Name;
-            CoachBoardHint.Text = "按当前阵容计算  ·  箭头表示朝向  ·  金框表示精锐";
+            var frames=plan.Frames!.Select(frame=>preserve?
+                frame.Concat(live.Units.Where(u=>u.Row<0)).ToArray():frame).ToArray();
+            tracking.Board=new(live,map.Id,plan with {Units=units,Frames=frames},source);
+            checkpoint=-2;
+            checkpointTime=0;
+            CoachBoard.Content=null;
+            ShowFrozen(tracking.Board,live);
         }
         catch (Exception) when (!token.IsCancellationRequested)
         {
             if (IsCurrent(live))
             {
                 CoachAction.Text = "点击重新分析";
+                tracking.Record(live,"站位失败","本地求解","未确认");
                 CoachBoardHint.Text = "站位计算失败，当前显示实况。";
             }
         }

@@ -5,6 +5,57 @@ using StrongholdAssistant.Desktop;
 
 internal static class CoachTests
 {
+    private static void CheckTracking(AdviceCard buy)
+    {
+        var a=new CurrentPiece(1,2,"空弦",true,"right",["盾"],10) { GearIds=[7] };
+        var b=a with { Col=3,Instance=11,GearIds=[8] };
+        var start=new CurrentRoster(10,5,[a,b],12,new(7,1,1,[new(2,"空弦",false,3,false)]));
+        var moved=start with {Time=11,Units=[a with {Col=3},b with {Col=2}]};
+        var done=moved with {Time=12,Units=[moved.Units[0] with {Direction="up"},moved.Units[1]]};
+        var tracker=new CoachSession();
+        int calls=0;
+        (int Step,string Missing) Check(CurrentRoster r)
+        {
+            (int,string) result=default;
+            if(!tracker.Reuse(r,"m10",(board,live)=>result=board.Compare(live)))
+            {
+                calls++;
+                tracker.Record(r,"站位","本地规则","求解");
+                tracker.Board=new(r,"m10",new([],0,"","","",["交换","转向"],[],[moved.Units,done.Units]),"本地规则");
+                return tracker.Board.Compare(r);
+            }
+            return result;
+        }
+        if(Check(start).Step!=0 || Check(moved).Step!=1 || Check(moved).Step!=1 ||
+            Check(moved with {Units=[moved.Units[0] with { Direction="left" },moved.Units[1]]}).Step!=-1 ||
+            Check(done)!=(2,"") || calls!=1) throw new Exception("Frozen position drift");
+        if(tracker.Board!.Valid(done with {Units=[done.Units[0] with {GearIds=[8]},done.Units[1]]},"m10") ||
+            tracker.Board.Valid(done with {Round=6},"m10") || tracker.Board.Valid(done with {Session=19},"m10"))
+            throw new Exception("Stale plan reused");
+        Check(done with {Shop=start.Shop! with {Gold=1}});
+        if(calls!=2 || !tracker.Finish(done,"通关").Contains("额外求解 1")) throw new Exception("Replay");
+        if(tracker.Stable(start,0) || !tracker.Stable(start,800) || tracker.Stable(moved,900) ||
+            tracker.Stable(start,1700) || !tracker.Stable(moved,1800)) throw new Exception("Stability");
+        bool Ack(string kind, CurrentRoster live, int cost=0,CurrentRoster? before=null) =>
+            new CoachSession.Pending(before??start,buy with {Kind=kind,Index=0,Cost=cost,UnitIndex=0,GearSlot=2},"",0).Done(live);
+        var paid=start with {Shop=start.Shop! with {Gold=4,Offers=[]}};
+        var got=paid with {Units=[a,b,a with {Instance=20,Col=4}]};
+        var bench=start with {Units=[a with {Row=-1},b]};
+        var item=start with {LoosePositions=[new(2,"刀",9)]};
+        var worn=start with {LoosePositions=[],Units=[a with {Equipment=["盾","刀"],GearIds=[7,9]},b]};
+        var reward=start with {Shop=start.Shop! with {Rewards=start.Shop.Offers}};
+        if(Ack("buy",paid,3) || !Ack("buy",got,3) || Ack("buy",got with {Time=8},3) ||
+            !Ack("offer",got with {Shop=start.Shop},0,reward) ||
+            !Ack("bench",bench) || !Ack("field",start,0,bench) ||
+            !Ack("equip",worn,0,item) || Ack("equip",worn with {Units=[a,b]},0,item) ||
+            !Ack("sell",start with {Units=[b],Shop=start.Shop with {Gold=8}}) ||
+            !Ack("level",start with {Shop=start.Shop with {Level=2,Gold=6}},1) ||
+            !Ack("refresh",start with {Shop=start.Shop with {Offers=[new(1,"泡泡",false,1,false)],Gold=6}},1) ||
+            !Ack("freeze",start with {Shop=start.Shop with {Offers=[start.Shop.Offers[0] with {Locked=true}]}}) ||
+            !CoachSession.AddedEnemy(start,done with {Wave=[new("enemy",0,1)]},"enemy",1))
+            throw new Exception("Receipt");
+    }
+
     private sealed class Stub : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
@@ -50,6 +101,7 @@ internal static class CoachTests
         if (!CoachDecision.UpgradeStatus(new(8,1,1,[]),new("",[],null,null,"spend",7)).Contains("第 7 位") ||
             !CoachDecision.UpgradeStatus(new(0,1,1,[]),new("",[],null,null)).Contains("还差 1 金"))
             throw new Exception("Upgrade visibility");
+        CheckTracking(buy);
         var history = new CoachHistory();
         var baseRoster = live with { Units = [live.Units[0] with { Instance=42 }] };
         history.Observe(baseRoster);

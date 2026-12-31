@@ -1,12 +1,13 @@
 namespace StrongholdAssistant.Desktop;
 
+internal sealed record ShellCell(int Row,int Col,int Attack);
 internal sealed record AlphaMove(int FromRow, int FromCol, int Row, int Col, string Direction, string? Transfer);
 internal sealed record AlphaSummon(int Row, int Col, string Name, string Owner);
 internal sealed record ReserveMove(int Slot, int FromRow, int FromCol);
 internal sealed record AlphaResponse(AlphaMove[] Moves, AlphaSummon[] Summons, int SummonTotal, string? Error,
     int? Score, int? Bound, bool Optimal, string? Method, int Trials, double Elapsed, double Rating, int? PriorityScore,
     double Estimate, double Fight, int Candidates, int? Total, string? BattleHint, string? BattleNote, AlphaResponse? Alternative,
-    string? Strategy = null, string[]? Steps = null, ReserveMove[]? Reserve = null, AlphaResponse[]? Options = null);
+    string? Strategy = null, string[]? Steps = null, ReserveMove[]? Reserve = null, AlphaResponse[]? Options = null, AlphaMove[]? Trace = null, ShellCell[]? Threats = null);
 internal sealed record SearchOptions(string Mode, int Seconds, string? Target, bool Locked, BoardSlot? Pin, bool Reassign,
     string? Priority, string Wave, bool CompareModel, bool Flexible = false);
 internal sealed record AlphaLayout(int Revision, string Stage, int Cap, AlphaResponse Result, BoardDraft Preview,

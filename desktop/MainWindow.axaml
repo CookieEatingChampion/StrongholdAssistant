@@ -575,6 +575,7 @@
                 </ComboBox>
                 <Button Content="重新识别" Click="ReadBounties"/>
                 <Button Name="CompareBountyButton" Content="比较三张" Click="CompareBounties"/>
+                <Button Content="已选推荐悬赏" Click="ConfirmBounty"/>
                 <Button Content="继续常规指导" Click="CloseBounties"/>
               </WrapPanel>
               <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
@@ -593,6 +594,11 @@
                 <TextBlock Name="CoachBalance" TextWrapping="Wrap" FontSize="16"/>
                 <Separator/>
                 <TextBlock Name="CoachStatus" TextWrapping="Wrap"/>
+                <TextBlock Name="CoachReview" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button Content="本局通关" Click="SetCoachResult"/>
+                  <Button Content="本局失败" Click="SetCoachResult"/>
+                </StackPanel>
                 <TextBlock Name="CoachReason" TextWrapping="Wrap" Opacity="0.8"/>
               </StackPanel>
             </suki:GlassCard>

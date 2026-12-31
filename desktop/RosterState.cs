@@ -444,7 +444,7 @@ internal sealed partial class RosterState
             var unit = pieces.GetValueOrDefault(id);
             var gear = unit?.Gear.Select(e => equipment.GetValueOrDefault(e)?.Name ?? "未识别装备").ToArray() ?? [];
             var mask = unit?.Gear.Select((e,i) => equipment.GetValueOrDefault(e)?.Elite == true ? 1 << i : 0).Sum() ?? 0;
-            units.Add(new(row, col, unit?.Card.Name ?? "未识别干员", unit?.Card.Elite, direction, gear, id, mask));
+            units.Add(new(row, col, unit?.Card.Name ?? "未识别干员", unit?.Card.Elite, direction, gear, id, mask) { GearIds=unit?.Gear??[] });
         }
         if (pieces.Keys.Any(id => !seen.Contains(id))) return;
         Phase = MatchPhase.Prep;

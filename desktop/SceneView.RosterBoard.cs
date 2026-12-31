@@ -8,7 +8,7 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class SceneView
 {
-    internal Control RosterBoard(ReviewedUnit[] units, (int Row,int Col)? highlight = null)
+    internal Control RosterBoard(ReviewedUnit[] units, (int Row,int Col)? highlight = null, ShellCell[]? threats = null)
     {
         var terrain = _simulator?.SessionMap;
         var board = new UniformGrid { Rows = 4, Columns = 9, Width = 648, Height = 288, Name = "RosterBoard" };
@@ -30,6 +30,15 @@ public sealed partial class SceneView
             var stack = new Grid();
             var tile = new Border { Margin = new Thickness(2), CornerRadius = new CornerRadius(6),
                 BorderThickness = new Thickness(1), Child = stack, ClipToBounds = true };
+            void MarkThreat()
+            {
+                if(row<0 || terrain?.Tiles.ElementAtOrDefault(row*terrain.Columns+col) is not {} t ||
+                    threats?.FirstOrDefault(s=>s.Row==t.Row && s.Col==t.Col) is not {} shell) return;
+                stack.Children.Add(new Border { Background=Brush.Parse("#DAAE2614"),
+                    HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,
+                    Child=new TextBlock {Text="炮",Foreground=Brushes.White,FontSize=12} });
+                ToolTip.SetTip(tile,$"盐坨子炮 · 单发物理 {shell.Attack}");
+            }
             var matches = units.Where(u => u.Row == row && u.Col == col).ToArray();
             if (row >= 0 && terrain?.Tiles.ElementAtOrDefault(row * terrain.Columns + col) is { } ground)
             {
@@ -50,6 +59,7 @@ public sealed partial class SceneView
                 else if (row < 0)
                     stack.Children.Add(new TextBlock { Text = (col+1).ToString(), Opacity = .45,
                         VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
+                MarkThreat();
                 return tile;
             }
             var unit = matches[0];
@@ -81,6 +91,7 @@ public sealed partial class SceneView
                 HorizontalAlignment.Right, VerticalAlignment.Top, "#244FA8");
             ToolTip.SetTip(tile, string.Join(" · ", new[] { Location(row,col), unit.Name,
                 unit.Elite switch { true => "精锐", false => "普通", _ => "待确认" } }.Concat(unit.Equipment ?? [])));
+            MarkThreat();
             return tile;
         }
     }

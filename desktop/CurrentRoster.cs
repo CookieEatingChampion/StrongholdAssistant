@@ -22,7 +22,8 @@ internal sealed record CurrentRoster(long Time, int Round, CurrentPiece[] Units,
         (LoosePositions ?? []).SequenceEqual(next.LoosePositions ?? []) &&
         (Loose ?? []).SequenceEqual(next.Loose ?? []) && Session == next.Session && Round == next.Round && Shop?.Level == next.Shop?.Level && Units.Length == next.Units.Length &&
         Units.Zip(next.Units).All(pair =>
-            pair.First with { Equipment = pair.Second.Equipment } == pair.Second &&
+            pair.First.GearIds.SequenceEqual(pair.Second.GearIds) &&
+            pair.First with { Equipment = pair.Second.Equipment, GearIds = pair.Second.GearIds } == pair.Second &&
             pair.First.Equipment.SequenceEqual(pair.Second.Equipment));
 
     internal bool SameAdvice(CurrentRoster next) => Matches(next) &&
@@ -40,4 +41,8 @@ internal sealed record CurrentRoster(long Time, int Round, CurrentPiece[] Units,
     }
 }
 
-internal sealed record CurrentPiece(int Row, int Col, string Name, bool? Elite, string Direction, string[] Equipment, uint Instance = 0, int GearMask = 0);
+internal sealed record CurrentPiece(int Row, int Col, string Name, bool? Elite, string Direction, string[] Equipment, uint Instance = 0, int GearMask = 0)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal uint[] GearIds { get; init; } = [];
+}

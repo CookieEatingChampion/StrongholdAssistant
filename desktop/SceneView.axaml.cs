@@ -558,7 +558,7 @@ public sealed partial class SceneView : UserControl, IDisposable
                     if (!show) return;
                     comparing = true;
                     compare.Content = "返回实况";
-                    board.Content = RosterBoard(plan.Units);
+                    board.Content = RosterBoard(plan.Units, threats:plan.Threats);
                     _ = UpdateStackStatsAsync(plan.Units, live.Round, true);
                 }
                 foreach (var plan in first.Options.Prepend(first))
@@ -585,6 +585,11 @@ public sealed partial class SceneView : UserControl, IDisposable
                     return;
                 }
                 compare.IsEnabled = true;
+                if (CoachOwnsBoard?.Invoke(live)==true)
+                {
+                    info.Text="AI 教练已接管站位，请在教练页查看完整计划";
+                    return;
+                }
                 if (Monitor.Snapshot().Roster is { } latest && live.Matches(latest) && !ResumeRoster.IsVisible)
                     _ = SuggestAsync(live, compare, info, Present);
             };

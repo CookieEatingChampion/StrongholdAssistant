@@ -1,0 +1,64 @@
+{
+  "act3autochess_m10": [
+    {
+      "key": "trap_196_cnnon",
+      "pos": [
+        13,
+        6
+      ],
+      "dir": "DOWN",
+      "active": true,
+      "hidden": false,
+      "atk": 900,
+      "distance": 4,
+      "spCost": 18,
+      "spRecovery": 1,
+      "route": true
+    },
+    {
+      "key": "trap_196_cnnon",
+      "pos": [
+        13,
+        14
+      ],
+      "dir": "DOWN",
+      "active": true,
+      "hidden": false,
+      "atk": 900,
+      "distance": 4,
+      "spCost": 18,
+      "spRecovery": 1,
+      "route": true
+    },
+    {
+      "key": "trap_196_cnnon",
+      "pos": [
+        6,
+        6
+      ],
+      "dir": "DOWN",
+      "active": true,
+      "hidden": false,
+      "atk": 900,
+      "distance": 4,
+      "spCost": 18,
+      "spRecovery": 1,
+      "route": true
+    },
+    {
+      "key": "trap_196_cnnon",
+      "pos": [
+        6,
+        14
+      ],
+      "dir": "DOWN",
+      "active": true,
+      "hidden": false,
+      "atk": 900,
+      "distance": 4,
+      "spCost": 18,
+      "spRecovery": 1,
+      "route": true
+    }
+  ]
+}

@@ -22,6 +22,29 @@ class BattleTests(unittest.TestCase):
         return solve(self.game, "act3autochess_m11", self.units,
                      seconds=1, locked=True, compare_model=compare)
 
+    def test_cannon(self):
+        from weishu_app.application.battle_rank import cannon_cells
+        stage = "act3autochess_m10"
+        zone = cannon_cells(stage)
+        self.assertEqual(zone, {(r,c):900 for r in (3,4) for c in (5,6,7)})
+        self.assertFalse(cannon_cells("act3autochess_m11"))
+        self.assertFalse(cannon_cells(stage,[dict(key="trap_196_cnnon",active=False)]))
+        ids = {o.name:o.charId for o in self.game.operators.values()}
+        units = [Placement(ids[n],1,i+3,elite=True)
+                 for i,n in enumerate("空弦 华法琳 渡桥 仇白 铃兰 星源 泡泡".split())]
+        def run():
+            return solve(self.game,stage,units,seconds=1,live_wave=[],flexible=True)
+        with patch("weishu_app.application.battle_rank.cannon_cells",return_value={}):
+            old = run()
+        new = run()
+        self.assertGreater(sum((m["row"],m["col"]) in zone for m in old["moves"]),
+                           sum((m["row"],m["col"]) in zone for m in new["moves"]))
+        self.assertGreaterEqual(new["estimate"],old["estimate"])
+        self.assertGreaterEqual(new["fight"],old["fight"]-3)
+        self.assertEqual(len(new["trace"]),len(new["steps"]))
+        self.assertEqual(len(new["moves"]),7)
+        self.assertEqual(len(new["threats"]),6)
+
     def test_live_wave(self):
         from weishu_app.application.battle_rank import resolve_preview
         data = json.loads((Path(DATA)/"route_v311.json").read_text(encoding="utf8"))
