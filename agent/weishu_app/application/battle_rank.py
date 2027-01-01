@@ -165,7 +165,7 @@ class Battle:
             key = (op.form_id or p.units[i].charId) + ("+" if p.units[i].elite else "")
             block = self.actors.get(key, [False, int(op.is_melee)])[1]
             for j in range(2):
-                if on[j] and op.is_melee:
+                if on[j] and op.is_melee and cell not in self.safe:
                     blocks[j] += block
                     if not all(on):
                         forward[j] += block
@@ -227,7 +227,7 @@ class Battle:
             weight += w
         # 共线三挡，分路优先下三上一，门口兜底不代替前方分防。
         cover = blocks if self.join else forward
-        holes = sum(active and not n for active,n in zip(self.active, blocks))
+        holes = sum(active and not n for active,n in zip(self.active, cover))
         deficit = sum(max(0, goal-n) for active,n,goal in zip(self.active, cover, [3, 3 if self.join else 1]) if active)
         layout = "单路汇流" if self.join else "双路分防"
         label = f"{layout} · 近战阻挡 下路 {cover[0]} / 上路 {cover[1]}" + ("（包含共线路段）" if self.join else "（不计蓝门兜底）")
@@ -270,7 +270,7 @@ class Battle:
             hits = [j for j, cell in enumerate(path) if cell in reach]
             if hits:
                 visible += count
-            can_block = not flying and op.is_melee and block and (r,c) in path
+            can_block = not flying and op.is_melee and block and (r,c) in path[1:-1] and (r,c) not in self.safe
             # 靠近蓝门的阻挡点略加权，多路汇合格可覆盖多条路线。
             stops.append(min(1, block/2) * (.8 + .2 * path.index((r,c))/(len(path)-1)) if can_block else 0)
             if (flying and not air) or op.profession == "医疗" or not hits:
@@ -640,6 +640,10 @@ def rank(problem, stage, wave, compare_model, live_wave=None, flexible=False, de
 
     if live_wave is not None:
         wave, note = resolve_preview(data, problem.context.turn, live_wave)
+        if wave is None and 1 <= problem.context.turn <= 13:
+            # A bounty or extra enemy may not map to a regular action index.
+            wave, fallback = resolve_preview(data, problem.context.turn, [])
+            note = "实况批次不匹配 · " + fallback.split(" · ")[-1]
         if wave is None:
             if not shells:
                 return describe(problem.best,"叠层",dict(problem.result(), battleNote=note))
@@ -748,6 +752,31 @@ def rank(problem, stage, wave, compare_model, live_wave=None, flexible=False, de
                 if battle.totals[state] < battle.minimum and (score[0] <= base or score[3] != risk):
                     continue
                 pool[state] = score
+    baseline = min(pool, key=order)
+    if live_wave is not None and balanced and pool[baseline][3][0]:
+        # Only relax the stack floor to repair an actual open ground lane.
+        # One legal move/swap per lane, with no change of personnel.
+        for _ in range(2):
+            lead = min(pool, key=order)
+            holes, _, air_gap = pool[lead][3][:3]
+            if not holes:
+                break
+            index = {e[1:3]: j for j,e in enumerate(lead)}
+            for lane, active in zip(battle.lane_sets, battle.active):
+                if not active:
+                    continue
+                for j,(i,*_) in enumerate(lead):
+                    if not problem.ops[i].is_melee:
+                        continue
+                    for cell in sorted((lane - battle.safe).intersection(problem.allowed[i])):
+                        for s in relocate(problem,lead,index,{j:cell},{}):
+                            if s in pool:
+                                continue
+                            score = battle.evaluate(s,minimum=0)
+                            if score and score[3][0]<holes and score[3][2]<=air_gap:
+                                pool[s] = score
+            if min(pool,key=order)==lead:
+                break
     ranked = sorted(pool, key=order)
     ranked = [s for s in ranked if pool[s][3] == pool[ranked[0]][3]
               and battle.totals[s] == battle.totals[ranked[0]]]
@@ -785,6 +814,19 @@ def rank(problem, stage, wave, compare_model, live_wave=None, flexible=False, de
                                f" · 覆盖 {pool[original][1]}→{pool[s][1]}")
                     plan["battleHint"] = warning + "\n" + plan["battleHint"]
                 plan.update(score=battle.totals[s], battleNote=note + ("\n"+warning if shells else ""))
+                holes, exposed, air_gap = pool[s][3][:3]
+                alerts = []
+                if holes:
+                    alerts.append(f"{holes} 路缺近战阻挡")
+                if exposed:
+                    alerts.append("远程首接")
+                if air_gap:
+                    alerts.append(f"{air_gap} 批缺前段对空")
+                plan["defenseWarning"] = " · ".join(alerts)
+                plan["battleNote"] += "\n" + " · ".join(pool[s][2].splitlines()[:2])
+                if pool[baseline][3][0]>holes:
+                    plan["battleNote"] += (f"\n补防取舍 · 预计层 {pool[baseline][0]}→{pool[s][0]}"
+                                           f" · 覆盖 {pool[baseline][1]}→{pool[s][1]}")
                 options[key] = plan
             return options[key]
         first = option(ranked[0], "实战优先" if balanced else "极限叠层")

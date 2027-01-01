@@ -98,9 +98,11 @@ public sealed partial class MainWindow
             checkpoint=step;
             checkpointTime=Environment.TickCount64;
         }
-        CoachStatus.Text=board.Source+" · 冻结方案";
+        var warning=plan.DefenseWarning;
+        CoachStatus.Text=board.Source+" · 本地站位 · 冻结方案"+
+            (string.IsNullOrEmpty(warning)?"":"\n防线风险 · "+warning);
         CoachStep.Text=step<0?"偏离计划":$"调阵 {step}/{plan.Steps.Length}";
-        CoachAction.Text=missing==""?"已经完全相同，可以准备开战":
+        CoachAction.Text=missing==""?(string.IsNullOrEmpty(warning)?"已经完全相同，可以准备开战":"已按图完成，请核对防线"):
             step<0?"按目标图核对差异":plan.Steps[step];
         CoachReason.Text=string.Join("\n",plan.Steps.Select((s,i)=>$"{(i<step?"✓":"·")} {i+1}. {s}"))+
             (missing==""?"":"\n待调整 · "+missing);

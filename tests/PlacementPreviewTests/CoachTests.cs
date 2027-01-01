@@ -40,6 +40,13 @@ internal static class CoachTests
             new CoachSession.Pending(before??start,buy with {Kind=kind,Index=0,Cost=cost,UnitIndex=0,GearSlot=2},"",0).Done(live);
         var paid=start with {Shop=start.Shop! with {Gold=4,Offers=[]}};
         var got=paid with {Units=[a,b,a with {Instance=20,Col=4}]};
+        var twins=start with {Shop=start.Shop! with {Offers=[start.Shop.Offers[0],start.Shop.Offers[0] with {Slot=3}]}};
+        var otherSlot=got with {Shop=paid.Shop! with {Offers=start.Shop.Offers}};
+        if(!Ack("buy",otherSlot,3,twins) || Ack("buy",otherSlot with {Units=start.Units},3,twins) ||
+            Ack("buy",otherSlot with {Shop=twins.Shop! with {Gold=4}},3,twins))
+            throw new Exception("Duplicate offer receipt");
+        if(!CoachDecision.Instruction(buy with {Kind="refresh",Names=["泡泡","空弦"]}).Contains("找泡泡、空弦"))
+            throw new Exception("Refresh target");
         var bench=start with {Units=[a with {Row=-1},b]};
         var item=start with {LoosePositions=[new(2,"刀",9)]};
         var worn=start with {LoosePositions=[],Units=[a with {Equipment=["盾","刀"],GearIds=[7,9]},b]};

@@ -24,6 +24,11 @@ def report(game, request):
     explanation = next((line for line in text.splitlines() if line.startswith(("大模型解读","解读不可用"))),None)
     if explanation:
         text = text.replace(explanation+"\n","",1)
+    if request.get("coach"):
+        for card in cards:
+            if card["kind"]=="refresh":
+                card["intents"] = ["本地推测 · "+card["reason"] if card["names"] else
+                                   "经济模型建议换牌 · 刷新后没有明确且可负担的追牌目标"]
     result = dict(text=text,cards=cards,explanation=explanation,plan=data["planOut"] or None)
     if data.get("levelRank"):
         result["levelRank"] = data["levelRank"]
@@ -272,6 +277,23 @@ def advise(game, request):
                     best = score,move+benefit,gain,loss,delta,exposure
         return best
 
+    def refresh_targets(refresh):
+        remaining = pool(game,level,excluded_names,units)
+        targets = []
+        for op in ops.values():
+            if op.name not in remaining or op.cost+refresh>gold or op.charId in available:
+                continue
+            value,why = profile(op)
+            if op.charId not in owned and len(board)<8:
+                gain = opens(op)
+                if gain:
+                    value += 20*len(gain)
+                    why.append("有空位时可补"+"、".join(gain))
+            if value>0:
+                targets.append((value,op.name,op.cost,"，".join(why)))
+        targets.sort(key=lambda t:(-t[0],t[2],t[1]))
+        return targets[:3] if room>0 else []
+
     choices = []
     purchases = []
     policy = {}
@@ -283,6 +305,11 @@ def advise(game, request):
             if coach:
                 from .coach_policy import native_cards
                 cards = native_cards(request,actions,cells,excluded_names)
+                for card in cards:
+                    if card["kind"]=="refresh":
+                        targets = refresh_targets(card["cost"])
+                        card["names"] = [t[1] for t in targets]
+                        card["reason"] = " · ".join(f"{name}（预留{cost}金，{why}）" for _,name,cost,why in targets)
                 if cards:
                     request["levelRank"] = next((i for i,c in enumerate(cards,1) if c["kind"]=="level"),None)
                     request["cardsOut"].extend(cards[:5])
@@ -388,21 +415,8 @@ def advise(game, request):
             unlock = sorted(op.name for op in ops.values() if op.tier==level+1 and op.charId in preferred and not banned(op))
             add(22 if unlock else 2,f"升至 {level+1} 级",upgrade,
                 "可找目标 "+"、".join(unlock) if unlock else "拓宽后续可见卡池","升完核对新价格和余钱，暂不连刷","level")
-        remaining = pool(game,level,excluded_names,units)
-        targets = []
         refresh = 0 if free and free>0 else 1
-        for op in ops.values():
-            if op.name not in remaining or op.cost+refresh>gold or op.charId in available:
-                continue
-            value,why = profile(op)
-            if op.charId not in owned and len(board)<8:
-                gain = opens(op)
-                if gain:
-                    value += 20*len(gain)
-                    why.append("有空位时可补"+"、".join(gain))
-            if value>0 or coach:
-                targets.append((value,op.name,op.cost,"，".join(why)))
-        targets.sort(key=lambda t:(-t[0],t[2],t[1]))
+        targets = refresh_targets(refresh)
         if uncertain or any(o["locked"] for o in offers):
             lines.append("商店信息不全或有锁牌，暂停刷新。")
         elif targets and room>0:

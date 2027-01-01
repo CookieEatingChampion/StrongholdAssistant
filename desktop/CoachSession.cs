@@ -72,8 +72,18 @@ internal sealed class CoachSession
                         && (gear.Instance==0 || now.GearIds.Contains(gear.Instance)) && live.LoosePositions!=null && !live.LoosePositions.Any(g=>gear.Instance!=0?g.Instance==gear.Instance:g==gear);
                 case "buy": case "offer":
                     var pick=offers.ElementAtOrDefault(Card.Index??-1);
-                    if(pick==null || !paid || (rewards ? live.Shop.Rewards is {Length:>0} :
-                        shop.Offers.Any(o=>o.Slot==pick.Slot && o.Name==pick.Name))) return false;
+                    if(pick==null || !paid) return false;
+                    if(rewards)
+                    {
+                        if(shop.Rewards is {Length:>0}) return false;
+                    }
+                    else
+                    {
+                        // Equal-priced operator copies are interchangeable, even if slots shift.
+                        bool Equivalent(ShopOffer o) => o.Name==pick.Name && o.Item==pick.Item &&
+                            o.Price==pick.Price && (!pick.Item || o.Slot==pick.Slot);
+                        if(old.Offers.Count(Equivalent)-shop.Offers.Count(Equivalent)!=1) return false;
+                    }
                     if(pick.Item) return (live.LoosePositions??[]).Any(g=>g.Name==pick.Name &&
                         !(Before.LoosePositions??[]).Contains(g)) ||
                         (live.Loose??[]).Count(n=>n==pick.Name)>(Before.Loose??[]).Count(n=>n==pick.Name);

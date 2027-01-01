@@ -45,6 +45,21 @@ class BattleTests(unittest.TestCase):
         self.assertEqual(len(new["moves"]),7)
         self.assertEqual(len(new["threats"]),6)
 
+    def test_turn_ten_extra_enemy_keeps_defense_checks(self):
+        from weishu_app.domain.stacking import RoundContext
+        ids = {o.name:o.charId for o in self.game.operators.values()}
+        def plan(names):
+            units=[Placement(ids[n],1,i+3,elite=True) for i,n in enumerate(names.split())]
+            return solve(self.game,"act3autochess_m11",units,seconds=1,flexible=True,
+                         context=RoundContext(turn=10),live_wave=[dict(index=90,id="unknown",count=1)])
+        weak=plan("空弦 华法琳")
+        self.assertIn("2 路缺近战阻挡",weak["defenseWarning"])
+        defended=plan("泡泡 慕斯 空弦 华法琳 星源 铃兰")
+        self.assertIn("h03 模板估算",defended["battleNote"])
+        self.assertIn("下路首接 泡泡",defended["battleNote"])
+        self.assertIn("上路首接 慕斯",defended["battleNote"])
+        self.assertEqual("",defended["defenseWarning"])
+
     def test_live_wave(self):
         from weishu_app.application.battle_rank import resolve_preview
         data = json.loads((Path(DATA)/"route_v311.json").read_text(encoding="utf8"))

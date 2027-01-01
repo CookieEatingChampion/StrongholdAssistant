@@ -221,7 +221,7 @@ public sealed partial class MainWindow
             expired=null;
             mismatchSince=0;
             tracking.Order=new(live,choice,origin,Environment.TickCount64);
-            tracking.Record(live,choice.Action,origin,"待确认");
+            tracking.Record(live,CoachDecision.Instruction(choice),origin,"待确认");
             CoachStep.Text = choice.Kind switch {
                 "sell" => "出售干员", "equip" => "装备分配", "field" or "bench" => "上场调整",
                 "freeze" => "锁定商店", _ => report.CoachPhase == "reward" ? "奖励选择" : "消费 · 下一步"
@@ -306,6 +306,7 @@ public sealed partial class MainWindow
             var frames=plan.Frames!.Select(frame=>preserve?
                 frame.Concat(live.Units.Where(u=>u.Row<0)).ToArray():frame).ToArray();
             tracking.Board=new(live,map.Id,plan with {Units=units,Frames=frames},source);
+            tracking.Record(live,plan.Summary+" "+plan.DefenseWarning,"本地站位","方案");
             checkpoint=-2;
             checkpointTime=0;
             CoachBoard.Content=null;

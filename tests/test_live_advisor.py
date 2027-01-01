@@ -173,6 +173,24 @@ class AdvisorTests(unittest.TestCase):
         self.req["units"] = [dict(name="空弦",row=-1,col=i,elite=False) for i in range(10)]
         self.assertIn("备战已满",advise(self.game,self.req))
 
+    @patch("weishu_app.infrastructure.alpha_policy.infer")
+    def test_coach_refresh_targets(self,infer):
+        from weishu_app.application.live_advisor import report
+        self.shop.update(offers=[],gold=4)
+        infer.return_value=[dict(action=dict(kind="refresh"),logit=1)]
+        def pick():
+            return report(self.game,dict(self.req,coach=True,action="liveAdvice"))["cards"][0]
+        card=pick()
+        self.assertEqual(card["names"][0],"空弦")
+        self.assertIn("预留3金",card["intents"][0])
+        self.shop.update(gold=3)
+        self.assertNotIn("空弦",pick()["names"])
+        self.shop.update(gold=1)
+        self.assertFalse(pick()["names"])
+        self.shop.update(gold=4)
+        infer.side_effect=FileNotFoundError()
+        self.assertIn("空弦",pick()["names"])
+
     def test_refresh(self):
         self.offer.update(item=True,name="装备")
         self.req["units"] = [dict(name="华法琳",row=1,col=4,elite=False)]

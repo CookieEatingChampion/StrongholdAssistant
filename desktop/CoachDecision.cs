@@ -14,7 +14,8 @@ internal static class CoachDecision
         "buy" when card.Names.Length > 0 =>
             (card.Action.StartsWith("奖励") ? "选择" : "购买") + card.Names[0],
         "buy" => card.Action.Replace("买装备 ", "购买装备"),
-        "refresh" => card.Cost == 0 ? "免费刷新一次" : "刷新一次",
+        "refresh" => (card.Cost == 0 ? "免费刷新一次" : "刷新一次") +
+            (card.Names.Length==0 ? "" : " · 找"+string.Join("、",card.Names)),
         "end" => "核对装备和站位",
         _ => card.Action
     };

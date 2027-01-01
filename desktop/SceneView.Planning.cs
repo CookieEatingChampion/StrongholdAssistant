@@ -17,7 +17,7 @@ public sealed partial class SceneView
     };
 
     internal sealed record LivePlan(ReviewedUnit[] Units, int? Score, string Summary, string? Detail,
-        string Title, string[] Steps, LivePlan[] Options, CurrentPiece[][]? Frames = null, ShellCell[]? Threats = null);
+        string Title, string[] Steps, LivePlan[] Options, CurrentPiece[][]? Frames = null, ShellCell[]? Threats = null, string? DefenseWarning = null);
 
     internal Func<CurrentRoster,bool>? CoachOwnsBoard;
 
@@ -87,7 +87,7 @@ public sealed partial class SceneView
             }
             if (frames.Count!=result.Steps.Length) throw new InvalidDataException("移动记录缺失");
             return new(output.ToArray(), result.Score, $"{result.BattleNote}\n推荐叠层上限 {result.Score}{metrics}", result.BattleHint,
-                result.Strategy ?? "推荐", result.Steps, [], frames.ToArray(),result.Threats);
+                result.Strategy ?? "推荐", result.Steps, [], frames.ToArray(),result.Threats,result.DefenseWarning ?? "波次未知，防线待核对");
         }
     }
 
