@@ -95,12 +95,24 @@ def evaluate(game: Game, request: dict) -> dict:
         try:
             if request.get("mode") == "stack":
                 from weishu_app.application.stack_solver import solve
-                return solve(game, request["stage"], [*board.values(), *bench],
+                fallback = None
+                if request.get("coachRoster"):
+                    import subprocess
+                    from weishu_app.application.native_formation import native_plan
+                    try:
+                        return native_plan(game, request["stage"], [*board.values(), *bench],
+                                           9 if request.get("personnel") else 8, context, request)
+                    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError) as exc:
+                        fallback = str(exc) if type(exc) is ValueError else "引擎、权重或实况数据不可用"
+                result = solve(game, request["stage"], [*board.values(), *bench],
                              9 if request.get("personnel") else 8, request.get("transfers"),
                              squad_buff, request.get("target"), request.get("seconds", 3),
                              request.get("locked", False), request.get("pin"), request.get("priority"), context,
                              request.get("wave", "05"), request.get("compareModel", False),
                              live_wave=request.get("liveWave"), flexible=request.get("flexible", False))
+                if fallback:
+                    result["battleNote"] = "本地站位回退 · "+fallback+"\n"+result.get("battleNote","")
+                return result
             return suggest(game, request["stage"], [*board.values(), *bench],
                            request.get("personnel", False), request.get("summons", False),
                            request.get("transfers"), squad_buff, balanced=request.get("mode") == "balanced", context=context)

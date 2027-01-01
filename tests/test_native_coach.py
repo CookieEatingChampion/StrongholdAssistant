@@ -9,6 +9,42 @@ from weishu_app.infrastructure.game_catalog import Game
 
 @unittest.skipUnless((BIN/"alpha_snapshot.exe").is_file() and NET.is_file(),"local engine not installed")
 class SnapshotTests(unittest.TestCase):
+    def test_full_reward_sale(self):
+        roster = [dict(name=n,row=-1,col=i,elite=False,instance=i+1,equipment=[])
+                  for i,n in enumerate("空弦 角峰 灰喉 慕斯 泡泡 星源 摆渡人 拜松 铃兰 夏栎".split())]
+        roster += [dict(name=n,row=i//4,col=1+i%4,elite=True,instance=i+30,equipment=[],direction="right")
+                   for i,n in enumerate("星源 铃兰 空弦 角峰 拜松 灰喉 慕斯 泡泡".split())]
+        reward = dict(slot=1,item=False,name="空弦",price=0,locked=False)
+        req = dict(action="liveAdvice",coach=True,turn=5,stage="act3autochess_m11",units=roster,
+                   shop=dict(level=4,gold=8,upgrade=4,offers=[],rewards=[reward]))
+        game = Game()
+        card=report(game,req)["cards"][0]
+        self.assertEqual(card["kind"],"sell")
+        self.assertIsNotNone(card.get("weight"))
+        sold=roster.pop(card["unitIndex"])
+        self.assertEqual(sold["row"],-1)
+        self.assertIn(sold["name"],card["action"])
+        req["shop"]["gold"]=card["left"]
+        self.assertEqual(report(game,req)["cards"][0]["kind"],"offer")
+
+    def test_native_plan(self):
+        from weishu_app.domain.models import Placement
+        from weishu_app.domain.stacking import RoundContext
+        from weishu_app.application.native_formation import native_plan
+        game=Game()
+        ids={o.name:o.charId for o in game.operators.values()}
+        names=["空弦","华法琳","渡桥"]
+        units=[Placement(ids[n],1,i+3,elite=True) for i,n in enumerate(names)]
+        live=[dict(name=n,row=0,col=i+1,elite=True,direction="right",equipment=[])
+              for i,n in enumerate(names)]
+        for stage in ["act3autochess_m11","act3autochess_m10"]:
+            plan=native_plan(game,stage,units,8,RoundContext(turn=10),dict(coachRoster=live))
+            self.assertEqual(plan["strategy"],"AlphaArk 原生站位")
+            self.assertIn("试战漏敌",plan["battleNote"])
+            self.assertEqual(len(plan["trace"]),len(plan["steps"]))
+            self.assertEqual(len({(m["row"],m["col"]) for m in plan["moves"]}),3)
+            self.assertEqual({m["fromCol"] for m in plan["moves"]},{3,4,5})
+
     def test_native_snapshot(self):
         game = Game()
         positions = [dict(col=2,name="维式重锤",upgraded=True)]

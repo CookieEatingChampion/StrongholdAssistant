@@ -65,7 +65,8 @@ def infer(request, excluded):
     config = request.get("context") or {}
     if "investor" in config:
         layers[bonds["投资人"]] = config["investor"]
-    payload = dict(stage=request.get("stage"),turn=request["turn"],life=config.get("life",18),
+    formation = request.get("formationRequest",False)
+    payload = dict(formation=formation,preview=request.get("wave") or [],stage=request.get("stage"),turn=request["turn"],life=config.get("life",18),
                    units=units,offers=offers,layers=layers,level=shop["level"],gold=shop["gold"],
                    coach=coach,history=history,froze=history.get("froze",False),reward=bool(rewards),
                    bounties=request.get("bounties",[]),
@@ -73,9 +74,13 @@ def infer(request, excluded):
                    upgrade=shop.get("upgrade"),free=shop.get("freeRefreshes"),
                    excluded=[chess[n]["baseId"] for n in excluded if n in chess],
                    disabled=[bonds[n] for n in (request.get("bans") or {}).get("names",[]) if n in bonds])
-    result = subprocess.run([exe,NET],input=json.dumps(payload).encode(),capture_output=True,timeout=8,
+    result = subprocess.run([exe,NET],input=json.dumps(payload).encode(),capture_output=True,timeout=20 if formation else 8,
                             creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),env=environment(),check=True)
     output = json.loads(result.stdout)
     if coach and output.get("schema")!=2:
         raise ValueError("outdated snapshot")
+    if formation:
+        if "moves" not in output:
+            raise ValueError("adapter lacks placement")
+        return output
     return output["actions"]

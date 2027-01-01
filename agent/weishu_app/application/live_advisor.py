@@ -294,6 +294,10 @@ def advise(game, request):
         targets.sort(key=lambda t:(-t[0],t[2],t[1]))
         return targets[:3] if room>0 else []
 
+    # A full hand does not by itself justify selling a unit.
+    blocked_cards = [o for o in offers if room<=0 and not o["item"] and o["name"] in ops
+                     and type(o.get("price"))==int and 0<=o["price"]<=gold
+                     and (rewards or not banned(ops[o["name"]]))]
     choices = []
     purchases = []
     policy = {}
@@ -305,6 +309,10 @@ def advise(game, request):
             if coach:
                 from .coach_policy import native_cards
                 cards = native_cards(request,actions,cells,excluded_names)
+                if blocked_cards and rewards and not any(c["kind"]=="offer" for c in cards):
+                    # A board sale or equip does not free a bench slot.
+                    cards = [c for c in cards if c["kind"]=="field" or
+                             c["kind"]=="sell" and units[c["unitIndex"]]["row"]<0]
                 for card in cards:
                     if card["kind"]=="refresh":
                         targets = refresh_targets(card["cost"])
@@ -442,20 +450,30 @@ def advise(game, request):
     elif request.get("usePolicy"):
         status += " · "+unavailable
     if coach:
-        # The portable package can run without the upstream model. Only give
-        # a specific sale for an unprotected, unequipped singleton on the bench.
-        if room<=0 and any(not o["item"] and o["name"] in ops and
-                          type(o.get("price"))==int and 0<=o["price"]<=gold and
-                          (rewards or not banned(ops[o["name"]])) for o in offers):
+        if blocked_cards and not (rewards and choices):
             from .coach_policy import label
-            spare = [(ops[u["name"]].tier,i) for i,u in enumerate(units)
-                     if u["row"]<0 and not u["elite"] and not u.get("equipment") and
-                     ops[u["name"]].charId not in preferred|cores and u["name"]!=target and
-                     copies[ops[u["name"]].charId]==1]
-            if spare:
-                _,i = min(spare)
-                add(0,"出售"+label(units[i]),0,"腾出备战位","核对余额","sell",names=[units[i]["name"]])
-                choices[-1].update(unitIndex=i,intents=["腾出备战位"])
+            wanted = max(blocked_cards,key=lambda o:profile(ops[o["name"]])[0])
+            gain = profile(ops[wanted["name"]])[0]
+            def keep(i):
+                u = units[i]
+                op = ops[u["name"]]
+                return (bool(u.get("equipment")),u["elite"],op.charId in preferred|cores,
+                        u["name"] in (target,wanted["name"]),copies[op.charId]>=2,
+                        profile(op)[0],op.tier,-u["col"])
+            reserve = sorted((i for i,u in enumerate(units) if u["row"]<0),key=keep)
+            placements = [(i,r,c) for i in reversed(reserve) for (r,c),high in sorted(cells.items())
+                          if (r,c) not in board and not high
+                          and units[i].get("instance") not in (request.get("history") or {}).get("benched",[])]
+            reason = "腾位后比较奖励" if rewards else "腾位后再评估购买"+wanted["name"]
+            if len(board)<8 and placements:
+                i,r,c = placements[0]
+                add(0,"上场"+label(units[i]),0,reason,"核对上场","field",names=[units[i]["name"]])
+                choices[-1].update(unitIndex=i,row=r,col=c,intents=[reason,"临时站位 · 朝右"])
+                choices = [choices[-1]]
+            elif reserve and (rewards or (not any(keep(reserve[0])[:5]) and gain>keep(reserve[0])[5])):
+                i = reserve[0]
+                add(0,"出售"+label(units[i]),0,reason,"核对余额","sell",names=[units[i]["name"]])
+                choices[-1].update(unitIndex=i,intents=[reason,"本地估算 · 保留装备、精锐和核心优先"])
                 choices = [choices[-1]]
         if not choices and not rewards:
             from .coach_policy import label
@@ -475,8 +493,6 @@ def advise(game, request):
             request["coachPhase"] = "reward" if rewards else "spend"
         elif rewards or uncertain or (level<6 and shop.get("upgrade") is None and gold>0):
             request["coachPhase"] = "sync"
-        elif room<=0 and gold>0:
-            request["coachPhase"] = "bench"
         else:
             request["coachPhase"] = "formation"
     request["levelRank"] = next((i for i,c in enumerate(choices,1) if c["kind"]=="level"),None)

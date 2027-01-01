@@ -205,7 +205,7 @@ public sealed partial class MainWindow
             CoachBoardHint.Text = "完成消费后生成站位图";
             if (cards.Length == 0)
             {
-                CoachAction.Text = report.CoachPhase == "bench" ? "腾出一个备战位" : "核对商店与奖励";
+                CoachAction.Text = "等待商店和奖励同步";
                 return;
             }
             var (index,origin) = native ? (0,source) : await ChooseCoachAsync(source,
@@ -299,14 +299,15 @@ public sealed partial class MainWindow
             var lineup = preserve ? live with { Units=live.Units.Where(u=>u.Row>=0).ToArray() } : live;
             var source=CoachStatus.Text??"调阵";
             tracking.Record(live,"站位",source,"求解");
-            var plan = await SceneView.PlanAsync(catalog,map,lineup,_simulator.Conditions with { Investor=investor },token);
+            var plan = await SceneView.PlanAsync(catalog,map,lineup,_simulator.Conditions with { Investor=investor },token,coachBonds:ScenePage.Monitor.Progress.Bonds);
             if (token.IsCancellationRequested || !IsCurrent(live) || map != _simulator.SessionMap) return;
             var units = preserve ? plan.Units.Concat(live.Units.Where(u=>u.Row<0).Select(u=>
                 new ReviewedUnit(u.Row,u.Col,u.Name,u.Elite,u.Direction,u.Equipment))).ToArray() : plan.Units;
             var frames=plan.Frames!.Select(frame=>preserve?
                 frame.Concat(live.Units.Where(u=>u.Row<0)).ToArray():frame).ToArray();
-            tracking.Board=new(live,map.Id,plan with {Units=units,Frames=frames},source);
-            tracking.Record(live,plan.Summary+" "+plan.DefenseWarning,"本地站位","方案");
+            var engine=plan.Title=="AlphaArk 原生站位" ? plan.Title : "本地站位回退";
+            tracking.Board=new(live,map.Id,plan with {Units=units,Frames=frames},source+" · "+engine);
+            tracking.Record(live,plan.Summary+" "+plan.DefenseWarning,engine,"方案");
             checkpoint=-2;
             checkpointTime=0;
             CoachBoard.Content=null;

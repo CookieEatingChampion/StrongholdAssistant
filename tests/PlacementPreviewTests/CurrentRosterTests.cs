@@ -797,6 +797,14 @@ internal static class CurrentRosterTests
         until(() => check.IsCompleted);
         if (!check.GetAwaiter().GetResult().Summary.Contains("地面 3 / 飞行 0"))
             throw new Exception("Wave not received by solver");
+        var nativeRoster=liveWave with {Units=liveWave.Units.Where(u=>u.Row>=0).ToArray()};
+        var coachPlan=SceneView.PlanAsync(sim.Catalog,map,nativeRoster,new(),CancellationToken.None,coachBonds:[]);
+        until(()=>coachPlan.IsCompleted);
+        var coach=coachPlan.GetAwaiter().GetResult();
+        if(coach.Units.Length!=2 || coach.Steps.Length!=coach.Frames?.Length ||
+            !(coach.Title=="AlphaArk 原生站位" || coach.Summary.Contains("本地站位回退")))
+            throw new Exception("Coach placement bridge");
+        Console.WriteLine(coach.Title+" "+coach.Summary);
         sim.ApplyOpening(new HashSet<string>(),null);
         var window = new MainWindow(sim, false);
         window.Show();

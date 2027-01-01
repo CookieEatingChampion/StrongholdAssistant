@@ -99,7 +99,7 @@ public sealed partial class MainWindow
             checkpointTime=Environment.TickCount64;
         }
         var warning=plan.DefenseWarning;
-        CoachStatus.Text=board.Source+" · 本地站位 · 冻结方案"+
+        CoachStatus.Text=board.Source+" · 冻结方案"+
             (string.IsNullOrEmpty(warning)?"":"\n防线风险 · "+warning);
         CoachStep.Text=step<0?"偏离计划":$"调阵 {step}/{plan.Steps.Length}";
         CoachAction.Text=missing==""?(string.IsNullOrEmpty(warning)?"已经完全相同，可以准备开战":"已按图完成，请核对防线"):

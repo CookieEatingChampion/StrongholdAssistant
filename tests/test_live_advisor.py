@@ -148,7 +148,18 @@ class AdvisorTests(unittest.TestCase):
         self.shop.update(gold=5)
         request["units"]=[dict(name=o.name,elite=False,row=-1,col=i) for i,o in
                           enumerate(list(self.game.operators.values())[:10])]
-        self.assertEqual(report(self.game,request)["cards"][0]["kind"],"sell")
+        self.assertEqual(report(self.game,request)["cards"][0]["kind"],"field")
+        self.shop.update(rewards=[dict(self.offer,price=0)],gold=0)
+        request["units"]=[dict(name=n,elite=False,row=-1,col=i) for i,n in
+                          enumerate(["灰喉","拜松","夏栎","空弦","角峰"]*2)]
+        request["units"] += [dict(name="泡泡",elite=True,row=i//4,col=i%4+1) for i in range(8)]
+        sale=report(self.game,request)["cards"][0]
+        self.assertEqual(sale["kind"],"sell")
+        self.assertLess(sale["unitIndex"],10)
+        self.assertIn("备战",sale["action"])
+        self.assertNotIn("空弦",sale["names"])
+        request["units"].pop(sale["unitIndex"])
+        self.assertEqual(report(self.game,request)["cards"][0]["names"],["空弦"])
 
     @patch("weishu_app.infrastructure.alpha_policy.infer")
     def test_upgrade_beyond_top_five(self,infer):

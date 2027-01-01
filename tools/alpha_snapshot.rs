@@ -76,6 +76,62 @@ fn run() {
         let slots=g.shop.slots.drain(..).flatten().map(|s|OfferSlot{kind:s.kind,id:s.id,price:0.,sold:false}).collect();
         g.offers.push(Offer{tier:None,source:"live".into(),label:None,slots,picks:Some(1),taken:0,due:g.round});
     }
+    if x["formation"]==true {
+        use stronghold_rs::{teach, waves, env};
+        assert!((1..=13).contains(&g.round));
+        g.real_battles=true;
+        g.band_id=Some(env::DEFAULT_BAND.into());
+        // Recover placeholder classes from the current preview when present.
+        let preview=x["preview"].as_array().cloned().unwrap_or_default();
+        let round=g.round as usize;
+        if !preview.is_empty() {
+            let template=teach::normal_wave(d,&g.setup,g.round).template_id.unwrap();
+            let tpl=d.rec("waves",&template).unwrap();
+            let ph=&d.file("factions").unwrap()["generation"]["placeholders"];
+            if let Some(pk)=g.setup.picks.get_mut(round).and_then(Option::as_mut) {
+                for row in &preview {
+                    let spawn=&tpl["spawns"][row["index"].as_u64().unwrap() as usize];
+                    let key=spawn["key"].as_str().or_else(||spawn["enemyKey"].as_str()).unwrap_or("");
+                    let id=row["id"].as_str().unwrap();
+                    if waves::enemy(d,id).is_none() {continue;}
+                    match ph[key]["cls"].as_str() {
+                        Some("special")=>pk.key=id.into(),
+                        Some("elite")=>pk.elite=Some(id.into()),
+                        Some(_)=>pk.normal=Some(id.into()),
+                        None=>{}
+                    }
+                }
+            }
+        }
+        let wave=teach::normal_wave(d,&g.setup,g.round);
+        let matched=!preview.is_empty() && preview.len()==wave.spawns.len() &&
+            wave.spawns.iter().all(|s|preview.iter().any(|e|e["index"]==s["actionIndex"] &&
+                e["id"]==s["enemyKey"] && e["count"]==s["count"]));
+        g.wave=Some(waves::build_normal_wave(d,&g.setup,g.round));
+        let cfg=teach::GenCfg::from_env().expect("missing placement weights");
+        let rec=teach::gen_pick(&mut g,&cfg).unwrap().expect("empty placement");
+        assert!(rec[6].is_null() && (rec[1]==0 || rec[2]==1));
+        let moves:Vec<_>=g.board.v.iter().map(|((r,c),p)|{
+            let index=units.iter().position(|&id|id==p.uid).expect("unknown summon");
+            json!([index,13-r,c,p.dir.unwrap().as_str().to_lowercase()])
+        }).collect();
+        let tiles=g.deploy_map_now();
+        let mut allowed=Vec::new();
+        for uid in &units {
+            let legal:Vec<_>=if let Some((_,p))=g.board.v.clone().into_iter().find(|(_,p)|p.uid==*uid) {
+                tiles.iter().filter(|((r,c),_)|g.legal(&p,*r,*c,None))
+                    .map(|((r,c),_)|json!([13-r,c])).collect()
+            } else {vec![]};
+            allowed.push(legal);
+        }
+        use stronghold_rs::ev::{Ev,Hook};
+        let mut ev=Ev{round:Some(g.round),..Default::default()};
+        g.dispatch(Hook::PrepEnd,&mut ev);
+        g.phase=Phase::Combat;
+        let pp=teach::run_normal_live(&mut g,&env::sim_ctx());
+        println!("{}",json!({"schema":2,"moves":moves,"allowed":allowed,"matched":matched,"leaks":pp["leaked"].as_array().unwrap().len()}));
+        return;
+    }
     let cards:Vec<Value>=x["bounties"].as_array().into_iter().flatten().enumerate().map(|(i,c)|{
         let mut card=stronghold_rs::choices::bounty_card(d,c);
         card["idx"]=json!(i);
