@@ -9,6 +9,11 @@ using Avalonia.VisualTree;
 using StrongholdAssistant.Desktop;
 
 Environment.SetEnvironmentVariable("STRONGHOLD_CONFIG_DIR", Path.Combine(AppContext.BaseDirectory,"test-config", Guid.NewGuid().ToString("N")));
+if (args.Contains("--window-icon"))
+{
+    WindowIconTests.Run();
+    return;
+}
 AppBuilder.Configure<App>().UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
     .SetupWithoutStarting();

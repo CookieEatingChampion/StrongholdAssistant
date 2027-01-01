@@ -23,6 +23,7 @@ public sealed partial class MainWindow : SukiWindow
     {
         _simulator = simulator;
         InitializeComponent();
+        BindTaskbarIcon();
         DataContext = _simulator;
         BindCoach();
         SettingsPage.CaptureService = _capture;
