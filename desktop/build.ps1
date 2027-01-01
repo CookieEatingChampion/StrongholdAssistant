@@ -34,6 +34,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Python 运行时打包失败' }
 & (Join-Path $backend 'StrongholdWorker.exe') --check-scene-index
 if ($LASTEXITCODE -ne 0) { throw '场面识别索引校验失败' }
 
+& $python (Join-Path $root 'tools/package_alpha.py') (Join-Path $pack 'alphaark')
+if ($LASTEXITCODE -ne 0) { throw 'AlphaArk 引擎构建失败' }
+& $python (Join-Path $root 'tools/check_alpha_package.py') $pack
+if ($LASTEXITCODE -ne 0) { throw '发行版内置模型推理失败' }
+
 $serviceTools = Join-Path $pack 'tools'
 [void][IO.Directory]::CreateDirectory($serviceTools)
 foreach ($script in @('AlphaArk.cmd', 'alpha_snapshot.rs', 'setup_alpha_ark.py', 'start_alpha_ark.py', 'run_liuxing.cjs')) {

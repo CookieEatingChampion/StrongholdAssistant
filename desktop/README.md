@@ -58,3 +58,7 @@
 2. 正式打标签前，在已配置该仓库 Git 登录、具备 Actions 密钥管理权限且安装了 Python 3.11+ 和 PyNaCl 的环境中运行 `./tools/update_key.ps1 -PublishSecret`，把签名密钥写入仓库 Actions Secret `DESKTOP_UPDATE_SIGNING_KEY`。该命令先检查同名密钥，若已存在则跳过。限制可发布标签和修改工作流的人员。缺失或不匹配时正式发布会停止。
 3. 默认仅将清单附在正式 Release 上。可选开启 Pages 的 GitHub Actions 发布模式，并将仓库变量 `DESKTOP_UPDATE_PAGES` 设为 `true`。此流程部署整个 Pages 站点，已有站点需先整合内容。预发布版不更新稳定清单。
 4. 在仓库根目录使用 Node.js 和 .NET 10 执行 `dotnet run --project tests/DesktopUpdateTests` 测试签名链路。首个签名版发布前，旧 Release 没有 latest.json，新客户端无法从中获取可信更新。旧版仍可用原有更新方式或手动下载首个签名版。
+
+## 内置 AlphaArk
+
+Windows 打包需要 Rust stable、Cargo 和对应链接工具。build.ps1 使用 tools/package_alpha.py 校验仓库 models/alphaark 的固定输入，按 Cargo.lock 编译并将模型和赛季数据装入 alphaark。首次编译需要获取依赖。tools/check_alpha_package.py 调用包内后端测试经济、悬赏、站位和模拟战，失败时停止发布。安装后离线推理无需 Rust。

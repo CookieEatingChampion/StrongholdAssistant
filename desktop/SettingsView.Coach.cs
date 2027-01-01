@@ -12,7 +12,12 @@ public sealed partial class SettingsView
     private static string RootSetting => Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData),"StrongholdAssistant","alpha-root.txt");
 
-    private static bool HasEngine(string root) =>
+    private static bool HasBundle(string root) =>
+        new[] { "alpha_snapshot.exe", "econ-v0.3.2", "econ-v0.3.2.json", "placement-v0.2.0.genrs",
+            "training/econ/versions/v3_1_1/cycle_dps2.json", "season/chess.json", "season/stages.json", "engine/tables_v3_1_1.json",
+            "data/simdata_v3_1_1_diy_p1.json" }.All(file => File.Exists(Path.Combine(root,"alphaark",file)));
+
+    private static bool HasEngine(string root) => HasBundle(root) ||
         File.Exists(Path.Combine(root,"debug/advisor032/alpha-ark-0.3.2/engine/target/release/alpha_snapshot.exe")) &&
         File.Exists(Path.Combine(root,"debug/advisor032/econ-v0.3.2")) &&
         File.Exists(Path.Combine(root,"debug/alpha-ark/data/versions/act3autochess-v3_1_1/chess.json"));
@@ -21,7 +26,9 @@ public sealed partial class SettingsView
     {
         var root = GameBridge.AlphaRoot ?? Environment.GetEnvironmentVariable("STRONGHOLD_ALPHA_ROOT")
             ?? GameBridge.ApplicationRoot;
-        AlphaLocation.Text = HasEngine(root) ? "已找到本地引擎 · "+root : "未找到经济引擎 · 使用本地规则";
+        AlphaLocation.Text = HasBundle(root) ? "经济模型和站位模型已就绪 · "+Path.Combine(root,"alphaark")
+            : HasEngine(root) ? "已找到自定义经济引擎 · "+root
+            : "未找到引擎 · 使用本地规则，请恢复默认目录或检查安装文件";
     }
 
     private async void PickAlphaRoot(object? sender,RoutedEventArgs args)
@@ -30,7 +37,7 @@ public sealed partial class SettingsView
         {
             if (TopLevel.GetTopLevel(this) is not { } top) return;
             var selected = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions {
-                Title="选择包含 debug/advisor032 和 debug/alpha-ark 的可信源码目录",AllowMultiple=false });
+                Title="选择可信的 SHA 安装目录或引擎源码根目录",AllowMultiple=false });
             if (selected.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
             if (!HasEngine(path))
             {
@@ -60,7 +67,11 @@ public sealed partial class SettingsView
     {
         try
         {
-            if (File.Exists(RootSetting)) GameBridge.AlphaRoot=File.ReadAllText(RootSetting).Trim();
+            if (File.Exists(RootSetting))
+            {
+                var saved=File.ReadAllText(RootSetting).Trim();
+                if (Path.IsPathFullyQualified(saved) && HasEngine(saved)) GameBridge.AlphaRoot=saved;
+            }
             ShowAlphaRoot();
         }
         catch { AlphaLocation.Text="无法读取本地引擎设置。"; }

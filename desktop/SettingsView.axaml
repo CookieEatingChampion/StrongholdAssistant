@@ -28,13 +28,13 @@
         <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
         <Expander Name="CoachSettings" Header="AI 教练 · AlphaArk 与 DeepSeek" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
           <StackPanel Spacing="9" Margin="4,10">
-            <TextBlock Text="本地 AlphaArk 经济模型" FontWeight="SemiBold"/>
+            <TextBlock Text="本地 AlphaArk 经济与站位模型" FontWeight="SemiBold"/>
             <TextBlock Name="AlphaLocation" TextWrapping="Wrap"/>
             <WrapPanel ItemSpacing="10">
-              <Button Content="选择可信源码目录" Click="PickAlphaRoot"/>
+              <Button Content="选择自定义目录" Click="PickAlphaRoot"/>
               <Button Content="恢复默认目录" Click="ResetAlphaRoot"/>
             </WrapPanel>
-            <TextBlock Text="将运行所选目录下的 alpha_snapshot.exe。请只选择自己信任且已安装经济引擎的 SHA 源码目录。" TextWrapping="Wrap"/>
+            <TextBlock Text="Windows 发行版已内置模型，默认离线运行。自定义目录会运行其中的 alpha_snapshot.exe，请仅选择可信目录。" TextWrapping="Wrap"/>
             <TextBlock Text="DeepSeek 模型名称" FontWeight="SemiBold"/>
             <TextBox Name="CoachModel" Text="deepseek-flash" MaxLength="100"/>
             <TextBlock Text="API 密钥" FontWeight="SemiBold"/>

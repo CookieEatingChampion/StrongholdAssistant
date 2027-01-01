@@ -2,10 +2,11 @@ from pathlib import Path
 import os
 
 ROOT = Path(os.environ.get("STRONGHOLD_ALPHA_ROOT") or Path(__file__).resolve().parents[3])
-HOME = ROOT/"debug/advisor032"
-SRC = HOME/"alpha-ark-0.3.2"
-DATA = ROOT/"debug/alpha-ark/data/versions/act3autochess-v3_1_1"
-BIN = SRC/"engine/target/release"
+BUNDLED = (ROOT/"alphaark/alpha_snapshot.exe").is_file()
+HOME = ROOT/"alphaark" if BUNDLED else ROOT/"debug/advisor032"
+SRC = HOME if BUNDLED else HOME/"alpha-ark-0.3.2"
+DATA = HOME/"season" if BUNDLED else ROOT/"debug/alpha-ark/data/versions/act3autochess-v3_1_1"
+BIN = HOME if BUNDLED else SRC/"engine/target/release"
 NET = HOME/"econ-v0.3.2"
 
 
