@@ -58,6 +58,8 @@ public sealed partial class MainWindow
 
     private void ResetMatch()
     {
+        economyState="待推理";
+        formationState="站位与试战待计算";
         CancelProbe();
         appliedKey = syncedMap = null;
         appliedExact = false;
@@ -225,12 +227,17 @@ public sealed partial class MainWindow
         if (_closed || !companionTimer.IsEnabled) return;
         if (ScenePage.Monitor.TryTakeMatchEnd())
         {
+            GameBridge.EndAlpha();
             ResetSession();
             AppendLog("本局", "对局已结束 · 清除本局数据，等待下一局");
             return;
         }
         var progress = ScenePage.Monitor.Progress;
         var action = session.Observe(progress.Phase, progress.Round, progress.Key);
+        if (progress.Phase==MatchPhase.Result || action==SessionAction.NewMatch && candidates.Length==0)
+            GameBridge.EndAlpha();
+        if (progress.Phase is MatchPhase.Prep or MatchPhase.Battle or MatchPhase.Opening || progress.Candidates.Length>0)
+            GameBridge.PinAlpha();
         if (action == SessionAction.NewMatch)
         {
             ResetMatch();

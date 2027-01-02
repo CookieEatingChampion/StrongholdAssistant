@@ -11,6 +11,7 @@ public sealed partial class MainWindow
     private CurrentRoster? coachLive;
     private readonly CoachHistory coachHistory = new();
     private string? coachContext;
+    private string economyState="待推理", formationState="待调阵";
     private LiveBans[]? coachOpening;
 
     private void BindCoach()
@@ -76,6 +77,7 @@ public sealed partial class MainWindow
 
     private void PollCoach(bool manual = false)
     {
+        CoachModels.Text = GameBridge.MatchLabel+$"\n经济 {economyState} · {formationState}";
         CoachProvider.Text = CoachCloud.IsChecked == true
             ? SettingsPage.SavedCoachModel ?? "请在模型设置中保存密钥 · 当前使用本地"
             : "本地推演";
@@ -190,7 +192,9 @@ public sealed partial class MainWindow
             ScenePage.RememberPlan(live,report.Plan);
             var cards = report.Cards;
             var native = cards.FirstOrDefault()?.Weight != null;
-            var source = native ? "AlphaArk" : "本地规则";
+            if(report.Text.Length>0) economyState=native?"原生":"未采用网络";
+            formationState="站位与试战待计算";
+            var source = native ? "AlphaArk" : "本地规则 · "+(report.Text.Split('\n').FirstOrDefault(line=>line.Contains("本地规则"))??"当前操作未采用经济网络");
             CoachBalance.Text = $"{live.Turn}  ·  {live.Shop!.Level} 本  ·  {live.Shop.Gold} 金";
             CoachBalance.Text += "\n" + CoachDecision.UpgradeStatus(live.Shop,report);
             if (report.CoachPhase == "formation")
@@ -198,7 +202,7 @@ public sealed partial class MainWindow
                 CoachStep.Text = "调阵";
                 CoachAction.Text = "正在计算站位…";
                 coachHistory.InFormation |= native;
-                CoachStatus.Text = coachHistory.InFormation ? "AlphaArk · 结束经济操作" : "本地规则 · 消费完成";
+                CoachStatus.Text = coachHistory.InFormation ? "AlphaArk · 结束经济操作" : source+" · 消费完成";
                 await Task.WhenAll(DrawCoachAsync(live,token),native ? ExplainCoachAsync(live,report,token) : Task.CompletedTask);
                 return;
             }
@@ -251,6 +255,7 @@ public sealed partial class MainWindow
         {
             if (Current())
             {
+                economyState="失败";
                 tracking.Record(live,"经济分析","模型不可用","未确认");
                 CoachAction.Text = "点击重新分析";
                 CoachStatus.Text = "局面分析失败，请核对同步状态。";
@@ -306,6 +311,7 @@ public sealed partial class MainWindow
             var frames=plan.Frames!.Select(frame=>preserve?
                 frame.Concat(live.Units.Where(u=>u.Row<0)).ToArray():frame).ToArray();
             var engine=plan.Title=="AlphaArk 原生站位" ? plan.Title : "本地站位回退";
+            formationState=engine=="本地站位回退"?"站位回退 · 未用原生试战":"原生站位 · 已试战";
             tracking.Board=new(live,map.Id,plan with {Units=units,Frames=frames},source+" · "+engine);
             tracking.Record(live,plan.Summary+" "+plan.DefenseWarning,engine,"方案");
             checkpoint=-2;
@@ -318,6 +324,7 @@ public sealed partial class MainWindow
             if (IsCurrent(live))
             {
                 CoachAction.Text = "点击重新分析";
+                formationState="站位与试战失败";
                 tracking.Record(live,"站位失败","本地求解","未确认");
                 CoachBoardHint.Text = "站位计算失败，当前显示实况。";
             }

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "models/alphaark"
 
 
-def package(destination):
+def package(destination, simulation=False):
     for line in (MODEL / "SHA256SUMS").read_text().splitlines():
         expected, name = line.split()
         if hashlib.sha256((MODEL / name).read_bytes()).hexdigest() != expected:
@@ -28,8 +28,10 @@ def package(destination):
         env = dict(os.environ, TMP=tmp, TEMP=tmp, CARGO_PROFILE_RELEASE_DEBUG="0",
                    CARGO_PROFILE_RELEASE_LTO="off", CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16")
         subprocess.run(["cargo", "build", "--locked", "--release", "--bin", "alpha_snapshot",
-                        "--target-dir", str(source / "target")], cwd=source, check=True, env=env)
+                        *(["--bin", "sh_env"] if simulation else []), "--target-dir", str(source / "target")], cwd=source, check=True, env=env)
         shutil.copyfile(source / "target/release/alpha_snapshot.exe", destination / "alpha_snapshot.exe")
+        if simulation:
+            shutil.copyfile(source / "target/release/sh_env.exe", destination / "sh_env.exe")
     with ZipFile(MODEL / "season.zip") as archive:
         archive.extractall(destination)
     for name in ("econ-v0.3.2", "econ-v0.3.2.json", "placement-v0.2.0.genrs",
@@ -39,4 +41,4 @@ def package(destination):
 
 
 if __name__ == "__main__":
-    package(Path(sys.argv[1]).resolve())
+    package(Path(sys.argv[1]).resolve(), "--simulation" in sys.argv)

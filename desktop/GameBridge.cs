@@ -79,6 +79,12 @@ internal static class GameBridge
             ? configured : Path.Combine(ApplicationRoot, "config"));
 
     internal static string? AlphaRoot { get; set; }
+    internal static string AlphaLabel { get; set; } = "未加载模型";
+    private static (string? Root,string Label)? match;
+    internal static string MatchLabel => match?.Label ?? AlphaLabel;
+    internal static bool Pinned => match.HasValue;
+    internal static void PinAlpha() => match ??= (AlphaRoot,AlphaLabel);
+    internal static void EndAlpha() => match=null;
 
     internal static ProcessStartInfo Worker(params string[] args)
     {
@@ -101,8 +107,9 @@ internal static class GameBridge
             StandardErrorEncoding = Encoding.UTF8
         };
 
-        if (!string.IsNullOrWhiteSpace(AlphaRoot))
-            start.Environment["STRONGHOLD_ALPHA_ROOT"] = AlphaRoot;
+        var active=match.HasValue?match.Value.Root:AlphaRoot;
+        if (!string.IsNullOrWhiteSpace(active))
+            start.Environment["STRONGHOLD_ALPHA_ROOT"] = active;
         else if (!start.Environment.ContainsKey("STRONGHOLD_ALPHA_ROOT"))
             start.Environment["STRONGHOLD_ALPHA_ROOT"] = root;
         start.Environment["PYTHONIOENCODING"] = "utf-8";

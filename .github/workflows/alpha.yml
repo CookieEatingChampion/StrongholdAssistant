@@ -1,0 +1,81 @@
+name: AlphaArk models
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['models/alphaark/**','tools/alpha_snapshot.rs','tools/package_alpha.py','tools/alpha_channel.py','tools/sign_alpha.mjs','.github/workflows/alpha.yml']
+concurrency: alpha-win-v1
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    outputs:
+      publish: ${{ steps.prepare.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - id: prepare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view alpha-win-v1 >/dev/null 2>&1; then
+            gh release download alpha-win-v1 -p manifest.json -O previous.json
+          fi
+          python tools/alpha_channel.py prepare candidate
+      - name: Compile reviewed engine and test candidate data
+        if: steps.prepare.outputs.publish == 'true'
+        shell: bash
+        run: |
+          python -m pip install -r requirements.txt "numpy>=2,<3"
+          python tools/package_alpha.py runtime/alphaark --simulation
+          cp candidate/* runtime/alphaark/
+          export PYTHONPATH="$(cygpath -w "$PWD/agent")"
+          export STRONGHOLD_ALPHA_ROOT="$(cygpath -w "$PWD/runtime")"
+          export PYTHONUTF8=1
+          python tools/check_alpha_package.py runtime --source
+          python -m unittest tests.test_alpha_channel tests.test_native_coach tests.test_live_advisor tests.test_placement_steps tests.test_tactics
+          python tools/alpha_benchmark.py 2
+          python -c "from tools.alpha_benchmark import summarize,HOME; r=summarize(HOME/'eval-2/games.json'); assert r['valid']==2 and r['errors']==0 and r['assault']>0,r"
+          python tools/alpha_channel.py pack runtime/alphaark out
+      - uses: actions/upload-artifact@v7
+        if: steps.prepare.outputs.publish == 'true'
+        with:
+          name: alpha-tested
+          path: out/
+          if-no-files-found: error
+  publish:
+    needs: test
+    if: needs.test.outputs.publish == 'true'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: alpha-tested
+          path: out
+      - run: node tools/sign_alpha.mjs
+        env:
+          DESKTOP_UPDATE_SIGNING_KEY: ${{ secrets.DESKTOP_UPDATE_SIGNING_KEY }}
+      - name: Publish verified archive before switching manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=alpha-win-v1
+          gh release view "$tag" || gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false --title "AlphaArk Windows · V3_1_1" --notes "Signed model channel for SHA. Non-commercial use only. See models/alphaark."
+          gh release upload "$tag" out/*.zip --clobber
+          gh release upload "$tag" out/manifest.json --clobber

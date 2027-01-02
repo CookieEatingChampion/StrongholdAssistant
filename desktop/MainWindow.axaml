@@ -594,6 +594,7 @@
                 <TextBlock Name="CoachBalance" TextWrapping="Wrap" FontSize="16"/>
                 <Separator/>
                 <TextBlock Name="CoachStatus" TextWrapping="Wrap"/>
+                <TextBlock Name="CoachModels" TextWrapping="Wrap" FontSize="12"/>
                 <TextBlock Name="CoachReview" TextWrapping="Wrap"/>
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <Button Content="本局通关" Click="SetCoachResult"/>

@@ -103,7 +103,14 @@ def evaluate(game: Game, request: dict) -> dict:
                         return native_plan(game, request["stage"], [*board.values(), *bench],
                                            9 if request.get("personnel") else 8, context, request)
                     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError) as exc:
-                        fallback = str(exc) if type(exc) is ValueError else "引擎、权重或实况数据不可用"
+                        if isinstance(exc, subprocess.TimeoutExpired):
+                            fallback = "原生站位试战超时"
+                        elif isinstance(exc, subprocess.CalledProcessError):
+                            fallback = f"站位引擎异常退出（{exc.returncode}）"
+                        elif isinstance(exc, FileNotFoundError):
+                            fallback = "未找到站位引擎或权重"
+                        else:
+                            fallback = str(exc) if type(exc) is ValueError else "实况数据与站位模型不匹配"
                 result = solve(game, request["stage"], [*board.values(), *bench],
                              9 if request.get("personnel") else 8, request.get("transfers"),
                              squad_buff, request.get("target"), request.get("seconds", 3),

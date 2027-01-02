@@ -329,8 +329,12 @@ def advise(game, request):
                           if math.isfinite(a["logit"])}
         except FileNotFoundError:
             unavailable = "本机未安装经济引擎或数据"
+        except subprocess.TimeoutExpired:
+            unavailable = "经济推理超时"
+        except subprocess.CalledProcessError as exc:
+            unavailable = f"经济引擎异常退出（{exc.returncode}）"
         except (ValueError,KeyError,TypeError,OSError,subprocess.SubprocessError):
-            unavailable = "经济模型未能解析局面或运行超时"
+            unavailable = "经济模型未能解析局面或读取数据"
 
     def add(score,label,cost,why,then,kind,index=None,names=()):
         choices.append(dict(score=score,kind=kind,index=index,names=list(names),
@@ -441,7 +445,10 @@ def advise(game, request):
         ranked.sort(key=lambda c:-policy[c["kind"],c["index"]])
         if ranked:
             choices = ranked
-            status = "AlphaArk v0.3.2 · 可执行经济候选，权重不代表胜率"
+            from ..infrastructure.alpha_env import HOME
+            meta = HOME/"models.json"
+            version = json.loads(meta.read_bytes())["Economy"] if meta.is_file() else "v0.3.2"
+            status = f"AlphaArk {version} · 可执行经济候选，权重不代表胜率"
             top = policy[choices[0]["kind"],choices[0]["index"]]
             total = sum(math.exp(policy[c["kind"],c["index"]]-top) for c in choices)
             for c in choices:

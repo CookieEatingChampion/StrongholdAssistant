@@ -28,13 +28,25 @@
         <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
         <Expander Name="CoachSettings" Header="AI 教练 · AlphaArk 与 DeepSeek" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
           <StackPanel Spacing="9" Margin="4,10">
-            <TextBlock Text="本地 AlphaArk 经济与站位模型" FontWeight="SemiBold"/>
+            <TextBlock Text="AlphaArk 模型管理" FontWeight="SemiBold"/>
             <TextBlock Name="AlphaLocation" TextWrapping="Wrap"/>
+            <CheckBox Name="AlphaCheck" Content="每 6 小时自动检查模型更新"/>
+            <CheckBox Name="AlphaInstall" Content="自动安装兼容更新"/>
+            <WrapPanel Name="AlphaButtons" ItemSpacing="10">
+              <Button Content="检查并更新" Click="CheckAlpha"/>
+              <Button Content="重新下载" Click="DownloadAlpha"/>
+              <Button Content="回退版本" Click="RollbackAlpha"/>
+            </WrapPanel>
+            <TextBlock Name="AlphaMessage" TextWrapping="Wrap"/>
+            <Expander Header="开发者选项">
+            <StackPanel Spacing="6">
             <WrapPanel ItemSpacing="10">
               <Button Content="选择自定义目录" Click="PickAlphaRoot"/>
               <Button Content="恢复默认目录" Click="ResetAlphaRoot"/>
             </WrapPanel>
             <TextBlock Text="Windows 发行版已内置模型，默认离线运行。自定义目录会运行其中的 alpha_snapshot.exe，请仅选择可信目录。" TextWrapping="Wrap"/>
+            </StackPanel>
+            </Expander>
             <TextBlock Text="DeepSeek 模型名称" FontWeight="SemiBold"/>
             <TextBox Name="CoachModel" Text="deepseek-flash" MaxLength="100"/>
             <TextBlock Text="API 密钥" FontWeight="SemiBold"/>

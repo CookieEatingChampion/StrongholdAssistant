@@ -9,6 +9,8 @@ import tempfile
 
 def check(root):
     worker = root / "backend/StrongholdWorker.exe"
+    if not worker.exists() and "--source" not in sys.argv:
+        raise FileNotFoundError(worker)
     if (root / "debug").exists():
         raise RuntimeError("Expected an isolated release folder")
     with tempfile.TemporaryDirectory() as config:
@@ -16,7 +18,8 @@ def check(root):
                    PYTHONIOENCODING="utf-8", PYTHONPATH="")
 
         def run(action, **fields):
-            result = subprocess.run([worker], cwd=root, env=env, timeout=90, check=True,
+            cmd = [worker] if worker.exists() else [sys.executable, Path(__file__).resolve().parents[1]/"desktop/game_bridge.py"]
+            result = subprocess.run(cmd, cwd=root, env=env, timeout=90, check=True,
                                     input=json.dumps(dict(action=action, **fields)).encode(),
                                     stdout=subprocess.PIPE)
             return json.loads(result.stdout)

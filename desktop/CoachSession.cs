@@ -129,12 +129,13 @@ internal sealed class CoachSession
     private bool finished;
     private readonly List<string> issues=[];
     private readonly SortedSet<int> repeatedRounds=[],ruleRounds=[];
-    private string? finalResult;
+    private string? finalResult, models;
     internal void Record(CurrentRoster live,string action,string source,string status,long wait=0)
     {
         if(session!=live.Session)
         {
             session=live.Session;
+            models=GameBridge.MatchLabel;
             file=Path.Combine(GameBridge.ConfigDirectory,"coach",DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+".jsonl");
             round=missed=fallback=repeated=0;
             finished=false;
@@ -150,13 +151,13 @@ internal sealed class CoachSession
             missed++;
             issues.Add($"第{round}回合 {action} {status}");
         }
-        bool local=source.Contains("本地规则");
-        if(local && status is "待确认" or "求解") { fallback++; ruleRounds.Add(round); }
+        bool local=source.Contains("本地规则") || source.Contains("站位回退");
+        if(local && status is "待确认" or "方案") { fallback++; ruleRounds.Add(round); }
         try
         {
             if(file==null) return;
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.AppendAllText(file!, JsonSerializer.Serialize(new {round,action,source,status,waitMs=wait,local,solves=calls,
+            File.AppendAllText(file!, JsonSerializer.Serialize(new {round,action,source,models,status,waitMs=wait,local,solves=calls,
                 recomputes=Math.Max(0,calls-1)})+Environment.NewLine);
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException) { file=null; }
@@ -169,7 +170,7 @@ internal sealed class CoachSession
             finished=true;
             finalResult=result;
         }
-        return $"本局复盘 · {finalResult} · 未确认或不符 {missed} 次 · 额外求解 {repeated} 次 · 规则建议 {fallback} 次"+
+        return $"本局复盘 · {finalResult} · 未确认或不符 {missed} 次 · 额外求解 {repeated} 次 · 回退 {fallback} 次\n{models}"+
             (issues.Count>0?"\n"+string.Join(" · ",issues.TakeLast(3)):"")+
             (repeatedRounds.Count>0?"\n重复求解回合 "+string.Join("、",repeatedRounds):"")+
             (ruleRounds.Count>0?"\n规则回合 "+string.Join("、",ruleRounds):"")+
