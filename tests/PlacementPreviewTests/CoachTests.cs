@@ -32,6 +32,8 @@ internal static class CoachTests
         if(tracker.Board!.Valid(done with {Units=[done.Units[0] with {GearIds=[8]},done.Units[1]]},"m10") ||
             tracker.Board.Valid(done with {Round=6},"m10") || tracker.Board.Valid(done with {Session=19},"m10"))
             throw new Exception("Stale plan reused");
+        if(Check(done with {Shop=start.Shop! with { Offers=[start.Shop.Offers[0] with {Locked=true}] }})!=(2,"") || calls!=1)
+            throw new Exception("Lock triggered a new solve");
         Check(done with {Shop=start.Shop! with {Gold=1}});
         if(calls!=2 || !tracker.Finish(done,"通关").Contains("额外求解 1")) throw new Exception("Replay");
         if(tracker.Stable(start,0) || !tracker.Stable(start,800) || tracker.Stable(moved,900) ||
@@ -109,6 +111,17 @@ internal static class CoachTests
             !CoachDecision.UpgradeStatus(new(0,1,1,[]),new("",[],null,null)).Contains("还差 1 金"))
             throw new Exception("Upgrade visibility");
         CheckTracking(buy);
+        var ids=new[]{"11_7","14_7","16_9","13_8","16_3","15_7"}.Select(k=>"enemyeffect_"+k).ToArray();
+        var header=ids.SelectMany(id=>new byte[]{0,(byte)id.Length}.Concat(System.Text.Encoding.ASCII.GetBytes(id))).ToArray();
+        if(RosterState.ReadDraft(header)?.SequenceEqual(ids)!=true || RosterState.ReadDraft(header[..^1])!=null)
+            throw new Exception("Six-card draft framing");
+        var intent=new CoachIntent();
+        intent.Observe(live);
+        intent.RoundKeep.Add(5); intent.Rules[6]=0; intent.Skip.Add("撤回");
+        intent.Observe(live with {Round=2});
+        if(!intent.Keep.SequenceEqual(new uint[]{6}) || intent.Skip.Count!=0) throw new Exception("Intent scope");
+        intent.Observe(live with {Session=1});
+        if(intent.Keep.Length>0) throw new Exception("Intent leaked across matches");
         var history = new CoachHistory();
         var baseRoster = live with { Units = [live.Units[0] with { Instance=42 }] };
         history.Observe(baseRoster);
@@ -154,6 +167,14 @@ internal static class CoachTests
         window.FindControl<ComboBox>("BountyTurn")!.SelectedIndex=1;
         Wait(()=>window.FindControl<ComboBox>("BountyA")!.ItemCount==22);
         if (window.FindControl<TextBlock>("CoachAction")!.Text!.Contains("选择第")) throw new Exception("Stale draft");
+        window.FindControl<ComboBox>("BountyTurn")!.SelectedIndex=2;
+        Wait(()=>window.FindControl<ComboBox>("BountyF")!.ItemCount==25);
+        window.FindControl<CheckBox>("Taken2")!.IsChecked=true;
+        foreach(int i in new[]{0,1,3,4,5}) window.FindControl<ComboBox>("Bounty"+"ABCDEF"[i])!.SelectedIndex=i;
+        Click("CompareBountyButton");
+        Wait(()=>window.FindControl<TextBlock>("CoachAction")!.Text!.Contains("选择第"));
+        if(window.FindControl<TextBlock>("CoachAction")!.Text!.Contains("第 3 张")) throw new Exception("Occupied bounty");
+        using (var six = window.CaptureRenderedFrame()) six!.Save("debug/coach-six.png");
         window.Close();
         Console.WriteLine("Coach tests passed");
     }

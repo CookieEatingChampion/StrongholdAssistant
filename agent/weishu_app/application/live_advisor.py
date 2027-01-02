@@ -34,6 +34,17 @@ def report(game, request):
         result["levelRank"] = data["levelRank"]
     if request.get("coach"):
         result["coachPhase"] = data.get("coachPhase","sync")
+        if (request.get("history") or {}).get("intent"):
+            from .coach_intent import filter_cards, forecast
+            if cards and cards[0].get("weight") is None:
+                cards[:] = filter_cards(cards, request)
+                if not cards and not request["shop"].get("rewards"):
+                    result["coachPhase"]="formation"
+            elif not request.get("previewOnly"):
+                try:
+                    result["preview"] = forecast(game,request,cards)
+                except (KeyError,ValueError,TypeError,IndexError,OSError,subprocess.SubprocessError):
+                    result["preview"] = []
     return result
 
 
@@ -320,6 +331,11 @@ def advise(game, request):
                         card["reason"] = " · ".join(f"{name}（预留{cost}金，{why}）" for _,name,cost,why in targets)
                 if cards:
                     request["levelRank"] = next((i for i,c in enumerate(cards,1) if c["kind"]=="level"),None)
+                    from .coach_intent import filter_cards
+                    cards = filter_cards(cards,request)
+                    if not cards:
+                        request["coachPhase"]="sync" if rewards else "formation"
+                        return "当前约束下无其他可执行候选"
                     request["cardsOut"].extend(cards[:5])
                     request["coachPhase"] = {"end":"formation","offer":"reward"}.get(cards[0]["kind"],"spend")
                     return "AlphaArk · 原生动作排序"

@@ -36,6 +36,17 @@ def recognize(turn, lines):
         _,card = max(matches,key=lambda p:p[0])
         x,y,w,h = line["box"]
         hits.setdefault(card["effectId"],(x+w/2,y+h/2))
+    if len(hits)==6:
+        rows = sorted(hits,key=lambda key:hits[key][1])
+        if hits[rows[3]][1]-hits[rows[2]][1]<25:
+            return []
+        result = []
+        for row in (rows[:3],rows[3:]):
+            row.sort(key=lambda key:hits[key][0])
+            if any(hits[b][0]-hits[a][0]<25 for a,b in zip(row,row[1:])):
+                return []
+            result.extend(row)
+        return result
     if len(hits)!=3:
         return []
     spread = [max(v[i] for v in hits.values())-min(v[i] for v in hits.values()) for i in (0,1)]
@@ -48,9 +59,14 @@ def recognize(turn, lines):
 
 def recommend(game, request):
     by_id = {c["effectId"]:c for c in pool(request["turn"])}
-    ids = request["ids"]
-    if len(ids)!=3 or len(set(ids))!=3 or any(i not in by_id for i in ids):
-        raise ValueError("请按画面顺序选择三张不同的本轮悬赏")
+    slots = request["ids"]
+    occupied = set(request.get("occupied") or [])
+    if len(slots) not in (3,6) or not occupied < set(range(len(slots))):
+        raise ValueError("请核对悬赏位置和占用状态")
+    available = [i for i in range(len(slots)) if i not in occupied]
+    ids = [slots[i] for i in available]
+    if len(set(ids))!=len(ids) or any(i not in by_id for i in ids):
+        raise ValueError("请填写本轮可选悬赏")
     cards = [by_id[i] for i in ids]
     if request.get("shop") and request.get("stage") and request.get("units"):
         from ..infrastructure.alpha_policy import infer
@@ -61,8 +77,8 @@ def recommend(game, request):
             actions = infer(draft,excluded)
             scores = {a["action"]["idx"]:a["logit"] for a in actions
                       if a["action"]["kind"]=="card" and math.isfinite(a["logit"])}
-            if set(scores)=={0,1,2}:
-                return dict(index=max(scores,key=scores.get),source="AlphaArk · 悬赏评分")
+            if set(scores)==set(range(len(cards))):
+                return dict(index=available[max(scores,key=scores.get)],source="AlphaArk · 悬赏评分")
         except (KeyError,ValueError,TypeError,OSError,subprocess.SubprocessError):
             pass
     ranged = {o.name for o in game.operators.values() if o.profession in ("狙击","术师")}
@@ -71,4 +87,4 @@ def recommend(game, request):
         c = cards[i]
         return (c["coin"]*c["rounds"]/(1+c["hp"]*c["count"]/15000)
                 * (0.25 if c["air"] and not air else 1))
-    return dict(index=max(range(3),key=value),source="本地估算 · 奖金、生命和对空")
+    return dict(index=available[max(range(len(cards)),key=value)],source="本地估算 · 奖金、生命和对空")

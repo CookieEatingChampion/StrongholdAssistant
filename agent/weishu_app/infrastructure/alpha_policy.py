@@ -1,5 +1,7 @@
 """Local AlphaArk snapshot adapter. Never send live state to a network service."""
 from collections import Counter
+from functools import lru_cache
+import atexit
 import json
 from pathlib import Path
 import subprocess
@@ -24,13 +26,56 @@ def roll(game, request, rng):
     return rng.choices(list(weights),weights=list(weights.values()),k=SLOTS[level]) if weights else []
 
 
+resident = False
+_engine = None
+
+
+@lru_cache(maxsize=6)
+def _table(path):
+    return list(json.loads(path.read_bytes()).values())
+
+
+@atexit.register
+def close_engine():
+    global _engine
+    if _engine:
+        _engine.kill()
+        _engine.wait()
+        _engine.stdin.close()
+        _engine.stdout.close()
+        _engine = None
+
+
+def _execute(exe, net, payload, env, timeout):
+    global _engine
+    raw = json.dumps(payload).encode()
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if not resident or not (exe.parent/"serve-v1").is_file():
+        return json.loads(subprocess.run([exe,net], input=raw, capture_output=True, timeout=timeout,
+                          creationflags=flags, env=env, check=True).stdout)
+    # The desktop host serializes calls and terminates the whole tree on timeout.
+    if _engine is None or _engine.poll() is not None:
+        _engine = subprocess.Popen([exe,net,"--serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, creationflags=flags, env=env)
+    try:
+        _engine.stdin.write(raw+b"\n")
+        _engine.stdin.flush()
+        line = _engine.stdout.readline()
+        if not line:
+            raise subprocess.CalledProcessError(_engine.wait(), "alpha_snapshot")
+        return json.loads(line)
+    except Exception:
+        close_engine()
+        raise
+
+
 def infer(request, excluded):
     from .alpha_env import BIN, DATA, NET, environment
     exe = BIN/"alpha_snapshot.exe"
     if not exe.is_file() or not NET.is_file():
         raise FileNotFoundError("missing local model")
     def table(name):
-        return json.loads((DATA/(name+".json")).read_text(encoding="utf8")).values()
+        return _table(DATA/(name+".json"))
     chess = {v["name"]:v for v in table("chess") if not v["isGolden"] and not v.get("isDiy")}
     items = {(v["name"],v["isGolden"]):v["id"] for v in table("items")}
     coach = request.get("coach",False)
@@ -74,9 +119,7 @@ def infer(request, excluded):
                    upgrade=shop.get("upgrade"),free=shop.get("freeRefreshes"),
                    excluded=[chess[n]["baseId"] for n in excluded if n in chess],
                    disabled=[bonds[n] for n in (request.get("bans") or {}).get("names",[]) if n in bonds])
-    result = subprocess.run([exe,NET],input=json.dumps(payload).encode(),capture_output=True,timeout=20 if formation else 8,
-                            creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),env=environment(),check=True)
-    output = json.loads(result.stdout)
+    output = _execute(exe, NET, payload, environment(), 20 if formation else 8)
     if coach and output.get("schema")!=2:
         raise ValueError("outdated snapshot")
     if formation:

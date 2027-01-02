@@ -17,8 +17,9 @@ def check(root):
         env = dict(os.environ, STRONGHOLD_ALPHA_ROOT=str(root), STRONGHOLD_CONFIG_DIR=config,
                    PYTHONIOENCODING="utf-8", PYTHONPATH="")
 
+        cmd = [worker] if worker.exists() else [sys.executable, Path(__file__).resolve().parents[1]/"desktop/game_bridge.py"]
+
         def run(action, **fields):
-            cmd = [worker] if worker.exists() else [sys.executable, Path(__file__).resolve().parents[1]/"desktop/game_bridge.py"]
             result = subprocess.run(cmd, cwd=root, env=env, timeout=90, check=True,
                                     input=json.dumps(dict(action=action, **fields)).encode(),
                                     stdout=subprocess.PIPE)
@@ -45,7 +46,16 @@ def check(root):
                    context=dict(turn=3, level=3), coachRoster=roster, liveWave=[], seconds=1)
         if plan.get("strategy") != "AlphaArk 原生站位" or "试战漏敌" not in plan["battleNote"]:
             raise RuntimeError(f"Native formation failed: {plan.get('error') or plan.get('battleNote')}")
-        print("PASS packaged AlphaArk: economy, bounty, formation, battle")
+        intent = dict(mode=1,keep=[1],protect=[1],prefer=[],skip=[],freeze=False)
+        turn = dict(action="liveAdvice",coach=True,history=dict(intent=intent),**snapshot)
+        draft = dict(action="bountyAdvice",ids=[c["effectId"] for c in cards[:6]],occupied=[2],**snapshot)
+        batch = b"".join(json.dumps(r).encode()+b"\n" for r in (turn,draft,turn))
+        lines = subprocess.run([*cmd,"--coach-service"],cwd=root,env=env,timeout=90,check=True,
+                               input=batch,stdout=subprocess.PIPE).stdout.splitlines()
+        first, pick, last = [json.loads(line)["data"] for line in lines]
+        if first["cards"]!=last["cards"] or "AlphaArk" not in pick["source"] or pick["index"]==2:
+            raise RuntimeError("Resident coach lost state isolation or chose occupied bounty")
+        print("PASS packaged AlphaArk: economy, bounty, formation, battle, resident service")
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ internal sealed record BoardEvaluation(Dictionary<string, int> Counts, Dictionar
 internal sealed record RoundContext(int Turn = 5, int Life = 18, int Level = 5, int Investor = 0, int Other = 0);
 internal sealed record SquadBuffData(int Row, int Col, int Rounds);
 
-internal static class GameBridge
+internal static partial class GameBridge
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly SemaphoreSlim PreferenceLock = new(1);
@@ -124,8 +124,9 @@ internal static class GameBridge
         return start;
     }
 
-    internal static async Task<T> RunAsync<T>(object request, int seconds = 15, CancellationToken cancel = default)
+    internal static async Task<T> RunAsync<T>(object request, int seconds = 15, CancellationToken cancel = default, bool coachService=false)
     {
+        if(coachService) return await CoachCall<T>(request,seconds,cancel);
         using var process = Process.Start(Worker()) ??
             throw new InvalidOperationException("无法启动游戏数据服务。");
         var stdout = process.StandardOutput.ReadToEndAsync();

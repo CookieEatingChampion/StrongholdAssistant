@@ -6,7 +6,7 @@ namespace StrongholdAssistant.Desktop;
 internal sealed record LiveBond(string Name, int Stacks, int People, bool Active);
 internal sealed record LiveBans(string[] Names, Dictionary<string,string[]>? Exclusions);
 internal sealed record MatchProgress(MatchPhase? Phase, int Round, string? MapId, string? Key,
-    LiveBans? Bans, LiveBans[] Candidates, LiveBond[] Bonds);
+    LiveBans? Bans, LiveBans[] Candidates, LiveBond[] Bonds, string[]? Draft=null);
 
 internal sealed partial class RosterState
 {
@@ -45,7 +45,7 @@ internal sealed partial class RosterState
     private LiveBond[] bonds = [];
     internal LiveBans[] Candidates { get; set; } = [];
     internal MatchProgress Progress => Connected
-        ? new(Phase, round, MapId, matchKey, bans, Candidates, bonds)
+        ? new(Phase, round, MapId, matchKey, bans, Candidates, bonds, draft)
         : new(null, 0, null, null, null, Candidates, []);
 
     private static string? BondName(string key) => Definitions.Skip(1).FirstOrDefault(d => d.Key == key).Name;

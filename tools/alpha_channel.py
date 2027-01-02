@@ -74,13 +74,17 @@ if __name__ == "__main__":
     elif action == "prepare":
         root.mkdir(exist_ok=True,parents=True)
         econ, gen = BASE, GEN
-        if os.environ.get("GITHUB_EVENT_NAME") != "push" or Path("previous.json").exists():
+        old = None
+        if Path("previous.json").exists():
+            old = json.loads(base64.b64decode(json.loads(Path("previous.json").read_bytes())["payload"]))
+        # An adapter-only rebuild of the pinned baseline must also work offline.
+        if os.environ.get("GITHUB_EVENT_NAME") != "push" or (
+                old and (old["Economy"],old["Placement"]) != (BASE,GEN)):
             release = latest()
             econ, gen = versions(release)
             download(root, release, econ, gen)
         metadata = dict(Economy=econ, Placement=gen, Engine=BASE, Season="V3_1_1")
-        if Path("previous.json").exists():
-            old = json.loads(base64.b64decode(json.loads(Path("previous.json").read_bytes())["payload"]))
+        if old:
             for key in ("Economy","Placement"):
                 if int(metadata[key].split(".")[-1]) < int(old[key].split(".")[-1]):
                     raise ValueError("Refusing model downgrade")

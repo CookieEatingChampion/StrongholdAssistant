@@ -43,7 +43,7 @@ jobs:
           export STRONGHOLD_ALPHA_ROOT="$(cygpath -w "$PWD/runtime")"
           export PYTHONUTF8=1
           python tools/check_alpha_package.py runtime --source
-          python -m unittest tests.test_alpha_channel tests.test_native_coach tests.test_live_advisor tests.test_placement_steps tests.test_tactics
+          python -m unittest tests.test_alpha_channel tests.test_coach_fast tests.test_bounty tests.test_native_coach tests.test_live_advisor tests.test_placement_steps tests.test_tactics
           python tools/alpha_benchmark.py 2
           python -c "from tools.alpha_benchmark import summarize,HOME; r=summarize(HOME/'eval-2/games.json'); assert r['valid']==2 and r['errors']==0 and r['assault']>0,r"
           python tools/alpha_channel.py pack runtime/alphaark out

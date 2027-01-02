@@ -9,7 +9,7 @@ internal sealed class CoachHistory
     private bool froze;
     internal bool InFormation { get; set; }
 
-    internal object Observe(CurrentRoster live)
+    internal object Observe(CurrentRoster live,object? intent=null)
     {
         var old = previous;
         previous = live;
@@ -22,7 +22,7 @@ internal sealed class CoachHistory
         }
         else if (!old.SameAdvice(live) && old.Shop is {} before && live.Shop is {} shop)
         {
-            var sameStock = before.Matches(shop) && old.Units.Length==live.Units.Length &&
+            var sameStock = before.SameStock(shop) && old.Units.Length==live.Units.Length &&
                 (old.LoosePositions ?? []).SequenceEqual(live.LoosePositions ?? []) &&
                 (old.Loose ?? []).SequenceEqual(live.Loose ?? []) &&
                 (old.Wave ?? []).SequenceEqual(live.Wave ?? []);
@@ -50,9 +50,10 @@ internal sealed class CoachHistory
                 if (shop.Offers.Length>=before.Offers.Length && shop.Level==before.Level &&
                     (shop.Gold==before.Gold-1 || shop.FreeRefreshes<before.FreeRefreshes) && before.Rewards is not {Length:>0} && !before.Offers.SequenceEqual(shop.Offers))
                     refreshes++;
-                froze |= shop.Offers.Any(o=>o.Locked);
+
             }
         }
-        return new { steps,buys,refreshes,sells,froze,fielded=fielded.ToArray(),benched=benched.ToArray() };
+        froze=live.Shop?.Frozen==true;
+        return new { intent,steps,buys,refreshes,sells,froze,fielded=fielded.ToArray(),benched=benched.ToArray() };
     }
 }

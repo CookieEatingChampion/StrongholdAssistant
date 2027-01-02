@@ -18,6 +18,7 @@ public sealed partial class MainWindow
             tracking.Record(b.Start,checkpoint>=0?b.Plan.Steps[checkpoint]:"偏离计划",b.Source,
                 "未确认",Environment.TickCount64-checkpointTime);
         tracking.Board=null;
+        checkpoint=-2;
     }
 
     private void SetCoachResult(object? sender,RoutedEventArgs args)
@@ -49,6 +50,16 @@ public sealed partial class MainWindow
             return true;
         }
         if(tracked!=null && tracked.Session!=live.Session) CoachReview.Text="";
+        if(freezeOrder==null && ReferenceEquals(tracked,live) && tracking.Board!=null &&
+            tracking.Board.Map==(_simulator.SessionMap?.Id??"") && CoachBoard.Content!=null) return true;
+        SyncIntent(live);
+        if(freezeOrder is {} pending)
+        {
+            if(pending.Done(live)) FinishFreeze("已确认");
+            else if(live.Session!=pending.Before.Session || live.Round!=pending.Before.Round ||
+                !pending.Before.Shop!.SameStock(live.Shop)) FinishFreeze("未确认");
+            else if(tick-pending.Issued>1500) FreezeHint.Text="锁定商店 · 未收到完整标志，可手动确认";
+        }
         tracked=live;
         ended=false;
         if(tracking.Board is {} board)
@@ -108,6 +119,7 @@ public sealed partial class MainWindow
             (missing==""?"":"\n待调整 · "+missing);
         CoachBoardTitle.Text="最终站位 · "+_simulator.SessionMap?.Name;
         CoachBoardHint.Text=plan.Summary;
-        CoachBoard.Content??=ScenePage.RosterBoard(plan.Units, threats:plan.Threats);
+        CoachBoard.Content??=ScenePage.RosterBoard(plan.Units, threats:plan.Threats,
+            select:(r,c)=>SelectPiece(plan.Frames!.LastOrDefault()??board.Start.Units,r,c));
     }
 }

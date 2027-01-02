@@ -8,7 +8,7 @@ namespace StrongholdAssistant.Desktop;
 
 public sealed partial class SceneView
 {
-    internal Control RosterBoard(ReviewedUnit[] units, (int Row,int Col)? highlight = null, ShellCell[]? threats = null)
+    internal Control RosterBoard(ReviewedUnit[] units, (int Row,int Col)? highlight = null, ShellCell[]? threats = null, Action<int,int>? select=null)
     {
         var terrain = _simulator?.SessionMap;
         var board = new UniformGrid { Rows = 4, Columns = 9, Width = 648, Height = 288, Name = "RosterBoard" };
@@ -63,6 +63,7 @@ public sealed partial class SceneView
                 return tile;
             }
             var unit = matches[0];
+            if(select!=null) tile.PointerPressed+=(_,_)=>select(row,col);
             var op = _simulator!.Catalog!.Operators.FirstOrDefault(o => o.Name == unit.Name);
             var portrait = op == null ? null : _simulator.FindOperator(op.Id)?.Portrait;
             bool conflict = matches.Length > 1;

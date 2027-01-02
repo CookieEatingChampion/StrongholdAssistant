@@ -7,8 +7,11 @@ internal sealed class CoachSession
     internal sealed record Frozen(CurrentRoster Start, string Map, SceneView.LivePlan Plan, string Source)
     {
         internal bool Valid(CurrentRoster live,string map) =>
-            Map==map && Start.Session==live.Session && Start.Round==live.Round &&
-            Start.Shop?.Matches(live.Shop)==true && (Start.LoosePositions??[]).SequenceEqual(live.LoosePositions??[]) &&
+            Map==map && Compatible(Start,live);
+
+        internal static bool Compatible(CurrentRoster Start,CurrentRoster live) =>
+            Start.Session==live.Session && Start.Round==live.Round &&
+            Start.Shop?.SameStock(live.Shop)==true && (Start.LoosePositions??[]).SequenceEqual(live.LoosePositions??[]) &&
             (Start.EquipmentIds??[]).SequenceEqual(live.EquipmentIds??[]) &&
             (Start.Loose??[]).SequenceEqual(live.Loose??[]) && Start.UpgradedCoins==live.UpgradedCoins &&
             Start.Units.Length==live.Units.Length && Start.Units.All(u=>Find(live,u) is {} p && SameCopy(p,u));
@@ -120,12 +123,13 @@ internal sealed class CoachSession
             return false;
         }
         candidate=live;
-        return tick-since>=650;
+        return tick-since>=120;
     }
 
     private string? file;
     private long? session;
-    private int round, calls, missed, fallback, repeated;
+    private int round, calls, missed, fallback, repeated, rejected;
+    private long inferenceMs, receiptMs;
     private bool finished;
     private readonly List<string> issues=[];
     private readonly SortedSet<int> repeatedRounds=[],ruleRounds=[];
@@ -137,7 +141,8 @@ internal sealed class CoachSession
             session=live.Session;
             models=GameBridge.MatchLabel;
             file=Path.Combine(GameBridge.ConfigDirectory,"coach",DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+".jsonl");
-            round=missed=fallback=repeated=0;
+            round=missed=fallback=repeated=rejected=0;
+            inferenceMs=receiptMs=0;
             finished=false;
             finalResult=null;
             issues.Clear();
@@ -145,6 +150,9 @@ internal sealed class CoachSession
             ruleRounds.Clear();
         }
         if(round!=live.Round) { round=live.Round; calls=0; }
+        if(status=="拒绝") rejected++;
+        if(status=="耗时") inferenceMs+=wait;
+        if(status is "已确认" or "未确认" or "不符" or "超时") receiptMs+=wait;
         if(status=="求解" && ++calls>1) { repeated++; repeatedRounds.Add(round); }
         if(status is "未确认" or "不符" or "超时")
         {
@@ -170,7 +178,7 @@ internal sealed class CoachSession
             finished=true;
             finalResult=result;
         }
-        return $"本局复盘 · {finalResult} · 未确认或不符 {missed} 次 · 额外求解 {repeated} 次 · 回退 {fallback} 次\n{models}"+
+        return $"本局复盘 · {finalResult} · 未确认或不符 {missed} 次 · 额外求解 {repeated} 次 · 回退 {fallback} 次 · 拒绝 {rejected} 次 · 推理 {inferenceMs} ms · 回执 {receiptMs} ms\n{models}"+
             (issues.Count>0?"\n"+string.Join(" · ",issues.TakeLast(3)):"")+
             (repeatedRounds.Count>0?"\n重复求解回合 "+string.Join("、",repeatedRounds):"")+
             (ruleRounds.Count>0?"\n规则回合 "+string.Join("、",ruleRounds):"")+

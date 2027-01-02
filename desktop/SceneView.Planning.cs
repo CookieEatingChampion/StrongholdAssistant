@@ -22,7 +22,7 @@ public sealed partial class SceneView
     internal Func<CurrentRoster,bool>? CoachOwnsBoard;
 
     internal static async Task<LivePlan> PlanAsync(
-        GameCatalog catalog, MapData map, CurrentRoster live, RoundContext conditions, CancellationToken token, string? priority = null, bool flexible = true, LiveBond[]? coachBonds = null)
+        GameCatalog catalog, MapData map, CurrentRoster live, RoundContext conditions, CancellationToken token, string? priority = null, bool flexible = true, LiveBond[]? coachBonds = null, object? intent = null)
     {
         var units = new List<PlacementData>();
         var sources = new Dictionary<(int,int), CurrentPiece>();
@@ -48,8 +48,8 @@ public sealed partial class SceneView
             action = "alphaPlacement", mode = "stack", priority, stage = map.Id, units, locked = false,
             context = conditions with { Turn = live.Round, Level = live.Shop?.Level ?? conditions.Level }, personnel = fielded == 9,
             coachRoster = coachBonds == null ? null : live.Units, coachBonds,
-            seconds = 10, compareModel = false, liveWave = live.Wave ?? [], flexible
-        }, 80, token);
+            intent, seconds = coachBonds==null?10:1, compareModel = false, liveWave = live.Wave ?? [], flexible
+        }, 80, token, coachBonds!=null);
         if (!string.IsNullOrEmpty(result.Error)) throw new InvalidDataException(result.Error);
         return Decode(result) with { Options = (result.Options ?? []).Select(Decode).ToArray() };
 

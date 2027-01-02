@@ -3,6 +3,9 @@ namespace StrongholdAssistant.Desktop;
 internal sealed record ShopOffer(int Slot, string Name, bool Item, int Price, bool Locked);
 internal sealed record LiveShop(int Gold, int Level, int? Upgrade, ShopOffer[] Offers, int? FreeRefreshes = null, ShopOffer[]? Rewards = null)
 {
+    internal bool Frozen => Offers.Length>0 && Offers.All(o=>o.Locked);
+    internal bool SameStock(LiveShop? other) => other!=null && Matches(other with {
+        Offers=other.Offers.Select(o=>o with {Locked=Offers.FirstOrDefault(a=>a.Slot==o.Slot)?.Locked??false}).ToArray() });
     internal bool Matches(LiveShop? other) => other != null && Gold == other.Gold && Level == other.Level &&
         Upgrade == other.Upgrade && FreeRefreshes == other.FreeRefreshes && Offers.SequenceEqual(other.Offers) &&
         (Rewards ?? []).SequenceEqual(other.Rewards ?? []);

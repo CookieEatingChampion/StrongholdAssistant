@@ -43,6 +43,28 @@ internal sealed partial class RosterState
         return result.ToArray();
     }
 
+    private string[]? draft;
+
+    // Only bounded, length-prefixed effect IDs in the current draft header.
+    // Never infer ownership from ordering or from a future wave.
+    internal static string[]? ReadDraft(ReadOnlySpan<byte> header)
+    {
+        var result=new List<string>();
+        while(header.Length>2)
+        {
+            int at=header.IndexOf("enemyeffect_"u8);
+            if(at<2) break;
+            int size=BinaryPrimitives.ReadUInt16BigEndian(header[(at-2)..]);
+            header=header[at..];
+            if(size<15 || size>40 || header.Length<size ||
+                header[12..size].IndexOfAnyExcept("0123456789_"u8)>=0) return null;
+            result.Add(System.Text.Encoding.ASCII.GetString(header[..size]));
+            if(result.Count>6) return null;
+            header=header[size..];
+        }
+        return result.Count is 3 or 6 && result.Distinct().Count()==result.Count?result.ToArray():null;
+    }
+
     private bool outsidePrep;
     internal MatchPhase? Phase { get; private set; }
     internal bool Terminal { get; private set; }
@@ -82,6 +104,7 @@ internal sealed partial class RosterState
         Phase = null;
         Terminal = false;
         session++;
+        draft=null;
         seat = round = viewing = 0;
         wave = [];
         outsidePrep = receivedOpening = loggedFirstRound = false;
@@ -173,7 +196,8 @@ internal sealed partial class RosterState
             outsidePrep = body[1] is not (2 or 3 or 101 or 102 or 103);
             round = body[2];
             wave = [];
-            if (body[1] == 3 && round <= 13)
+            draft=null;
+            if (!outsidePrep && round <= 13)
             {
                 int end = body.Length;
                 for (int i = 16; i + 8 <= body.Length; i++)
@@ -183,7 +207,9 @@ internal sealed partial class RosterState
                         h[5] == 0 && h[6] <= 50 && h[7] == round && h[8] is >= 1 and <= 6)
                     { end = i - 16; break; }
                 }
-                wave = ReadPreview(body[..end], round);
+                if(body[1]==3) wave = ReadPreview(body[..end], round);
+                if(round is 3 or 9 or 11 && end<body.Length)
+                    draft=ReadDraft(body[..end]);
             }
             ReportFirstRound();
             Phase = body[1] switch
@@ -218,7 +244,7 @@ internal sealed partial class RosterState
         if (player[3] == 1 && round > 1) { Reset("新局同步"); activity = Now; }
         outsidePrep = false;
         seat = player[0];
-        if (round != player[3]) wave = [];
+        if (round != player[3]) { wave = []; draft=null; }
         round = player[3];
         ReportFirstRound();
         syncIssue = "阵容同步格式不匹配";

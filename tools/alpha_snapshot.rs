@@ -1,16 +1,25 @@
 //! Offline snapshot -> AlphaArk econ attention logits, using upstream feature encoding.
 use serde_json::{json,Value};
 use stronghold_rs::{env::Shared,game::*,econ::{attn,cands::EnumExtra,encode::St}};
-use std::io::Read;
+use std::io::{Read,BufRead,Write};
 
 fn main() {
     std::thread::Builder::new().stack_size(32<<20).spawn(run).unwrap().join().unwrap();
 }
 fn run() {
-    let mut raw = String::new();
-    std::io::stdin().read_to_string(&mut raw).unwrap();
-    let x:Value = serde_json::from_str(&raw).unwrap();
     let sh = Shared::load(Some(&std::env::args().nth(1).unwrap()));
+    if std::env::args().nth(2).as_deref()==Some("--serve") {
+        for line in std::io::stdin().lock().lines() {
+            solve(&sh,serde_json::from_str(&line.unwrap()).unwrap());
+            std::io::stdout().flush().unwrap();
+        }
+    } else {
+        let mut raw = String::new();
+        std::io::stdin().read_to_string(&mut raw).unwrap();
+        solve(&sh,serde_json::from_str(&raw).unwrap());
+    }
+}
+fn solve(sh:&Shared,x:Value) {
     let d = &sh.d;
     let mut g = Game::new(d,1);
     g.stage_id = x["stage"].as_str().map(String::from);

@@ -13,14 +13,15 @@ def shortest(p, state, trace=None):
     units = p.units
     origin = [(-1,u.slot) if u.bench else (u.row,u.col) for u in units]
     initial = {cell:i for i,cell in enumerate(origin)}
-    goals = {(r,c):(identity(units[i]),d) for i,r,c,d,_ in state}
+    key = lambda i: i if getattr(p,"exact_instances",False) else identity(units[i])
+    goals = {(r,c):(key(i),d) for i,r,c,d,_ in state}
     groups = defaultdict(list)
     for i,u in enumerate(units):
-        groups[identity(u)].append(i)
+        groups[key(i)].append(i)
     # Match interchangeable copies, keeping already correct cells. Only one
     # representative of identical reserve copies is needed at each depth.
-    fixed = {cell:cell for cell,(key,d) in goals.items() if cell in initial and
-             identity(units[initial[cell]]) == key and units[initial[cell]].dir == d}
+    fixed = {cell:cell for cell,(expected,d) in goals.items() if cell in initial and
+             key(initial[cell]) == expected and units[initial[cell]].dir == d}
     todo = [cell for cell in goals if cell not in fixed]
     best = None
 
@@ -151,7 +152,7 @@ def shortest(p, state, trace=None):
         fill(path)
     for path in arrivals:
         fill(path)
-    assert {(r,c):(identity(units[i]),facing[i]) for (r,c),i in now.items() if r>=0} == goals
+    assert {(r,c):(key(i),facing[i]) for (r,c),i in now.items() if r>=0} == goals
     assert len(steps) == best[0]
     instructions = []
     for src,dest,i,face in steps:

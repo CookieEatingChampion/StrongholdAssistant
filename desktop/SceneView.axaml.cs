@@ -273,7 +273,7 @@ public sealed partial class SceneView : UserControl, IDisposable
             action = "liveAdvice", coach, history, loosePositions = coach ? live.LoosePositions : null, turn = live.Round > 0 ? (int?)live.Round : null,
             units = live.Units, loose = live.Loose, shop = live.Shop, bonds = progress.Bonds, preferred = AdvisorTargets(),
             stage = _simulator?.SessionMap?.Id ?? progress.MapId, bans = progress.Bans, wave = live.Wave, useModel, formation = FormationFor(live)
-        }, 30, token);
+        }, 30, token, coach);
     }
 
     internal async Task RequestAdviceAsync(bool useModel = false)

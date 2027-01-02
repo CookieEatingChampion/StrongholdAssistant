@@ -217,6 +217,19 @@ def main() -> None:
         from overlay_worker import main as run_overlay
         run_overlay(Game())
         return
+    if "--coach-service" in sys.argv:
+        from weishu_app.infrastructure import alpha_policy
+        alpha_policy.resident = True
+        game = Game()
+        for line in sys.stdin.buffer:
+            try:
+                data = handle(game, json.loads(line))
+                encoded = json.dumps({"data": data}, ensure_ascii=False, allow_nan=False)
+            except Exception as exc:
+                encoded = json.dumps({"failure": type(exc).__name__})
+            sys.stdout.buffer.write(encoded.encode() + b"\n")
+            sys.stdout.buffer.flush()
+        return
     request = json.loads(sys.stdin.buffer.read())
     try:
         result = handle(Game(), request)

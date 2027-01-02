@@ -32,6 +32,7 @@ def package(destination, simulation=False):
         shutil.copyfile(source / "target/release/alpha_snapshot.exe", destination / "alpha_snapshot.exe")
         if simulation:
             shutil.copyfile(source / "target/release/sh_env.exe", destination / "sh_env.exe")
+    (destination/"serve-v1").write_bytes(b"1")
     with ZipFile(MODEL / "season.zip") as archive:
         archive.extractall(destination)
     for name in ("econ-v0.3.2", "econ-v0.3.2.json", "placement-v0.2.0.genrs",
